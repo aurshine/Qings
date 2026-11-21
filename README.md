@@ -21,13 +21,25 @@ npm ci
 npm run dev
 ```
 
-本地打包 Windows x64 安装程序需要 .NET SDK 和 .NET 8 运行时。
+## 从源码打包 Windows 安装程序
+
+使用 Windows 上的普通 PowerShell，准备 Node.js 24、.NET 10 SDK 和 .NET 8 Runtime。可以用 WinGet 安装 .NET：
 
 ```powershell
+winget install --exact --id Microsoft.DotNet.SDK.10
+winget install --exact --id Microsoft.DotNet.Runtime.8
+```
+
+安装后重新打开 PowerShell，在克隆的仓库根目录执行：
+
+```powershell
+npm ci
 npm run setup:packaging
 npm run dist:win
 ```
 
-安装包位于 `dist/releases/<版本>/`。模块入口与验证命令见 [开发索引](AGENTS.md#development-index)，正式发布与客户端更新见 [打包设计](docs/packaging-design.md)。
+`setup:packaging` 还原仓库锁定版本的 Velopack。安装包位于 `dist/releases/<版本>/Qings-<版本>-Setup.exe`。重打同一版本前，先移走已有的 `dist/releases/<版本>/` 目录。
+
+模块入口与验证命令见 [开发索引](AGENTS.md#development-index)，正式发布与客户端更新见 [打包设计](docs/packaging-design.md)。
 
 MIT 许可证见 [LICENSE](LICENSE)。
