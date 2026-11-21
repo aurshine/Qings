@@ -1,0 +1,97 @@
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const os = require('node:os')
+const path = require('node:path')
+const { parse, stringify } = require('yaml')
+const { loadPiFixture } = require('./pi-verification-fixture.cjs')
+
+async function main() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'qings-llm-config-'))
+  const other = fs.mkdtempSync(path.join(os.tmpdir(), 'qings-llm-other-'))
+  globalThis.__llmUserData = other
+  const originalOffline = process.env.PI_OFFLINE
+  process.env.PI_OFFLINE = '1'
+  try {
+    const api = await loadPiFixture(`
+      export { setApiKey, getApiKey, deleteApiKey } from './src/main/desktop/secretStore';
+      export { readAISettings, saveAISettings } from './src/main/project/ai-settings-store';
+      export { readLLMConfig } from './src/main/project/llm-config-store';
+      export { updateModelConfig } from './src/main/project/model-config-store';
+      export { getModelCatalog, createProjectModelRuntime } from './src/main/llm/models/project-model-runtime';
+      export { resolveClientConfig } from './src/main/llm/models/model-resolver';
+    `, 'llm-config', { electron: `export const app = { getPath: () => globalThis.__llmUserData }; export const safeStorage = { isEncryptionAvailable: () => { throw new Error('API keys must not use OS encryption'); } }; export const net = {};` })
+    const file = path.join(root, '.Qings', '.llm.yaml')
+    await api.saveAISettings(root, { defaultProvider: 'deepseek', defaultModel: 'deepseek-flash', selectedModels: { deepseek: ['deepseek-flash'] } })
+    assert.deepEqual(parse(fs.readFileSync(file, 'utf8')).llm, [], 'Unconfigured providers must not persist')
+    for (const legacy of ['models.json', 'settings.json', 'model-selection.json']) {
+      assert(!fs.existsSync(path.join(root, '.Qings/pi', legacy)), `Saving must not create ${legacy}`)
+    }
+    assert.equal(api.setApiKey('deepseek', 'fixture-key', root, 'https://api.deepseek.com').ok, true)
+    await api.saveAISettings(root, { defaultProvider: 'deepseek', defaultModel: 'deepseek-flash', selectedModels: { deepseek: ['deepseek-flash'] } })
+    assert.deepEqual(parse(fs.readFileSync(file, 'utf8')).llm, [{ provider: 'deepseek', API_KEY: 'fixture-key', url: 'https://api.deepseek.com', models: ['deepseek-flash'] }])
+    assert.equal(api.getApiKey('deepseek', other).key, '')
+    const catalog = await api.getModelCatalog(root)
+    const provider = catalog.find(entry => entry.id === 'deepseek')
+    assert.equal(provider.configured, true)
+    assert.deepEqual(provider.selectedModels, ['deepseek-flash'])
+    assert(!JSON.stringify(catalog).includes('fixture-key'), 'Catalog must not expose credentials')
+    assert.deepEqual(api.readAISettings(root).selectedModels.deepseek, ['deepseek-flash'])
+
+    const edited = parse(fs.readFileSync(file, 'utf8'))
+    edited.llm[0].url = 'https://example.test/edited'
+    edited.llm[0].models = ['deepseek-v4-pro']
+    fs.writeFileSync(file, stringify(edited))
+    const refreshed = (await api.getModelCatalog(root)).find(entry => entry.id === 'deepseek')
+    assert.deepEqual(refreshed.selectedModels, ['deepseek-v4-pro'])
+    assert.equal(refreshed.models.find(model => model.id === 'deepseek-flash').baseUrl, edited.llm[0].url)
+    const resolved = await api.resolveClientConfig(root, { provider: 'deepseek', model: 'deepseek-flash' })
+    assert.equal(resolved.model.baseUrl, edited.llm[0].url)
+    assert.equal((await resolved.runtime.getAuth(resolved.model)).auth.apiKey, 'fixture-key')
+    fs.writeFileSync(path.join(root, '.Qings/pi/models.json'), 'obsolete model configuration')
+    fs.writeFileSync(path.join(root, '.Qings/pi/settings.json'), JSON.stringify({ defaultModel: 'obsolete-default' }))
+    fs.writeFileSync(path.join(root, '.Qings/pi/model-selection.json'), JSON.stringify({ chatgpt: ['obsolete-selection'] }))
+    assert.equal(api.readAISettings(root).defaultModel, 'deepseek-flash')
+    assert.deepEqual(api.readAISettings(root).selectedModels.chatgpt, [])
+    await api.updateModelConfig(root, 'deepseek', { models: [{ id: 'special', api: 'openai-completions', baseUrl: 'https://example.test/special' }] })
+    assert.equal((await api.createProjectModelRuntime(root)).getModel('deepseek', 'special').baseUrl, 'https://example.test/special', 'Model-specific addresses must survive')
+    const projection = path.join(root, '.Qings/pi/models-runtime.json')
+    fs.writeFileSync(projection, '{}')
+    assert.equal((await api.createProjectModelRuntime(root)).getModel('deepseek', 'special').baseUrl, 'https://example.test/special', 'The Pi JSON must be regenerated from YAML')
+    assert.deepEqual(JSON.parse(fs.readFileSync(projection, 'utf8')), { providers: parse(fs.readFileSync(file, 'utf8')).providers })
+    assert.equal(fs.readFileSync(path.join(root, '.Qings/pi/models.json'), 'utf8'), 'obsolete model configuration')
+
+    await Promise.all([
+      api.saveAISettings(root, { defaultProvider: 'deepseek', defaultModel: 'deepseek-flash', selectedModels: { deepseek: ['deepseek-flash'] } }),
+      Promise.resolve().then(() => api.setApiKey('deepseek', 'replacement-key', root)),
+      api.updateModelConfig(root, 'custom', { baseUrl: 'https://example.test/v1', api: 'openai-completions' }),
+    ])
+    assert.equal(api.getApiKey('deepseek', root).key, 'replacement-key')
+    assert.deepEqual(api.readAISettings(root).selectedModels.deepseek, ['deepseek-flash'])
+    assert(parse(fs.readFileSync(file, 'utf8')).providers.custom, 'Parallel saves must retain custom provider changes')
+    assert.equal(api.deleteApiKey('deepseek', root), true)
+    assert.deepEqual(api.readLLMConfig(root), [])
+    assert.equal((await api.getModelCatalog(root)).find(entry => entry.id === 'deepseek').configured, false)
+    await api.saveAISettings(root, { defaultProvider: 'deepseek', defaultModel: '', selectedModels: { deepseek: ['deepseek-flash'] } })
+    assert.deepEqual(api.readLLMConfig(root), [], 'A stale settings save must not resurrect deleted keys')
+    for (const invalid of [
+      'llm: [secret-in-invalid-source: [',
+      stringify({ llm: [{ ...edited.llm[0], API_KEY: '' }] }),
+      stringify({ llm: [edited.llm[0], edited.llm[0]] }),
+      stringify({ llm: [{ ...edited.llm[0], url: 'file:///tmp/key' }] }),
+    ]) {
+      fs.writeFileSync(file, invalid)
+      assert.throws(() => api.readLLMConfig(root), /LLM 配置无效/)
+      assert.equal(api.setApiKey('deepseek', 'new-key', root).ok, false)
+      assert.equal(api.deleteApiKey('deepseek', root), false)
+      assert.equal(fs.readFileSync(file, 'utf8'), invalid, 'Invalid files must remain untouched')
+    }
+    console.log('Verified plaintext YAML, key gating, persisted selection, catalog/request URLs, manual edits, model overrides, concurrent saves, deletion, isolation and corruption protection.')
+  } finally {
+    delete globalThis.__llmUserData
+    if (originalOffline === undefined) delete process.env.PI_OFFLINE
+    else process.env.PI_OFFLINE = originalOffline
+    fs.rmSync(root, { recursive: true, force: true })
+    fs.rmSync(other, { recursive: true, force: true })
+  }
+}
+main().catch(error => { console.error(error); process.exitCode = 1 })

@@ -1,0 +1,85 @@
+.app-shell { --workbench-sidebar-width: 0px; --workbench-expanded-sidebar-width: 256px; }
+.app-shell:has(> .workbench-sidebar) { --workbench-sidebar-width: var(--workbench-expanded-sidebar-width); }
+.workbench-sidebar { width: var(--workbench-sidebar-width); }
+.workbench-main { min-height: 0; }
+.workbench-main.hidden { display: none; }
+.workbench-writing { display: flex; flex: 1; min-height: 0; min-width: 0; container-type: inline-size; }
+.workbench-companion { position: relative; z-index: 2; display: flex; flex-direction: column; width: 360px; min-width: 0; min-height: 0; flex-shrink: 0; overflow: hidden; container-type: inline-size; }
+.workbench-companion.hidden { display: none; }
+.workbench-companion.is-collapsed { width: 0; border-left: 0; visibility: hidden; }
+.workbench-companion.is-full-page { width: auto; flex: 1; border-left: 0; }
+
+/* Companion tabs are plain text tabs with one accent underline. */
+.companion-tabs { display: flex; align-items: center; gap: 8px; flex-shrink: 0; min-height: 52px; padding: 0 10px 0 16px; border-bottom: 1px solid var(--aw-border-soft); }
+.companion-tablist { display: flex; flex: 1; align-items: stretch; gap: 18px; min-width: 0; height: 52px; }
+.companion-tab {
+  position: relative;
+  flex: none;
+  min-width: 0;
+  min-height: 52px;
+  padding: 0;
+  border-radius: 0;
+  white-space: nowrap;
+  color: var(--aw-tertiary-fg);
+  font-size: var(--aw-text-control);
+  font-weight: var(--aw-weight-medium);
+}
+.companion-tab svg { display: none; }
+.companion-tab:hover:not(:disabled) { color: var(--aw-fg); background-color: transparent; }
+.companion-tabs [aria-selected='true'],
+.companion-more > button[aria-pressed='true'] { color: var(--aw-fg); background: transparent; font-weight: var(--aw-weight-semibold); }
+.companion-tab[aria-selected='true']::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  border-radius: 1px 1px 0 0;
+  background: var(--aw-active-fg);
+}
+.companion-more { position: relative; flex-shrink: 0; align-self: center; }
+.companion-more-menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 80; }
+.companion-collapse-button, .writing-companion-toggle { flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border-radius: var(--aw-radius-control); color: var(--aw-tertiary-fg); }
+.companion-collapse-button:hover, .writing-companion-toggle:hover { background: var(--aw-hover-bg); color: var(--aw-fg); }
+.companion-collapse-button:focus-visible, .writing-companion-toggle:focus-visible { outline: 2px solid var(--aw-active-fg); outline-offset: 2px; }
+.companion-content { flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
+.companion-panel { height: 100%; min-height: 0; min-width: 0; }
+.companion-panel.hidden { display: none; }
+.companion-chat .chat-header { min-height: 56px; flex-shrink: 0; flex-wrap: wrap; gap: 8px; }
+.is-side .companion-chat .chat-header { min-height: 80px; padding: 8px 14px; }
+.is-side .companion-chat .chat-header-identity { flex-basis: 100%; }
+.companion-chat .chat-header-actions { flex-wrap: nowrap; }
+.is-side .companion-chat .chat-header-actions { width: 100%; flex-wrap: wrap; }
+.is-side .companion-chat .chat-model-control { flex: 0 1 min(210px, calc(100% - 112px)); max-width: 210px; }
+.is-side .companion-chat .chat-usage-trigger { padding-inline: 4px; }
+.is-side .companion-plot [aria-label="草图类型筛选"] { flex-wrap: wrap; min-height: 56px; align-items: center; padding-left: 16px; }
+@container (max-width: 620px) {
+  .writing-header { padding-left: 16px; padding-right: 16px; }
+  .writing-tools { padding-left: 12px; padding-right: 12px; gap: 8px; }
+}
+@container (max-width: 320px) {
+  .companion-tabs { gap: 2px; padding-inline: 8px; }
+  .companion-tablist { gap: 10px; }
+  .companion-tab { padding-inline: 0; }
+}
+@media (max-width: 1100px) {
+  .app-shell { --workbench-expanded-sidebar-width: 180px; }
+}
+@media (min-width: 951px) {
+  /* Transfer the resource panel width to the companion, keeping the manuscript
+     width equal to the expanded three-column layout. */
+  .app-shell:not(:has(> .workbench-sidebar)):has(> .workbench-main .workbench-writing) > .workbench-companion.is-side:not(.hidden):not(.is-collapsed) {
+    width: calc(360px + var(--workbench-expanded-sidebar-width));
+  }
+}
+@media (max-width: 950px) {
+  .app-shell { flex-wrap: wrap; padding-left: 48px; }
+  .app-shell > aside:first-of-type { position: absolute; left: 0; top: 32px; bottom: 0; }
+  .workbench-sidebar { position: absolute; left: 48px; top: 32px; bottom: 0; z-index: 30; width: 220px !important; max-width: 70vw; box-shadow: var(--aw-shadow-overlay); }
+  .workbench-main { width: 100%; flex-basis: 100%; min-height: 0; height: 100%; }
+  .workbench-companion.is-side:not(.hidden) { width: 100%; height: calc((100vh - 32px) * .44); border-top: 1px solid var(--aw-border-soft); }
+  .workbench-companion.is-side.is-collapsed { width: 0; height: 0; border-top: 0; }
+  .app-shell:has(.workbench-companion.is-side:not(.hidden):not(.is-collapsed)) .workbench-main { height: calc((100vh - 32px) * .56); flex-grow: 0; }
+  .workbench-companion.is-full-page { width: 100%; height: 100%; flex-basis: 100%; }
+}

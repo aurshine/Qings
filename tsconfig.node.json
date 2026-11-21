@@ -1,0 +1,9 @@
+{
+  "extends": "@electron-toolkit/tsconfig/tsconfig.node.json",
+  "include": ["src/main/**/*", "src/preload/**/*", "src/shared/**/*", "electron.vite.config.ts"],
+  "compilerOptions": {
+    "noImplicitAny": true,
+    "outDir": "out",
+    "rootDir": "."
+  }
+}

@@ -1,0 +1,439 @@
+import { formatDiagnosticMessage } from '../../src/shared/diagnostic-text'
+import React from 'react'
+import { createRoot } from 'react-dom/client'
+import { flushSync } from 'react-dom'
+import AISection from '../../src/renderer/src/features/settings/AISection'
+import UsageSection from '../../src/renderer/src/features/settings/UsageSection'
+import { emptyUsage } from '../../src/shared/token-usage'
+import type { TokenUsageRecord } from '../../src/shared/usage-statistics'
+import type { AppSettingsState } from '../../src/renderer/src/global'
+import type { ElectronAPI } from '../../src/shared/electron-api'
+import type { ProviderConfiguration } from '../../src/shared/model-configuration'
+import { withModelReasoningSetting } from '../../src/shared/ai-settings'
+import { ToastProvider, useToast, showToast } from '../../src/renderer/src/utils/toastManager'
+import { ToastContainer } from '../../src/renderer/src/components/ToastNotification'
+import type { ChatGPTStateView } from '../../src/shared/chatgpt'
+import { useProjectAppearance } from '../../src/renderer/src/hooks/useProjectAppearance'
+import { useChatModel } from '../../src/renderer/src/features/chat/useChatModel'
+import { API_KEY_CHANGED_EVENT } from '../../src/renderer/src/constants'
+import { ModelCatalogProvider } from '../../src/renderer/src/modelProviders'
+import type { ProviderView } from '../../src/shared/model-catalog'
+
+function assert(condition: unknown, message: string): asserts condition { if (!condition) throw new Error(message) }
+
+export async function verifyUsageProviders() {
+  const providers: ProviderView[] = [
+    { id: 'chatgpt', name: 'ChatGPT 套餐', configured: true, isCustom: false, models: [] },
+    { id: 'custom', name: '写作网关', configured: true, isCustom: true, models: [] },
+  ]
+  for (const provider of providers) {
+    const ids = provider.isCustom ? ['shared', 'unique'] : ['shared']
+    provider.models = ids.map(id => ({ id, name: id, api: 'openai-responses', baseUrl: 'https://example.test',
+      contextWindow: 1000, isCustom: provider.isCustom, thinkingLevels: [] }))
+  }
+  const usage = (provider: string, model: string, input: number): TokenUsageRecord => ({
+    id: String(input), occurredAt: Date.now(), provider, model, source: 'chat',
+    usage: { usage: { ...emptyUsage(), input, totalTokens: input }, stages: [] },
+  })
+  window.electronAPI = {
+    getModelCatalog: async () => providers,
+    getTokenUsage: async () => [
+      usage('chatgpt', 'shared', 50), usage('custom', 'shared', 40), usage('', 'shared', 30),
+      usage('', 'unique', 20), usage('custom', 'unique', 15), usage('removed', 'retired', 10),
+    ],
+  } as ElectronAPI
+  const root = createRoot(document.getElementById('root')!)
+  try {
+    flushSync(() => root.render(<ModelCatalogProvider root="usage-fixture">
+      <UsageSection settings={{ themeId: 'ia-light' }} onPatch={() => {}} rootPath="usage-fixture" />
+    </ModelCatalogProvider>))
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    const heading = document.querySelector('.usage-heading')
+    assert(heading && !/ChatGPT|管理用量/.test(heading.textContent ?? ''), 'Token usage showed ChatGPT plan controls')
+    const rows = [...document.querySelectorAll('.usage-model-row')].map(row =>
+      [...row.querySelectorAll('.usage-model-title > *, .usage-model-value > strong')].map(cell => cell.textContent).join('|'))
+    assert(rows.join(',') === 'shared|ChatGPT 套餐|50,shared|写作网关|40,unique|写作网关|35,shared|未知服务商|30,retired|removed|10',
+      `Incorrect usage provider labels or totals: ${rows.join(', ')}`)
+    return 'Verified usage provider labels, same-model grouping, and historical attribution.'
+  } finally {
+    root.unmount()
+  }
+}
+
+export async function verifyModelCatalogPreload() {
+  const remoteA = Promise.withResolvers<ProviderView[]>()
+  const remoteB = Promise.withResolvers<ProviderView[]>()
+  const requests: string[] = []
+  const catalog = (project: string): ProviderView[] => [{ id: project, name: project, configured: true, isCustom: true,
+    models: [{ id: `model-${project}`, name: `model-${project}`, api: 'openai-completions', baseUrl: 'https://example.test',
+      contextWindow: 1000, isCustom: true, thinkingLevels: [] }] }]
+
+  window.electronAPI = {
+    getModelCatalog: async (project, mode) => {
+      requests.push(mode)
+      if (mode === 'local') return catalog(project)
+      return project === 'project-a' ? remoteA.promise : remoteB.promise
+    },
+  } as ElectronAPI
+  const root = createRoot(document.getElementById('root')!)
+  const tick = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+  const render = (project: string, showSettings: boolean) => flushSync(() => root.render(
+    <ModelCatalogProvider root={project}>
+      {showSettings && <AISection key={project} settings={{ themeId: 'ia-light', defaultProvider: project }} onPatch={() => {}} rootPath={project} />}
+    </ModelCatalogProvider>,
+  ))
+  const content = () => document.getElementById('root')!.textContent ?? ''
+  render('project-a', false)
+  await tick()
+  assert(requests.join(',') === 'local,refresh', 'Catalog did not preload before opening settings')
+  for (let i = 0; i < 2; i++) {
+    render('project-a', true)
+    assert(content().includes('model-project-a') && content().includes('密钥已保存'), 'Opening settings did not immediately show the saved configuration')
+    render('project-a', false)
+  }
+  assert(requests.length === 2, 'Reopening settings fetched the model catalog again')
+  render('project-b', true)
+  assert(content().includes('正在读取模型配置') && !content().includes('model-project-a') && !content().includes('请先完成自定义 Provider'), 'Project switch exposed a stale or misleading empty state')
+  await tick()
+  assert(content().includes('model-project-b'), 'Local configuration waited for the remote refresh')
+  remoteA.resolve(catalog('project-a'))
+  remoteB.reject(new Error('远程目录不可用'))
+  await tick()
+  assert(content().includes('model-project-b') && !content().includes('model-project-a'), 'A stale or failed refresh replaced the current project configuration')
+  assert(content().includes('远程目录不可用'), 'Refresh failure was not reported')
+  root.unmount()
+  return 'Verified project catalog preloading, immediate settings reopening, project isolation and offline usability.'
+}
+
+export async function verifyPersistedChatModels() {
+  let stored = { defaultProvider: 'deepseek', defaultModel: 'model-a', selectedModels: { deepseek: [] as string[] } }
+  let configured = true
+  let patch!: (value: Partial<AppSettingsState>) => void
+  window.electronAPI = {
+    getAISettings: async () => structuredClone(stored),
+    saveAISettings: async (_root, value) => { stored = structuredClone(value) as typeof stored },
+    getProjectUIState: async () => ({}),
+    readProjectBackground: async () => null,
+    getProjectName: async () => 'Selection fixture',
+    getModelCatalog: async () => [{ id: 'deepseek', name: 'DeepSeek', configured, isCustom: false, selectedModels: stored.selectedModels.deepseek,
+      models: ['model-a', 'model-b'].map(id => ({ id, name: id, api: 'openai-completions', baseUrl: 'https://example.test', contextWindow: 1000, isCustom: false, thinkingLevels: [] })) }],
+  } as unknown as ElectronAPI
+  function Harness() {
+    const appearance = useProjectAppearance('selection-fixture')
+    patch = appearance.handleSettingsPatch
+    const chat = useChatModel(appearance.appSettings, 'selection-fixture')
+    return <output>{chat.modelOptions.map(option => option.model).join(',')}</output>
+  }
+  const root = createRoot(document.getElementById('root')!)
+  const tick = () => new Promise(resolve => setTimeout(resolve, 100))
+  flushSync(() => root.render(<ModelCatalogProvider root="selection-fixture"><Harness /></ModelCatalogProvider>))
+  await tick()
+  assert(document.querySelector('output')?.textContent === '', 'Unselected models appeared in chat')
+  flushSync(() => patch({ selectedModels: { deepseek: ['model-a'] } }))
+  await tick()
+  assert(document.querySelector('output')?.textContent === 'model-a', 'Saving selection did not immediately refresh chat')
+  stored.selectedModels.deepseek = ['model-b']
+  window.dispatchEvent(new Event('focus'))
+  await tick()
+  assert(document.querySelector('output')?.textContent === 'model-b', 'Focus did not load externally edited selection')
+  configured = false
+  stored.selectedModels.deepseek = []
+  window.dispatchEvent(new Event(API_KEY_CHANGED_EVENT))
+  await tick()
+  assert(document.querySelector('output')?.textContent === '', 'Deleting a key did not remove chat models')
+  root.unmount()
+  return 'Verified persisted chat selection, immediate save refresh, external edits on focus and key deletion.'
+}
+
+export async function verifyModelManagement() {
+  const configs: Record<string, ProviderConfiguration> = { custom: { baseUrl: 'https://example.test/v1', api: 'openai-completions', models: [{ id: 'writer', reasoning: true, input: ['text', 'image'], contextWindow: 32000, thinkingLevelMap: { off: null, low: 'low', high: 'high' } }] } }
+  let writes = 0
+  const loggedErrors: string[] = []
+  const deletedKeys: string[] = []
+  const savedKeys: Record<string, string> = { custom: 'existing-custom-key', google: 'existing-google-key' }
+  let failKeySave = true
+  let submittedKey = ''
+  let allowDelete = true
+  let failDelete = false
+  window.confirm = () => allowDelete
+  let settings: AppSettingsState = { themeId: 'ia-light', defaultProvider: 'custom', defaultModel: 'writer' }
+  let patch: (value: Partial<AppSettingsState>) => void
+  let chatGPT: ChatGPTStateView = { accounts: [] }
+  let planNoticeShown = false, usageOpened = 0, holdLogin = false
+  const selectedAccounts: string[] = []
+  let cancelLogin: (() => void) | undefined
+  window.electronAPI = {
+    getModelCatalog: async () => [
+      { id: 'openai', name: 'OpenAI', configured: Boolean(savedKeys.openai), isCustom: false, models: [{ id: 'builtin', name: 'Builtin', api: 'openai-responses', baseUrl: 'https://example.test', isCustom: false, thinkingLevels: ['off', 'low'] }] },
+      { id: 'deepseek', name: 'DeepSeek', configured: false, isCustom: false, models: [] },
+      { id: 'google', name: 'Google', configured: true, isCustom: false, models: Array.from({ length: 40 }, (_, index) => ({ id: `gemini-model-${index}-${'long-model-id-'.repeat(8)}`, name: `Gemini ${index} ${'Long preview model name '.repeat(6)}`, api: 'google-generative-ai', baseUrl: `https://generativelanguage.googleapis.com/v1beta/${'long-path/'.repeat(8)}`, isCustom: false, thinkingLevels: ['low', 'high'] })) },
+      ...Object.entries(configs).map(([id, config]) => ({ id, name: id, configured: Boolean(savedKeys[id]), isCustom: true, models: (config.models ?? []).map(model => ({ id: model.id, name: model.name ?? model.id, api: model.api ?? config.api!, baseUrl: model.baseUrl ?? config.baseUrl!, isCustom: true, thinkingLevels: model.reasoning ? ['low', 'high'] : ['off'] })) })),
+      { id: 'chatgpt', name: 'ChatGPT 套餐', configured: chatGPT.accounts.some(account => account.id === chatGPT.activeAccountId && account.sharing), isCustom: false, models: chatGPT.accounts.some(account => account.id === chatGPT.activeAccountId && account.sharing) ? [{ id: 'plan-model', name: '套餐模型', api: 'openai-responses', baseUrl: 'https://api.openai.com/v1', contextWindow: 128000, isCustom: false, thinkingLevels: ['off', 'low'] }] : [] },
+    ],
+    getModelConfig: async (_root, provider) => structuredClone(configs[provider] ?? null),
+    updateModelConfig: async (_root, provider, config) => { if (!config && failDelete) throw new Error('Delete failed'); writes++; if (config) configs[provider] = structuredClone(config); else delete configs[provider] },
+    setApiKey: async (_root, provider, key) => {
+      submittedKey = key
+      if (failKeySave) return { ok: false, encrypted: false, error: '环境变量未设置' }
+      savedKeys[provider] = 'resolved-test-key'
+      return { ok: true, encrypted: false }
+    },
+    getChatGPTState: async () => structuredClone(chatGPT),
+    signInChatGPT: async () => {
+      if (holdLogin) return new Promise((_resolve, reject) => { cancelLogin = () => reject(new Error('登录已取消')) })
+      chatGPT = { activeAccountId: 'account-1', accounts: [
+        { id: 'account-1', label: '连接 1', email: 'author@example.test', connected: true, sharing: true },
+        { id: 'account-2', label: '连接 2', email: `author+${'long-address-'.repeat(9)}@example.test`, connected: false, sharing: false },
+      ], firstPlanUse: !planNoticeShown }
+      planNoticeShown = true
+      return structuredClone(chatGPT)
+    },
+    cancelChatGPTSignIn: async () => { cancelLogin?.() },
+    selectChatGPTAccount: async (_root, id) => { selectedAccounts.push(id); chatGPT = { ...chatGPT, activeAccountId: id }; return structuredClone(chatGPT) },
+    signOutChatGPT: async () => { chatGPT = { activeAccountId: 'account-1', accounts: [{ ...chatGPT.accounts[0], connected: false, sharing: false }] }; return { state: structuredClone(chatGPT), revoked: true } },
+    openChatGPTUsage: async () => { usageOpened++ },
+    getApiKey: async (_root, provider) => ({ key: savedKeys[provider] ?? '', encrypted: false }),
+    deleteApiKey: async (_root, provider) => { deletedKeys.push(provider); delete savedKeys[provider]; return true },
+    reportError: async (_area, detail) => { loggedErrors.push(detail) },
+  } as ElectronAPI
+  function Notifications() {
+    const { toasts, dismissToast } = useToast()
+    return <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+  }
+  function Harness() {
+    const [state, setState] = React.useState(settings)
+    patch = value => setState(current => { settings = { ...current, ...value }; return settings })
+    return <ToastProvider><div className="aw-settings-content h-full overflow-y-auto"><AISection settings={state} onPatch={patch} rootPath="project-a" /></div><Notifications /></ToastProvider>
+  }
+  const root = createRoot(document.getElementById('root')!)
+  const tick = () => new Promise(resolve => setTimeout(resolve, 50))
+  const input = (selector: string, value: string) => {
+    const element = document.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector)!
+    assert(element, `Missing input ${selector}`)
+    const prototype = element instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
+    flushSync(() => { Object.getOwnPropertyDescriptor(prototype, 'value')!.set!.call(element, value); element.dispatchEvent(new Event('input', { bubbles: true })) })
+  }
+  const click = (label: string) => {
+    const button = [...document.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === label || button.getAttribute('aria-label') === label || (button.getAttribute('role') === 'option' && button.textContent?.startsWith(label)))
+    assert(button && !button.disabled, `Missing enabled button ${label}`)
+    flushSync(() => button.click())
+  }
+  flushSync(() => root.render(<ModelCatalogProvider root="project-a"><Harness /></ModelCatalogProvider>))
+  await tick()
+  assert(document.body.textContent?.includes('writer'), 'Catalogue did not reach settings')
+  assert(document.body.textContent?.includes('密钥按 Provider 明文保存在项目 .Qings/.llm.yaml'), 'Plaintext storage location is missing')
+  const keyInput = () => document.querySelector<HTMLInputElement>('.aw-key-input input')!
+  assert(keyInput().value === '', 'Default reference replaced a saved key mask')
+  click('读取'); await tick()
+  assert(keyInput().value === 'existing-custom-key', 'Saved key could not be read')
+  click('隐藏'); await tick()
+  assert(keyInput().value === '', 'Hiding a saved key must restore the mask')
+  flushSync(() => patch({ defaultProvider: 'openai', defaultModel: 'builtin' }))
+  await tick()
+  assert(keyInput().value === '$OPENAI_API_KEY', 'Missing key did not receive the uppercase provider reference')
+  click('显示'); await tick()
+  assert(keyInput().type === 'text' && keyInput().value === '$OPENAI_API_KEY', 'Default reference could not be shown')
+  click('保存'); await tick()
+  assert(submittedKey === '$OPENAI_API_KEY' && keyInput().value === '$OPENAI_API_KEY', 'Failed save lost the reference or submitted the wrong key')
+  input('.aw-key-input input', 'manual-key')
+  await tick()
+  assert(keyInput().value === 'manual-key', 'Manual key was overwritten by the default')
+  input('.aw-key-input input', '$OPENAI_API_KEY')
+  failKeySave = false
+  click('保存'); await tick()
+  assert(keyInput().value === '' && keyInput().type === 'password', 'Successful save did not restore the saved-key mask')
+  click('清除'); await tick()
+  assert(keyInput().value === '$OPENAI_API_KEY' && !savedKeys.openai, 'Clearing a key did not restore the editable default')
+  assert(deletedKeys.shift() === 'openai', 'Clear removed another provider key')
+  assert(document.querySelector<HTMLButtonElement>('[role="checkbox"]')?.disabled, 'Models without saved keys must not be selectable')
+  assert(!document.body.textContent?.includes('Temperature') && !document.body.textContent?.includes('生成参数'), 'Temperature controls survived')
+  assert(!document.querySelector('input[type="range"]'), 'Sampling slider survived')
+  assert(!document.body.textContent?.includes('首轮必须调用'), 'Forced tool-choice control survived')
+  flushSync(() => patch({ defaultProvider: 'deepseek', defaultModel: '' }))
+  await tick()
+  assert(keyInput().value === '$DEEPSEEK_API_KEY', 'Switching providers did not replace the previous default reference')
+  flushSync(() => patch({ defaultProvider: 'google', defaultModel: `gemini-model-0-${'long-model-id-'.repeat(8)}` }))
+  await tick()
+  assert(keyInput().value === '', 'Switching to a saved provider retained the previous default reference')
+  const list = document.querySelector<HTMLElement>('[aria-label="模型列表"]')!
+  const initialHeight = list.getBoundingClientRect().height
+  for (const width of ['100%', '420px']) {
+    document.getElementById('root')!.style.width = width
+    await tick()
+    assert(list.scrollHeight > list.clientHeight && list.clientHeight <= 420, 'Large model catalogue is not independently scrollable')
+    assert(list.scrollWidth <= list.clientWidth + 1, 'Long model metadata overflowed list width')
+    assert(document.documentElement.scrollWidth <= window.innerWidth, 'Model cards overflowed the settings page')
+    const card = list.querySelector<HTMLElement>('.aw-ai-model-card')!
+    assert(card.getBoundingClientRect().right <= list.getBoundingClientRect().right, 'Model card escaped its container')
+    const metadata = card.querySelector('code')!
+    assert(metadata.scrollWidth > metadata.clientWidth, 'Long model details are not truncated')
+    assert(metadata.textContent === `gemini-model-0-${'long-model-id-'.repeat(8)} · google-generative-ai`, 'Model details should only show the model ID and API type')
+    assert(!card.querySelector('[title]'), 'Model cards should not show native hover titles')
+    list.scrollTop = list.scrollHeight
+    assert(list.scrollTop > 0, 'Model list cannot scroll to its last item')
+  }
+  document.getElementById('root')!.style.width = '100%'
+  const lastModel = list.querySelector<HTMLButtonElement>('.aw-ai-model-card:last-child button')!
+  flushSync(() => lastModel.click())
+  await tick()
+  assert(lastModel.getAttribute('aria-checked') === 'true', 'Last model could not be selected')
+  const firstModel = list.querySelector<HTMLButtonElement>('[role="checkbox"]')!
+  firstModel.focus()
+  assert(getComputedStyle(firstModel).backgroundColor === 'rgba(0, 0, 0, 0)', 'Model focus introduced an inset card background')
+  flushSync(() => firstModel.click())
+  await tick()
+  assert(firstModel.getAttribute('aria-checked') === 'true' && lastModel.getAttribute('aria-checked') === 'true', 'Selecting another model cleared the previous selection')
+  flushSync(() => firstModel.click())
+  await tick()
+  assert(firstModel.getAttribute('aria-checked') === 'false' && lastModel.getAttribute('aria-checked') === 'true', 'Deselecting a model changed another selection')
+  assert(Math.abs(list.getBoundingClientRect().height - initialHeight) < 1, 'Selection changed model list height')
+  assert(!document.querySelector('[aria-label="思考强度"]'), 'Reasoning configuration is not separate from the scroll region')
+  assert(!document.body.textContent?.includes('Pi'), 'Internal Pi hints remain visible')
+  flushSync(() => patch({ defaultProvider: 'custom', defaultModel: 'writer' }))
+  await tick()
+  click('配置 writer'); await tick()
+  assert(!document.body.textContent?.includes('高级模型能力配置') && !document.querySelector('textarea'), 'Advanced model JSON editor remains in settings')
+  assert(document.querySelector<HTMLInputElement>('input[placeholder^="请求地址（默认"]')!.value === '', 'Editing materialized the inherited provider URL')
+  input('input[placeholder^="输入模型 ID"]', 'writer-edited')
+  click('保存模型'); await tick()
+  assert(configs.custom.models!.some(model => model.id === 'writer-edited' && model.contextWindow === 32000), 'GUI save did not retain metadata')
+  assert(!Object.hasOwn(configs.custom.models!.find(model => model.id === 'writer-edited')!, 'baseUrl'), 'Blank model URL must be omitted before IPC')
+  assert(settings.defaultModel === 'writer-edited' && settings.defaultProvider === 'custom', 'Selection is not provider/id')
+  click('配置 writer-edited'); await tick()
+  input('input[placeholder^="请求地址（默认"]', ' https://override.example.test/v1 ')
+  click('保存模型'); await tick()
+  assert(configs.custom.models!.find(model => model.id === 'writer-edited')!.baseUrl === 'https://override.example.test/v1', 'Explicit model URL was not saved')
+  click('配置 writer-edited'); await tick()
+  input('input[placeholder^="请求地址（默认"]', '   ')
+  click('保存模型'); await tick()
+  assert(!Object.hasOwn(configs.custom.models!.find(model => model.id === 'writer-edited')!, 'baseUrl'), 'Clearing model URL retained the previous or advanced metadata override')
+  input('input[placeholder^="输入模型 ID"]', 'inherited-model')
+  click('保存模型'); await tick()
+  assert(configs.custom.models!.find(model => model.id === 'inherited-model')!.contextWindow === undefined, 'New model inherited capabilities from a previous edit')
+  assert(!Object.hasOwn(configs.custom.models!.find(model => model.id === 'inherited-model')!, 'baseUrl'), 'Adding with a blank URL sent an undefined field')
+  flushSync(() => patch({ defaultModel: 'writer-edited' }))
+  flushSync(() => patch({ modelThinkingLevels: withModelReasoningSetting(settings, 'custom', 'writer-edited', 'high') }))
+  await tick()
+  assert(!document.querySelector('[aria-label="思考强度"]'), 'Thinking setting remains in settings')
+  click('移除 writer-edited'); await tick()
+  assert(!configs.custom.models!.some(model => model.id === 'writer-edited'), 'Remove retained custom model')
+  click('选择 Provider'); await tick()
+  const providerMenu = document.querySelector('[role="listbox"][aria-label="选择 Provider"]')!
+  const groups = [...providerMenu.querySelectorAll('.aw-select-group')]
+  assert(groups.map(group => group.textContent).join(',') === '订阅服务,内置,自定义 Provider,新建', 'Subscription services must appear first in the Provider menu')
+  assert(groups[0].nextElementSibling?.querySelector('[role="option"]')?.textContent?.includes('ChatGPT 套餐'), 'ChatGPT must appear in the subscription group')
+  click('添加自定义 Provider…'); await tick()
+  input('input[placeholder="Provider ID（小写字母）"]', 'new-provider')
+  input('input[placeholder="https://example.com/v1"]', 'https://new.example.test/v1')
+  click('创建'); await tick()
+  assert(configs['new-provider']?.baseUrl === 'https://new.example.test/v1', 'Create did not use native provider config')
+  assert(document.body.textContent?.includes('new-provider · 模型'), 'Async catalogue refresh lost provider selection')
+  assert(keyInput().value === '$NEW_PROVIDER_API_KEY', 'Custom provider reference did not normalize punctuation')
+  assert(writes === 6, 'Unexpected model configuration mutations')
+  assert(!document.querySelector('[aria-label^="删除 Provider"]'), 'Provider deletion still lives outside the dropdown')
+  click('选择 Provider'); await tick()
+  assert(document.querySelectorAll('[aria-label^="删除 Provider"]').length === 2, 'Only custom providers should have row deletion actions')
+  assert(!document.querySelector('button button'), 'Provider action is nested inside a selection button')
+  allowDelete = false
+  click('删除 Provider custom'); await tick()
+  assert(configs.custom && settings.defaultProvider === 'new-provider' && writes === 6, 'Cancelled deletion changed configuration or selection')
+  allowDelete = true
+  failDelete = true
+  click('选择 Provider'); await tick()
+  click('删除 Provider custom'); await tick()
+  assert(configs.custom && settings.defaultProvider === 'new-provider' && deletedKeys.length === 0, 'Failed deletion changed selection or deleted credentials')
+  failDelete = false
+  click('选择 Provider'); await tick()
+  click('删除 Provider custom'); await tick()
+  assert(!configs.custom && settings.defaultProvider === 'new-provider' && settings.defaultModel === '', 'Deleting another provider changed the current selection')
+  assert(document.body.textContent?.includes('new-provider · 模型'), 'Deleting another row changed the open provider')
+  input('input[placeholder^="输入模型 ID"]', 'stale-draft')
+  click('选择 Provider'); await tick()
+  click('删除 Provider new-provider'); await tick()
+  assert(!configs['new-provider'] && String(settings.defaultProvider) === 'openai' && String(settings.defaultModel) === 'builtin', 'Deleting the active provider did not select the fallback provider and model')
+  assert(document.body.textContent?.includes('OpenAI · 模型'), 'Deleted provider remained open')
+  assert(document.querySelector<HTMLInputElement>('input[placeholder^="输入模型 ID"]')!.value === '', 'Deleted provider model draft leaked to the fallback')
+  assert(deletedKeys.join(',') === 'custom,new-provider', 'Deletion did not clean up the targeted provider credentials')
+  click('选择 Provider'); await tick()
+  assert(!document.querySelector('[aria-label^="删除 Provider"]'), 'Deleted providers remain in the dropdown')
+  click('选择 Provider'); await tick()
+  flushSync(() => patch({ defaultProvider: 'google', defaultModel: `gemini-model-0-${'long-model-id-'.repeat(8)}` }))
+  await tick()
+  document.querySelector('[aria-label="模型列表"]')!.closest('section')!.scrollIntoView({ block: 'start' })
+  assert(!document.body.textContent?.includes('测试当前模型'), 'Connection test remains visible')
+  flushSync(() => patch({ defaultProvider: 'chatgpt', defaultModel: '' })); await tick()
+  assert(document.body.textContent?.includes('Continue with ChatGPT'), 'ChatGPT sign-in is missing')
+  assert(!document.querySelector('input[placeholder^="输入 API Key"]') && !document.querySelector('input[placeholder^="输入模型 ID"]'), 'ChatGPT must not offer key or endpoint overrides')
+  click('Continue with ChatGPT'); await tick(); await tick()
+  assert(document.body.textContent?.includes('已连接 · 已启用 ChatGPT 套餐用量'), 'Sign-in did not display granted plan usage')
+  assert(document.querySelector('[aria-label="已启用 ChatGPT 套餐"]'), 'First sign-in must confirm plan usage')
+  click('知道了'); await tick()
+  const accountPicker = () => document.querySelector<HTMLButtonElement>('[role="combobox"][aria-label="ChatGPT 账号"]')!
+  click('ChatGPT 账号'); await tick()
+  const accountList = document.getElementById(accountPicker().getAttribute('aria-controls')!)!
+  assert(accountList?.querySelectorAll('[role="option"]').length === 2, 'Saved accounts did not appear in the themed picker')
+  assert(accountList.textContent?.includes('已授权套餐用量') && accountList.textContent.includes('已退出 · 可重新登录'), 'Account states must be visible in the picker')
+  const longAccount = accountList.querySelectorAll<HTMLButtonElement>('[role="option"]')[1]
+  const accountLabel = longAccount.querySelector<HTMLElement>('.truncate')!
+  assert(accountLabel.scrollWidth > accountLabel.clientWidth, 'Long account labels must truncate within the menu')
+  assert(accountList.scrollWidth <= accountList.clientWidth, 'Long account email overflowed the account list')
+  flushSync(() => longAccount.click()); await tick()
+  assert(selectedAccounts.at(-1) === 'account-2' && accountPicker().textContent?.includes('连接 2'), 'Mouse selection lost the account registration ID')
+  assert(accountPicker().getAttribute('aria-expanded') === 'false', 'Selection left the menu open')
+  const accountKey = (key: string) => flushSync(() => accountPicker().dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })))
+  accountPicker().focus(); accountKey('ArrowDown'); await tick(); accountKey('Home'); await tick(); accountKey('Enter'); await tick()
+  assert(selectedAccounts.at(-1) === 'account-1', 'Keyboard selection did not restore the selected account')
+  accountKey('Enter'); await tick(); accountKey('Escape'); await tick()
+  assert(accountPicker().getAttribute('aria-expanded') === 'false' && document.activeElement === accountPicker(), 'Escape must close the account picker and return focus')
+  click('套餐模型plan-model · openai-responses'); await tick()
+  assert(settings.selectedModels?.chatgpt?.includes('plan-model'), 'Account model was not selectable for chat')
+  click('管理 ChatGPT 用量'); await tick()
+  assert(usageOpened === 1, 'Usage action did not reach the trusted bridge')
+  click('退出登录'); await tick()
+  assert(document.body.textContent?.includes('已退出 · 可重新登录此连接'), 'Logout did not preserve a reconnectable registration')
+  click('Continue with ChatGPT'); await tick()
+  assert(!document.querySelector('[aria-label="已启用 ChatGPT 套餐"]'), 'Plan notice repeated after reauthorization')
+  holdLogin = true
+  click('Continue with ChatGPT'); await tick()
+  assert(document.body.textContent?.includes('等待浏览器授权'), 'Pending sign-in is not visible')
+  assert(accountPicker().disabled, 'Pending sign-in must prevent switching accounts')
+  click('取消登录'); await tick()
+  assert(document.body.textContent?.includes('登录已取消'), 'Cancelled sign-in did not recover')
+  holdLogin = false
+  click('Continue with ChatGPT'); await tick()
+  document.querySelector('[aria-label="ChatGPT 账号"]')!.closest('section')!.scrollIntoView({ block: 'center' })
+  const clearNotifications = async () => {
+    document.querySelectorAll<HTMLButtonElement>('[aria-label="关闭通知"]').forEach(button => button.click())
+    await new Promise(resolve => setTimeout(resolve, 350))
+  }
+  const providerMessage = '403: {"type":"FreeTierError","message":"OpenCode\'s free tier can only be used from within OpenCode"}'
+  for (const type of ['auth', 'rate_limit', 'network', 'timeout', 'server', 'unknown'] as const) {
+    await clearNotifications()
+    const message = type === 'auth' ? providerMessage : `diagnostic-${type}: ${'long-detail-'.repeat(60)}`
+    showToast('error', formatDiagnosticMessage(message, '连接失败')); await tick()
+    const notification = document.querySelector('[role="alert"]') as HTMLElement
+    assert(notification?.textContent?.includes(message), `${type}: connection diagnostic was lost`)
+    const text = notification.querySelector('span')!
+    assert(text.scrollWidth <= text.clientWidth, `${type}: diagnostic overflowed`)
+    const box = notification.getBoundingClientRect()
+    const buttonBox = notification.querySelector('button')!.getBoundingClientRect()
+    const textBox = text.getBoundingClientRect()
+    const center = (rect: DOMRect) => (rect.top + rect.bottom) / 2
+    assert(Math.abs(center(box) - center(buttonBox)) <= 1 && Math.abs(center(box) - center(textBox)) <= 1, `${type}: notification is not vertically centered`)
+  }
+  await clearNotifications()
+  const message = 'timeout: endpoint unreachable api_key=private-value'
+  showToast('error', formatDiagnosticMessage(message, '连接失败')); await tick()
+  assert(document.querySelector('[role="alert"]')?.textContent?.includes('endpoint unreachable'), 'Thrown test error lost diagnostic')
+  assert(!document.querySelector('[role="alert"]')?.textContent?.includes('private-value'), 'Toast exposed credentials')
+  assert(!loggedErrors.at(-1)?.includes('private-value'), 'Toast logging exposed credentials')
+  await clearNotifications()
+  showToast('info', '设置已保存'); await tick()
+  const shortToast = document.querySelector('.aw-toast[role="status"]')!
+  const shortText = shortToast.querySelector('span')!.getBoundingClientRect()
+  const shortBox = shortToast.getBoundingClientRect()
+  assert(Math.abs((shortText.top + shortText.bottom) - (shortBox.top + shortBox.bottom)) <= 2, 'Single-line toast is not vertically centered')
+  await clearNotifications()
+  showToast('error', formatDiagnosticMessage(providerMessage, '连接失败')); await tick()
+  return 'Verified settings model management, ChatGPT sign-in/cancel/reconnect, plan confirmation, discovered model selection, usage action, credential isolation and diagnostic layout.'
+}

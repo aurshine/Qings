@@ -1,0 +1,82 @@
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const os = require('node:os')
+const path = require('node:path')
+const { pathToFileURL } = require('node:url')
+const { loadPiFixture } = require('./pi-verification-fixture.cjs')
+
+async function verify() {
+  const runtime = await loadPiFixture("export { ConversationSession } from './src/main/llm/conversation/conversation-session'; export { saveChatAssets } from './src/main/sessions/chat-session-store'; export { buildUserAiContent } from './src/renderer/src/features/chat/chat-state';", 'chat-images')
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'qings-chat-images-'))
+  try {
+    const owner = await runtime.ConversationSession.open(root, 'image-session')
+    const base64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aNXsAAAAASUVORK5CYII='
+    const image = { id: 'upload-id', assetId: 'asset-id', name: 'image-1', originalName: 'reference.png', mimeType: 'image/png', dataUrl: 'data:image/png;base64,' + base64, size: Buffer.from(base64, 'base64').length }
+    const initialSave = await runtime.saveChatAssets(root, owner.id, [image])
+    assert.equal(initialSave.success, true, initialSave.error)
+    assert.equal((await runtime.saveChatAssets(root, owner.id, [{ ...image, size: 2 }])).success, false)
+    const user = { role: 'user', id: 'draft', content: '请按参考图设计', images: [image], timestamp: 1 }
+    const content = runtime.buildUserAiContent(user)
+    assert.equal(content[2].type, 'image_asset')
+    assert.equal(JSON.stringify(content).includes('base64'), false)
+    const { dataUrl, ...metadata } = image
+    const input = await owner.start('image-request', { content }, { sourceText: user.content, images: [metadata] })
+    assert.equal(input.content.at(-1).type, 'image')
+    assert.equal(input.content.at(-1).data, base64)
+    const nativeId = owner.manager.appendMessage(input)
+    await owner.finish('completed')
+    const loaded = await owner.load()
+    assert.equal(loaded.messages[0].id, nativeId)
+    assert.equal(loaded.messages[0].images[0].dataUrl, dataUrl)
+    assert.equal(loaded.messages[0].images[0].originalName, 'reference.png')
+    assert.equal(loaded.messages[0].requestId, 'image-request')
+    assert.equal(JSON.stringify(owner.manager.getEntries().filter(e => e.type === 'custom')).includes('base64'), false)
+    await owner.fork(nativeId)
+    const siblingInput = await owner.start('image-sibling', { content }, { sourceText: user.content, images: [metadata] })
+    assert.equal(siblingInput.content.at(-1).data, base64, 'Sibling branch could not reuse the session asset')
+    owner.manager.appendMessage(siblingInput)
+    await owner.finish('completed')
+    assert.equal((await owner.select(nativeId)).messages[0].images[0].dataUrl, dataUrl, 'Branch switch lost the original image')
+
+    // Pi persists the model-sized image, which must never replace the upload asset.
+    const utils = path.resolve('node_modules/@earendil-works/pi-coding-agent/dist/utils')
+    const { loadPhoton } = await import(pathToFileURL(path.join(utils, 'photon.js')).href)
+    const { processImage } = await import(pathToFileURL(path.join(utils, 'image-process.js')).href)
+    const photon = await loadPhoton()
+    assert.ok(photon, 'Pi image processor unavailable')
+    const raster = new photon.PhotonImage(new Uint8Array(4 * 4 * 4).fill(255), 4, 4)
+    const originalBytes = Buffer.from(raster.get_bytes())
+    raster.free()
+    const upload = { ...image, id: 'large-upload', assetId: 'large-asset', size: originalBytes.length, dataUrl: 'data:image/png;base64,' + originalBytes.toString('base64') }
+    const resized = await processImage(originalBytes, 'image/png', { resizeOptions: { maxWidth: 1, maxHeight: 1 } })
+    assert.ok(resized.ok && resized.data !== originalBytes.toString('base64'), 'Fixture did not resize the image')
+    await owner.fork(nativeId)
+    assert.equal((await runtime.saveChatAssets(root, owner.id, [upload])).success, true)
+    const { dataUrl: originalDataUrl, ...uploadMetadata } = upload
+    await owner.start('resized-request', { content: runtime.buildUserAiContent({ ...user, images: [upload] }) }, { sourceText: user.content, images: [uploadMetadata] })
+    const resizedId = owner.manager.appendMessage({ role: 'user', content: [{ type: 'image', data: resized.data, mimeType: resized.mimeType }], timestamp: Date.now() })
+    await owner.finish('completed')
+    const restored = (await owner.load()).messages[0].images[0]
+    const savedAgain = await runtime.saveChatAssets(root, owner.id, [restored])
+    assert.equal(savedAgain.success, true, savedAgain.error)
+    assert.equal(restored.dataUrl, originalDataUrl, 'History used model-sized bytes as the original upload')
+    assert.equal(restored.mimeType, upload.mimeType)
+    assert.equal(restored.size, upload.size)
+    await owner.fork(resizedId)
+    const retry = await owner.start('resized-retry', { content: runtime.buildUserAiContent({ ...user, images: [restored] }) }, { sourceText: user.content, images: [uploadMetadata] })
+    assert.equal(retry.content.at(-1).data, originalBytes.toString('base64'), 'Retry did not reuse original bytes')
+    owner.manager.appendMessage(retry)
+    await owner.finish('completed')
+    await owner.start('omitted-image', { content: runtime.buildUserAiContent({ ...user, images: [image, upload] }) }, { sourceText: user.content, images: [metadata, uploadMetadata] })
+    owner.manager.appendMessage({ role: 'user', content: [{ type: 'image', data: resized.data, mimeType: resized.mimeType }], timestamp: Date.now() })
+    await owner.finish('completed')
+    const attachments = (await owner.load()).messages.filter(message => message.role === 'user').at(-1).images
+    assert.deepEqual(attachments.map(attachment => attachment.assetId), [image.assetId, upload.assetId], 'Omitted model image shifted upload identities')
+    assert.deepEqual(attachments.map(attachment => attachment.dataUrl), [dataUrl, originalDataUrl])
+    assert.equal((await runtime.saveChatAssets(root, owner.id, [{ ...upload, assetId: image.assetId }])).success, false, 'Conflicting bytes overwrote an existing asset')
+    await owner.delete()
+    assert.equal(fs.existsSync(path.join(root, '.Qings/chat/assets/image-session')), false)
+    console.log('Verified image assets, native multimodal records, original uploads after Pi resizing/omission, retry reuse and conflicting-content rejection.')
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+}
+verify().catch(error => { console.error(error); process.exitCode = 1 })

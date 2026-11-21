@@ -1,0 +1,39 @@
+# AI 会话运行
+
+## 入口与协作
+
+| 入口 | 输入与结果 | 负责模块 |
+| --- | --- | --- |
+| `chat`、`abortChat`、`hasRunningChats` | 授权项目、当前用户轮次、模型标识与事件回调。停止等待已启动任务和收尾 | `conversation/chat-run.ts` |
+| `listChatSessions`、`loadChatSession`、`setChatSessionTitle`、`deleteChatSession` | 项目及会话 ID，返回会话摘要、展示快照或操作结果 | `conversation/index.ts` 和 `sessions/` |
+| `forkChatBranch`、`selectChatBranch` | 当前用户消息的原生 ID 或目标分支 ID，返回所选分支的展示快照 | `conversation/conversation-session.ts` |
+| `saveChatAssets` | 绑定项目和会话的上传图片 | `sessions/chat-session-store.ts`、`sessions/chat-image-assets.ts` |
+| `generateChatTitle` | 首条用户输入和模型标识，返回有效标题或失败诊断 | `conversation/model-requests.ts` |
+
+调用从 `src/main/ipc/chat.ts` 和 `src/main/ipc/sessions.ts` 进入 `src/main/llm/conversation/index.ts`。IPC 将 ProjectRef 解析为授权项目根。会话按项目根与会话 ID 管理，当前轮次通过 `AiChatParams` 和 `ChatTurnInput` 提交。主进程校验当前用户输入、会话状态和请求 ID，历史由会话日志重建。跨进程 DTO 定义在 `src/shared/ai-contracts.ts`、`src/shared/app-contracts.ts` 和 `src/shared/electron-api.ts`。
+
+`chat-run.ts` 建立请求状态和本轮文件改动字典。`conversation-turn.ts` 装配项目模型、当前文稿虚拟路径、完整记忆简报、系统提示和已授权工具。`ConversationSession` 复用原生 SessionManager，每轮用 `runtime/pi-agent-runtime.ts` 构建对应凭据和工具的 AgentSession。Pi 负责消息循环、工具配对和上下文压缩。项目名、当前文稿和记忆作为转义数据填入提示模板，模型侧工作目录为虚拟根 `/`。提示词、Skill 与授权规则另见 [Agent 装配](agent-architecture.md)。
+
+## 持久会话与编辑分支
+
+- `sessions/pi-session-store.ts` 持有 `.Qings/pi/sessions/` 的路径和原生 SessionManager 读写。Pi 消息、分支、响应、工具结果、用量和压缩记录进入同一日志。Qings custom entries 保存请求与输入来源、附件元数据、工具展示、分支选择、业务错误和封存状态。
+- `sessions/pi-session-projection.ts` 从原生树生成只读 `ChatSession`。用户消息、分支和改动审阅沿用原生 entry ID 与请求 ID。编辑或重试切回原用户轮次的父节点，新输入进入新的分支，切换聊天分支只影响会话选择。生成期间拒绝分支切换。
+- 图片先保存至 `.Qings/chat/assets/<sessionId>/`，提交时用资产 ID 引用。模型图片可由 Pi 按模型能力调整，历史预览和编辑重试通过元数据重新加载原上传资产。预览候选和编号取被替换轮次之前的历史。
+- 输入 `@` 可查看 VFS 根分区、选区和图片。继续手输路径会实时筛选当前目录，名称开头匹配的候选优先，其次是名称中包含输入内容的候选。例如，`@/fiction/1` 可以匹配 `1号资料.md` 和 `章节1.md`。点击或按 Enter 引用所选目录或文件，按 Tab 或点击展开箭头进入目录，按 Tab 可直接引用文件。路径含空白或 `@` 时自动加引号，例如 `@"/fiction/第一 卷/开场.md"`。
+- 消息携带完整虚拟路径，资源正文由本轮获准的工具按需读取。`@selectedText` 在发送时冻结文字与一基正文行范围，嵌入本轮用户输入。重试复用快照，具体写权限由宿主执行。
+- 压缩窗口参数由 `runtime/constants.ts` 管理。主轮次用会话标识与短缓存，压缩和子任务关闭缓存。原生模型用量、当前分支上下文估算以及跨会话账本各有独立的统计范围。 [模型配置与用量](model-design.md)
+
+## 流式事件与收尾
+
+`conversation/stream-events.ts` 将 Pi 事件投影为 Qings 文本、思考、工具、压缩与阶段事件。渲染层使用 `src/shared/chat-projection.ts` 更新临时展示，终止后刷新会话快照。加载会话和流式更新共用 `sessions/pi-context-usage.ts` 的提示词、工具与 Skill 目录估算。新压缩后尚无有效响应时，当前 token 数为 `null`。
+
+停止中止主模型与工具调度。已经进入执行的工具持有独立信号，收到正常结果后完成会话和本轮文件改动的持久化。终态为 `completed`、`stopped` 或 `failed`，此前成功提交的文件修改仍可在改动审阅中查看。失败信息脱敏后合并展示，历史投影收录最终失败，Pi 日志仍保存原生重试轨迹。渲染器的 `features/chat/lifecycle.ts` 提供窗口与项目切换所需的等待入口。 [工具运行细节](tool-output-design.md)
+
+## 验证
+
+- `verify:pi-conversation`、`verify:pi-sessions`、`verify:chat-errors` 检查真实 SDK 会话、分支、停止、收尾和历史投影。
+- `verify:current-protocols`、`verify:chat-images`、`verify:chat-mentions` 检查当前输入、资产隔离与引用快照。`verify:chat-mention-ui` 检查路径导航、目录与文件引用、候选刷新和选区交接。
+- `verify:chat-lifecycle`、`verify:chat-branches`、`verify:chat-usage-ui` 检查界面状态、分支和用量展示。
+- `verify:pi-model-requests`、`verify:model-transports` 检查标题单条用户模板、输入转义、输出预算和停止期限。
+
+Qings 复用 Pi 的原生会话树与模型运行接口，具体版本由 `package.json` 和锁文件控制。测试模型用于核验装配和持久化契约。 [Pi SDK](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/sdk.md)

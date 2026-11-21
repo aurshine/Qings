@@ -1,0 +1,72 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { CodeMirrorAdapter } from './CodeMirrorAdapter'
+import type { MarkdownEditorProps } from './editor-contract'
+import { Button } from '../ui/controls'
+import { MenuSurface } from '../ui/Menu'
+import ViewportPortal from '../ViewportPortal'
+import { loadProjectUIState, queueProjectEditorViewState } from '../../hooks/project-ui-state'
+import { registerEditorInput } from '../../hooks/editor-input'
+import { writingLayoutStyle } from '../writing-layout'
+import './editor-theme.css'
+
+export function MarkdownEditor(props: MarkdownEditorProps) {
+  const host = useRef<HTMLDivElement>(null)
+  const editor = useRef<CodeMirrorAdapter | null>(null)
+  const latest = useRef(props); latest.current = props
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
+  const { rootPath, filePath } = props
+  const identity = JSON.stringify([rootPath, filePath ?? props.sessionId])
+
+  useLayoutEffect(() => {
+    let active = true
+    let loaded = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const save = () => {
+      if (loaded && rootPath && filePath) queueProjectEditorViewState(rootPath, filePath, { state: instance.savePosition(), updatedAt: Date.now() })
+    }
+    const instance = new CodeMirrorAdapter(host.current!, latest.current, () => {
+      if (timer) clearTimeout(timer)
+      timer = setTimeout(save, 200)
+    })
+    editor.current = instance
+    const unregister = registerEditorInput(() => instance.settleInput())
+    if (rootPath && filePath) void loadProjectUIState(rootPath).then(state => {
+      if (!active) return
+      instance.restorePosition(state.editorViewStates?.[filePath]?.state)
+      loaded = true
+    }).catch(error => { loaded = true; console.warn('读取文档位置失败', error) })
+    return () => {
+      active = false
+      unregister()
+      if (timer) clearTimeout(timer)
+      save()
+      instance.destroy()
+      editor.current = null
+    }
+  }, [identity])
+
+  useLayoutEffect(() => { editor.current?.update(props) })
+  useEffect(() => { if (props.command) editor.current?.run(props.command) }, [props.command, identity])
+
+  const referenceSelection = () => {
+    const current = editor.current?.selectSourceLines()
+    if (current) {
+      props.onSelectedTextChange?.(current)
+      editor.current?.setReference(current)
+    }
+    setMenu(null)
+  }
+
+  return <div className={`markdown-editor${props.bgImage ? ' has-bg' : ''}`} data-editor-identity={identity} style={writingLayoutStyle(props.content, props.preferences)} onContextMenu={event => {
+    if (!(event.target as HTMLElement).closest('.cm-content, .cm-gutters')) return
+    event.preventDefault(); setMenu({ x: event.clientX, y: event.clientY })
+  }}>
+    <div className="markdown-editor-host" ref={host} />
+    {menu && <ViewportPortal><MenuSurface label="文档操作" onClose={() => setMenu(null)} className="fixed z-[100] w-60" style={{ left: Math.max(0, Math.min(menu.x, window.innerWidth - 240)), top: Math.max(0, Math.min(menu.y, window.innerHeight - 240)) }}>
+      <Button onClick={() => { editor.current?.view.focus(); document.execCommand('copy'); setMenu(null) }}>复制</Button>
+      {!props.readOnly && <><Button onClick={() => { editor.current?.view.focus(); document.execCommand('cut'); setMenu(null) }}>剪切</Button><Button onClick={() => { editor.current?.view.focus(); document.execCommand('paste'); setMenu(null) }}>粘贴</Button></>}
+      <Button onClick={() => { editor.current?.run({ action: 'find', request: Date.now() }); setMenu(null) }}>查找与替换</Button>
+      {props.onSelectedTextChange && <><Button onClick={referenceSelection}>交给写作助手</Button><Button disabled={!props.selectedTextContext} onClick={() => { props.onSelectedTextChange?.(null); setMenu(null) }}>取消引用</Button></>}
+    </MenuSurface></ViewportPortal>}
+  </div>
+}

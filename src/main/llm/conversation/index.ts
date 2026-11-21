@@ -1,0 +1,26 @@
+import type { ChatSession } from '../../../shared/app-contracts'
+import { ConversationSession } from './conversation-session'
+
+export { abortChat, chat, hasRunningChats } from './chat-run'
+export { generateChatTitle } from './model-requests'
+export { listChatSessions, saveChatAssets } from '../../sessions/chat-session-store'
+
+export async function loadChatSession(root: string, sessionId: string): Promise<ChatSession | null> {
+  return (await ConversationSession.open(root, sessionId)).load()
+}
+
+export async function forkChatBranch(root: string, sessionId: string, userId: string): Promise<ChatSession> {
+  return (await ConversationSession.open(root, sessionId)).fork(userId)
+}
+
+export async function selectChatBranch(root: string, sessionId: string, branchId: string): Promise<ChatSession> {
+  return (await ConversationSession.open(root, sessionId)).select(branchId)
+}
+
+export async function setChatSessionTitle(root: string, sessionId: string, title: string): Promise<{ success: boolean }> {
+  return (await ConversationSession.open(root, sessionId)).setTitle(title)
+}
+
+export async function deleteChatSession(root: string, sessionId: string): Promise<void> {
+  await (await ConversationSession.open(root, sessionId)).delete()
+}

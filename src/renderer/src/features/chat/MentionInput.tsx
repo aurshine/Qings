@@ -1,0 +1,487 @@
+import { Button, Input } from '../../components/ui/controls'
+import React, { useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { EditorContent, useEditor } from '@tiptap/react';
+import { Slice } from '@tiptap/pm/model';
+import Document from '@tiptap/extension-document';
+import Paragraph from '@tiptap/extension-paragraph';
+import Text from '@tiptap/extension-text';
+import Mention from '@tiptap/extension-mention';
+import HardBreak from '@tiptap/extension-hard-break';
+import Placeholder from '@tiptap/extension-placeholder';
+import { UndoRedo } from '@tiptap/extensions/undo-redo';
+import { ChevronRight, File, Folder, Loader2, Paperclip, Send, Square, X } from 'lucide-react';
+import type { ChatImageAttachment, SelectedTextContext } from '../../global';
+import type { Editor, JSONContent } from '@tiptap/core';
+import { formatMention, mentionPathQuery, parseMentions } from './mentionResolver';
+import { useChatMentions } from './useChatMentions';
+import { normalizeChatImages } from './chat-state';
+import { showToast } from '../../utils/toastManager';
+
+interface MentionItem {
+  type: 'selectedText' | 'directory' | 'file' | 'image';
+  label: string;
+  varName: string;
+  displayName?: string;
+  preview?: string;
+  imageUrl?: string;
+}
+
+interface MentionInputProps {
+  projectRef: string | null;
+  selectedTextContext: SelectedTextContext | null;
+  previousImages: ChatImageAttachment[];
+  disabled?: boolean;
+  isStreaming?: boolean;
+  draftText?: string;
+  draftResetKey?: number;
+  draftImages?: ChatImageAttachment[];
+  imageNameStart: number;
+  onSend: (payload: { text: string; mentions: string[]; images: ChatImageAttachment[] }) => void;
+  onAbort?: () => void;
+}
+
+import { MAX_TURN_IMAGES as MAX_IMAGE_COUNT, MAX_IMAGE_BYTES, MAX_TURN_IMAGE_BYTES as MAX_TOTAL_IMAGE_BYTES } from '../../../../shared/image-limits';
+const ALLOWED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'] as const;
+type AllowedImageType = typeof ALLOWED_IMAGE_TYPES[number];
+
+function imageType(file: File): AllowedImageType | null {
+  if ((ALLOWED_IMAGE_TYPES as readonly string[]).includes(file.type)) return file.type as AllowedImageType;
+  const extension = file.name.split('.').pop()?.toLowerCase();
+  if (extension === 'png') return 'image/png';
+  if (extension === 'jpg' || extension === 'jpeg') return 'image/jpeg';
+  if (extension === 'webp') return 'image/webp';
+  if (extension === 'gif') return 'image/gif';
+  return null;
+}
+
+function readImage(file: File, mimeType: AllowedImageType): Promise<ChatImageAttachment> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error(`无法读取图片：${file.name}`));
+    reader.onload = () => {
+      if (typeof reader.result !== 'string') {
+        reject(new Error(`无法读取图片：${file.name}`));
+        return;
+      }
+      const dataUrl = reader.result.replace(/^data:[^;]*;/, `data:${mimeType};`);
+      const id = globalThis.crypto.randomUUID();
+      resolve({
+        id,
+        assetId: id,
+        name: '',
+        originalName: file.name,
+        mimeType,
+        dataUrl,
+        size: file.size,
+      });
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function collectMentionTokens(doc: JSONContent): { ids: string[]; labels: string[] } {
+  const ids: string[] = [];
+  const labels: string[] = [];
+  const walk = (node: JSONContent) => {
+    if (!node) return;
+    if (node.type === 'mention') {
+      ids.push(String(node.attrs?.id || node.attrs?.label || ''));
+      labels.push(String(node.attrs?.label || node.attrs?.id || ''));
+    }
+    if (Array.isArray(node.content)) {
+      node.content.forEach(walk);
+    }
+  };
+  walk(doc);
+  return { ids: ids.filter(Boolean), labels: labels.filter(Boolean) };
+}
+
+function textToDocument(text: string) {
+  const content: JSONContent[] = text.split(/\r\n|\r|\n/).flatMap((line, index, lines) => {
+    const nodes: JSONContent[] = line ? [{ type: 'text', text: line }] : [];
+    if (index < lines.length - 1) nodes.push({ type: 'hardBreak' });
+    return nodes;
+  });
+  return {
+    type: 'doc',
+    content: [{ type: 'paragraph', content }],
+  };
+}
+
+function mentionAtCursor(editor: Editor) {
+  const { empty, $from } = editor.state.selection;
+  if (!empty || !$from.parent.isTextblock) return null;
+  const { parent, parentOffset } = $from;
+  const before = parent.textBetween(0, parentOffset, '\n', () => '\n');
+  const match = /(?:^|\s)(@(?:"([^"\r\n]*)|([^\s@"]*)))$/.exec(before);
+  if (!match) return null;
+  const after = parent.textBetween(parentOffset, Math.min(parentOffset + 1, parent.content.size), '\n', () => '\n');
+  if (after && !/^\s/.test(after)) return null;
+  return { query: match[2] ?? match[3], from: $from.pos - match[1].length, to: $from.pos };
+}
+
+export const MentionInput: React.FC<MentionInputProps> = ({
+  projectRef,
+  selectedTextContext,
+  previousImages,
+  disabled,
+  isStreaming,
+  draftText,
+  draftResetKey,
+  draftImages,
+  imageNameStart,
+  onSend,
+  onAbort,
+}) => {
+  const [query, setQuery] = useState<string | null>(null);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [pendingImages, setPendingImages] = useState<ChatImageAttachment[]>([]);
+  const [isReadingImages, setIsReadingImages] = useState(false);
+  const [hasText, setHasText] = useState(false);
+  const imageInputRef = React.useRef<HTMLInputElement | null>(null);
+  const mentionListRef = React.useRef<HTMLDivElement | null>(null);
+  const activeMentionRef = React.useRef<HTMLButtonElement | null>(null);
+  const insertedSelectionRef = React.useRef<{ sequence: number; sourcePath?: string } | null>(null);
+  const directory = query === null ? null : mentionPathQuery(query).directory;
+  const listing = useChatMentions(projectRef, directory);
+
+  const items = useMemo<MentionItem[]>(() => {
+    if (query === null) return [];
+    const search = mentionPathQuery(query).prefix.toLowerCase();
+    const startsWithSearch: MentionItem[] = [];
+    const containsSearch: MentionItem[] = [];
+    for (const entry of listing?.entries ?? []) {
+      const match = entry.name.toLowerCase().indexOf(search);
+      if (match < 0) continue;
+      const matches = match === 0 ? startsWithSearch : containsSearch;
+      matches.push({ type: entry.kind, label: `@${entry.path}`, varName: entry.path });
+    }
+    const paths = startsWithSearch.concat(containsSearch);
+    if (query.startsWith('/')) return paths;
+    const selected: MentionItem[] = selectedTextContext
+      ? [{
+          type: 'selectedText',
+          label: '@selectedText',
+          varName: 'selectedText',
+          preview: selectedTextContext.text.slice(0, 30),
+        }]
+      : [];
+    const images = [...previousImages, ...pendingImages];
+    const imageItems: MentionItem[] = images
+      .filter((image, index) => images.findIndex(candidate => candidate.assetId === image.assetId) === index)
+      .map(image => {
+        const displayName = `image:${image.originalName || image.name}`;
+        return { type: 'image', label: `@${displayName}`, varName: `image:${image.assetId}`, displayName, preview: image.name, imageUrl: image.dataUrl };
+      });
+    return [...selected, ...imageItems].filter(item => item.label.toLowerCase().includes(search)).concat(paths);
+  }, [listing, previousImages, pendingImages, query, selectedTextContext]);
+  const selectedIndex = Math.min(activeIndex, items.length - 1);
+
+  useLayoutEffect(() => {
+    const list = mentionListRef.current;
+    const active = activeMentionRef.current;
+    if (!list || !active) return;
+
+    if (active.offsetTop < list.scrollTop) {
+      list.scrollTop = active.offsetTop;
+    } else if (active.offsetTop + active.offsetHeight > list.scrollTop + list.clientHeight) {
+      list.scrollTop = active.offsetTop + active.offsetHeight - list.clientHeight;
+    }
+  }, [selectedIndex, items]);
+
+  const updateQuery = (editor: Editor) => {
+    const next = disabled ? null : mentionAtCursor(editor)?.query ?? null;
+    setQuery(next);
+    setActiveIndex(0);
+  };
+
+  const editor = useEditor({
+    immediatelyRender: false,
+    extensions: [
+      Document,
+      Paragraph,
+      Text,
+      HardBreak,
+      UndoRedo,
+      Placeholder.configure({ placeholder: '向 AI 描述需求，输入 @ 引用目录、文件或图片' }),
+      Mention.configure({
+        HTMLAttributes: {
+          class: 'mention-node',
+        },
+        renderText({ node }) {
+          return formatMention(String(node.attrs.label || node.attrs.id || ''));
+        },
+      }),
+    ],
+    editorProps: {
+      // The default plain-text parser collapses consecutive newlines.
+      clipboardTextParser: (text, context) => Slice.maxOpen(
+        context.doc.type.schema.nodeFromJSON(textToDocument(text)).content,
+      ),
+      attributes: {
+        class: 'mention-input min-h-[64px] max-h-56 overflow-y-auto px-4 pb-2 pt-3 text-sm leading-6 outline-none',
+        'aria-label': '输入对话内容',
+        'aria-multiline': 'true',
+        'aria-keyshortcuts': 'Control+Enter',
+      },
+      handleKeyDown: (_view, event) => {
+        if (event.isComposing || event.keyCode === 229) return false;
+        if (query !== null && event.key === 'Escape') {
+          setQuery(null);
+          return true;
+        }
+        if (query !== null && items.length > 0) {
+          if (event.key === 'ArrowDown') {
+            event.preventDefault();
+            setActiveIndex(index => Math.min(index + 1, items.length - 1));
+            return true;
+          }
+          if (event.key === 'ArrowUp') {
+            event.preventDefault();
+            setActiveIndex(index => Math.max(Math.min(index, items.length - 1) - 1, 0));
+            return true;
+          }
+          if (event.key === 'Enter' || event.key === 'Tab') {
+            event.preventDefault();
+            const item = items[selectedIndex];
+            if (event.key === 'Tab' && item.type === 'directory') browseDirectory(item);
+            else insertMention(item);
+            return true;
+          }
+        }
+        if (event.key === 'Enter' && event.ctrlKey) {
+          event.preventDefault();
+          send();
+          return true;
+        }
+        return false;
+      },
+    },
+    onUpdate: ({ editor }) => {
+      updateQuery(editor);
+      setHasText(Boolean(editor.getText().trim()));
+    },
+    onSelectionUpdate: ({ editor }) => updateQuery(editor),
+    onBlur: () => setQuery(null),
+  });
+
+  useEffect(() => {
+    if (!editor || editor.isDestroyed || draftText === undefined) return;
+    editor.commands.setContent(textToDocument(draftText));
+    editor.commands.focus('end');
+    setHasText(Boolean(draftText.trim()));
+    setPendingImages(normalizeChatImages(draftImages ?? [], imageNameStart));
+  }, [draftImages, draftText, draftResetKey, editor, imageNameStart]);
+
+  useEffect(() => {
+    if (!selectedTextContext) { insertedSelectionRef.current = null; return; }
+    if (!editor || editor.isDestroyed) return;
+    const { sequence, sourcePath } = selectedTextContext;
+    const previous = insertedSelectionRef.current;
+    if (previous?.sequence === sequence && previous.sourcePath === sourcePath) return;
+    // Wait for the sidebar to expand and any initial draft reset to finish.
+    const pending = window.setTimeout(() => {
+      if (editor.isDestroyed) return;
+      const text = editor.getText({ blockSeparator: '\n' });
+      const tokens = collectMentionTokens(editor.getJSON());
+      const alreadyInserted = tokens.ids.includes('selectedText') || parseMentions(text).includes('selectedText');
+      if (alreadyInserted) editor.commands.focus('end');
+      else {
+        const content: JSONContent[] = [];
+        if (text && !/\s$/.test(text)) content.push({ type: 'text', text: ' ' });
+        content.push({ type: 'mention', attrs: { id: 'selectedText', label: 'selectedText' } }, { type: 'text', text: ' ' });
+        editor.chain().focus('end').insertContent(content).run();
+      }
+      insertedSelectionRef.current = { sequence, sourcePath };
+      setQuery(null);
+    }, 0);
+    return () => window.clearTimeout(pending);
+  }, [editor, selectedTextContext, draftText, draftImages, draftResetKey]);
+
+  const selectImages = async (files: File[]) => {
+    if (!files.length || isReadingImages) return;
+    const remainingSlots = MAX_IMAGE_COUNT - pendingImages.length;
+    if (remainingSlots <= 0) {
+      showToast('warning', `每条消息最多上传 ${MAX_IMAGE_COUNT} 张图片`);
+      return;
+    }
+
+    const currentBytes = pendingImages.reduce((total, image) => total + image.size, 0);
+    const accepted: Array<{ file: File; mimeType: AllowedImageType }> = [];
+    let acceptedBytes = currentBytes;
+    let rejectedFormat = false;
+    let rejectedSize = false;
+    for (const file of files) {
+      if (accepted.length >= remainingSlots) break;
+      const mimeType = imageType(file);
+      if (!mimeType) {
+        rejectedFormat = true;
+        continue;
+      }
+      if (file.size > MAX_IMAGE_BYTES || acceptedBytes + file.size > MAX_TOTAL_IMAGE_BYTES) {
+        rejectedSize = true;
+        continue;
+      }
+      accepted.push({ file, mimeType });
+      acceptedBytes += file.size;
+    }
+    if (files.length > remainingSlots) showToast('warning', `每条消息最多上传 ${MAX_IMAGE_COUNT} 张图片`);
+    if (rejectedFormat) showToast('warning', '仅支持 PNG、JPEG、WebP 和 GIF 图片');
+    if (rejectedSize) showToast('warning', '单张图片不能超过 10 MB，且图片总大小不能超过 20 MB');
+    if (!accepted.length) return;
+
+    setIsReadingImages(true);
+    try {
+      const loaded = await Promise.all(accepted.map(item => readImage(item.file, item.mimeType)));
+      setPendingImages(current => normalizeChatImages([...current, ...loaded].slice(0, MAX_IMAGE_COUNT), imageNameStart));
+    } catch (error) {
+      showToast('error', error instanceof Error ? error.message : '读取图片失败');
+    } finally {
+      setIsReadingImages(false);
+    }
+  };
+
+  const removeImage = (id: string) => {
+    setPendingImages(images => normalizeChatImages(images.filter(image => image.id !== id), imageNameStart));
+  };
+
+  const replaceQuery = (content: JSONContent[]) => {
+    const range = editor && mentionAtCursor(editor);
+    if (!editor || !range || disabled) return;
+    editor.chain().focus().insertContentAt({ from: range.from, to: range.to }, content).run();
+  };
+
+  const browseDirectory = (item: MentionItem) => {
+    replaceQuery([{ type: 'text', text: formatMention(`${item.varName}/`, true) }]);
+  };
+
+  const insertMention = (item: MentionItem) => {
+    replaceQuery([
+      { type: 'mention', attrs: { id: item.varName, label: item.displayName ?? item.varName } },
+      { type: 'text', text: ' ' },
+    ]);
+    setQuery(null);
+  };
+
+  const send = () => {
+    if (!editor || disabled || isStreaming) return;
+    // Each paragraph boundary is one visible line break in the composer.
+    const text = editor.getText({ blockSeparator: '\n' }).trim();
+    if (!text && pendingImages.length === 0) return;
+    const tokens = collectMentionTokens(editor.getJSON());
+    const mentions = Array.from(new Set([...tokens.ids, ...parseMentions(text).filter(name => !tokens.labels.includes(name))]));
+    onSend({ text, mentions, images: normalizeChatImages(pendingImages, imageNameStart) });
+    editor.commands.clearContent();
+    setHasText(false);
+    setPendingImages([]);
+    setQuery(null);
+  };
+
+  return (
+    <div className="chat-composer relative w-full min-w-0 px-4 py-4 sm:px-6">
+      <div className="chat-composer-content relative mx-auto w-full min-w-0">
+      {query !== null && (items.length > 0 || listing?.failed) && (
+        <div ref={mentionListRef} className="aw-popover absolute bottom-full left-0 right-0 z-20 mb-2 max-h-56 overflow-y-auto p-1.5 text-sm">
+          {listing?.failed && <div role="status" className="px-3 py-2 text-xs aw-text-muted">无法加载目录</div>}
+          {items.map((item, index) => (
+            <div key={`${item.type}-${item.varName}`} className="chat-mention-candidate flex rounded-lg">
+              <Button
+                ref={index === selectedIndex ? activeMentionRef : null}
+                type="button"
+                tabIndex={-1}
+                aria-current={index === selectedIndex ? 'true' : undefined}
+                className="chat-mention-option min-w-0 flex-1 px-3 py-2 text-left"
+                onMouseDown={event => event.preventDefault()}
+                onClick={() => insertMention(item)}
+              >
+                <div className="chat-mention-option-row flex items-center gap-2">
+                  {item.type === 'directory' && <Folder size={14} className="shrink-0" aria-hidden />}
+                  {item.type === 'file' && <File size={14} className="shrink-0" aria-hidden />}
+                  {item.imageUrl && <img src={item.imageUrl} alt="" className="h-8 w-8 shrink-0 rounded-sm object-cover" />}
+                  <div className="chat-mention-option-content min-w-0">
+                    <div className="truncate text-xs font-medium">{item.label}</div>
+                    {item.preview && <div className="mt-0.5 truncate text-xs aw-text-muted">{item.preview}</div>}
+                  </div>
+                </div>
+              </Button>
+              {item.type === 'directory' && (
+                <Button
+                  type="button"
+                  tabIndex={-1}
+                  aria-label={`展开 ${item.varName}`}
+                  className="shrink-0 px-2"
+                  onMouseDown={event => event.preventDefault()}
+                  onClick={() => browseDirectory(item)}
+                >
+                  <ChevronRight size={14} aria-hidden />
+                </Button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
+        <div className="chat-composer-surface min-w-0 overflow-hidden rounded-2xl border border-[var(--aw-border)] transition-shadow focus-within:border-accent/50 focus-within:ring-2 focus-within:ring-accent/10">
+          {pendingImages.length > 0 && (
+            <div className="chat-image-attachments flex gap-4 overflow-x-auto border-b px-4 pb-3 pt-4" style={{ borderColor: 'var(--aw-border)' }}>
+              {pendingImages.map(image => (
+                <div key={image.id} className="chat-image-attachment relative h-16 w-16 shrink-0">
+                  <div className="absolute inset-0 overflow-hidden rounded-lg border" style={{ borderColor: 'var(--aw-border)' }}>
+                    <img src={image.dataUrl} alt={`${image.originalName} → <${image.name}>`} className="h-full w-full object-cover" />
+                    <div className="absolute inset-x-0 bottom-0 truncate bg-panel px-1 py-0.5 text-center text-xs text-on-accent">&lt;{image.name}&gt;</div>
+                  </div>
+                  <Button
+                    type="button"
+                    className="chat-image-remove"
+                    onClick={() => removeImage(image.id)}
+                    aria-label={`删除图片 <${image.name}>`}
+                  >
+                    <X size={16} strokeWidth={2.5} aria-hidden="true" />
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="min-w-0">
+            <Input
+              ref={imageInputRef}
+              type="file"
+              accept={ALLOWED_IMAGE_TYPES.join(',')}
+              multiple
+              className="hidden"
+              onChange={event => {
+                const files = Array.from(event.currentTarget.files ?? []);
+                event.currentTarget.value = '';
+                void selectImages(files);
+              }}
+            />
+            <EditorContent editor={editor} />
+            <div className="flex min-h-11 items-center gap-2 px-2 pb-2">
+              <Button
+                type="button"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg aw-text-muted transition-colors hover:bg-[var(--aw-hover-bg)] hover:opacity-100 focus-visible:opacity-100 disabled:cursor-not-allowed disabled:opacity-25"
+                disabled={disabled || isStreaming || isReadingImages || pendingImages.length >= MAX_IMAGE_COUNT}
+                onClick={() => imageInputRef.current?.click()}
+                aria-label="添加图片"
+              >
+                {isReadingImages ? <Loader2 size={15} className="animate-spin" /> : <Paperclip size={16} />}
+              </Button>
+              <span className="min-w-0 flex-1 truncate text-xs aw-text-muted">Enter 换行 · Ctrl+Enter 发送</span>
+              <Button variant="primary"
+                type="button"
+                onClick={isStreaming ? onAbort : send}
+                disabled={!isStreaming && (disabled || isReadingImages || (!hasText && pendingImages.length === 0))}
+                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-on-accent transition-all disabled:cursor-not-allowed disabled:opacity-30 ${
+                  isStreaming ? 'bg-danger hover:bg-danger' : 'bg-accent hover:bg-accent active:scale-95'
+                }`}
+                aria-label={isStreaming ? '停止生成' : '发送消息'}
+              >
+                {isStreaming ? <Square size={13} fill="currentColor" /> : <Send size={15} />}
+              </Button>
+            </div>
+          </div>
+        </div>
+      </div>
+      </div>
+  );
+};

@@ -1,0 +1,35 @@
+import type { ChatStreamChunk, StreamErrorData } from './ai-contracts'
+import type { ChatMessage } from './app-contracts'
+import { randomId } from './random-id'
+const genId = () => randomId('message')
+function appendContent(messages: ChatMessage[], role: 'assistant' | 'thinking', content: string) {
+  const last = messages.at(-1)
+  if (last?.role === role && last.isStreaming) last.content += content
+  else messages.push({ id: genId(), role, content, timestamp: Date.now(), isStreaming: true })
+}
+export function cloneMessagesForUpdate(messages: ChatMessage[]): ChatMessage[] { return messages.map(message => ({ ...message })) }
+
+/** Apply a display event to the temporary conversation view. */
+export function applyChunk(messages: ChatMessage[], chunk: ChatStreamChunk | StreamErrorData) {
+  if ('error' in chunk) { messages.push({ id: genId(), role: 'error', message: chunk.message, timestamp: Date.now() }); return }
+  if (chunk.type !== 'session_event') return
+  const event = chunk.event
+  if (event.type === 'message_update') {
+    const update = event.assistantMessageEvent
+    if (update.type === 'text_delta') appendContent(messages, 'assistant', update.delta)
+    if (update.type === 'thinking_delta') appendContent(messages, 'thinking', update.delta)
+  }
+  if (event.type === 'compaction_start') appendContent(messages, 'thinking', '正在整理会话上下文。')
+  if (event.type === 'tool_execution_start') messages.push({ id: genId(), role: 'tool', toolName: event.toolName,
+    ...chunk.presentation, toolCallId: event.toolCallId, status: 'running', input: structuredClone(event.args), timestamp: Date.now() })
+  if (event.type === 'tool_execution_end') {
+    const tool = messages.find(message => message.role === 'tool' && message.toolCallId === event.toolCallId)
+    if (tool?.role === 'tool') {
+      tool.status = event.isError ? 'error' : 'success'
+      tool.output = event.result.content.map(block => block.text).join('\n')
+      tool.error = event.isError ? (event.result.details as { error?: string })?.error ?? tool.output : undefined
+      tool.displayDetails = event.result.details === undefined ? undefined : JSON.stringify(event.result.details)
+      tool.durationMs = Date.now() - tool.timestamp
+    }
+  }
+}

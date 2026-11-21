@@ -1,0 +1,16 @@
+<!doctype html><html><head><meta charset="UTF-8"></head><body><div id="root" style="height: 100vh"></div><script type="module">
+import { verifyLiveMarkdownEditor, verifyPastedLines, finishPastedLines, prepareNativeIME, inspectNativeIME, verifyNativeIMEHistory, finishNativeIME, setPreviewTheme, verifyEditorSearchPanel, finishEditorSearchPanel } from './live-markdown-editor.ts'
+window.verifyLiveMarkdownEditor = verifyLiveMarkdownEditor
+import { verifyGutterWidth, verifyLineSpacing } from './live-markdown-editor.ts'
+window.verifyLineSpacing = verifyLineSpacing
+window.verifyGutterWidth = verifyGutterWidth
+import { verifyExternalViewport, verifyReopenedPosition } from './live-markdown-editor.ts'
+import { verifyLiveReferences } from './live-markdown-editor.ts'
+import { verifyReferenceAppearance, finishReferenceAppearance } from './live-markdown-editor.ts'
+Object.assign(window, { verifyReferenceAppearance, finishReferenceAppearance })
+window.verifyLiveReferences = verifyLiveReferences
+window.verifyReopenedPosition = verifyReopenedPosition
+window.verifyExternalViewport = verifyExternalViewport
+Object.assign(window, { verifyPastedLines, finishPastedLines, prepareNativeIME, inspectNativeIME, verifyNativeIMEHistory, finishNativeIME, setPreviewTheme })
+Object.assign(window, { verifyEditorSearchPanel, finishEditorSearchPanel })
+</script></body></html>

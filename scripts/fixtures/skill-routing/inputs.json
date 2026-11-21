@@ -1,0 +1,47 @@
+[
+  {
+    "id": "design-short-animation",
+    "messages": [
+      "想把唯在值班室等夏的这一幕做成 8 秒动画。雨刚停，唯盯着门口，夏在最后一秒推门。这段只表现等待，不提前和解。帮我定表演和镜头，给我分镜文字就行。"
+    ],
+    "memoryAction": "none"
+  },
+  {
+    "id": "translate-locked-music",
+    "messages": [
+      "配乐已经定了：无歌词、76 BPM、D 小调、3/4 拍。前半段只有弱奏钢琴，后半段加持续的中提琴，最后悬在属和弦。帮我把它转成 ACE-Step 1.5 本地 ComfyUI 的输入。"
+    ],
+    "memoryAction": "none"
+  },
+  {
+    "id": "h3-reorder-input-labels",
+    "messages": [
+      "我在现有 H3 Ref2VA 工程里只交换了两张辅助图的连接顺序：人物图原来接 Picture 2，现在是 Picture 3；衣服图从 Picture 3 改接 Picture 2。首帧还是 Picture 1。原句是 'The girl follows the identity in <Picture 2> and wears the coat in <Picture 3>.' 只回这句替换后的文本。"
+    ],
+    "memoryAction": "none"
+  },
+  {
+    "id": "h3-missing-reference",
+    "messages": [
+      "这一镜锁定为 8 秒：固定机位中景，夏从画左伸右手，把写了接班时间的表递给唯，第 5 秒唯接住，说「我七点到。」镜头不能拆，台词不能改。首帧图还没制作。要做 H3 本地 ComfyUI 版本，现在能先交付什么？"
+    ],
+    "memoryAction": "none"
+  },
+  {
+    "id": "selected-dialogue-copyedit",
+    "fiction": {
+      "present.md": "# 值班室\n唯把钥匙放在桌上。\n「我……我大概差不多七点到。」\n夏把门关上。\n"
+    },
+    "messages": [
+      "只润色这个选区，去掉语病，保留停顿。给我一句可替换的对白就行。\n<SelectedText path=\"/fiction/present.md\" offset=\"3\" limit=\"1\">\n「我……我大概差不多七点到。」\n</SelectedText>"
+    ],
+    "memoryAction": "none"
+  },
+  {
+    "id": "extract-reusable-skill",
+    "messages": [
+      "把我平时审稿的做法整理成一个可复用的 Qings Skill：读本话正文，再回查上一次见面时两个人各自知道什么，最后列出有证据的信息越界。给我 SKILL.md 草案，先别写进项目。"
+    ],
+    "memoryAction": "none"
+  }
+]

@@ -1,0 +1,17 @@
+.skill-workspace-content { max-width: 1120px; }
+.aw-skill-workspace textarea { display: block; resize: vertical; line-height: 1.65; }
+.skill-detail-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--aw-space-4); }
+.skill-detail-heading h1 { overflow-wrap: anywhere; }
+.skill-description-content { max-width: 68ch; margin-top: var(--aw-space-2); font-size: var(--aw-text-body); line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+.skill-actions { position: absolute; z-index: 81; inset-inline-end: 0; top: calc(100% + var(--aw-space-1)); }
+.skill-file-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--aw-space-2) var(--aw-space-4); padding-block: var(--aw-space-2); border-block: 1px solid var(--aw-border); }
+.skill-file-picker { flex: 1 1 140px; min-width: 0; max-width: 360px; }
+.skill-file-name { display: inline-flex; align-items: center; gap: var(--aw-space-2); font: var(--aw-text-control) var(--aw-font-mono); }
+.skill-file-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--aw-space-2); margin-inline-start: auto; }
+.skill-reading { padding-block: var(--aw-space-2) var(--aw-space-6); }
+.skill-reading .chat-markdown { font-size: 1rem; line-height: 1.85; }
+.skill-reading .chat-markdown h1 { font-size: 1.625rem; }
+.skill-reading .chat-markdown h2 { font-size: 1.25rem; }
+.skill-reading .chat-markdown h3 { font-size: 1.1rem; }
+.skill-plain-text { font: var(--aw-text-body)/1.7 var(--aw-font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.skill-markdown-editor { height: clamp(384px, 60vh, 720px); min-height: 384px; overflow: hidden; }

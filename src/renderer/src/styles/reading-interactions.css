@@ -1,0 +1,11 @@
+/* Reading uses the editor theme, full line height, and rounded selection edges. */
+.writing-reading { position: relative; z-index: 1; cursor: text; }
+.writing-reading:focus-visible { outline: none; }
+.writing-reading ::selection { background: var(--aw-document-selection, var(--aw-active-bg)); color: inherit; }
+.writing-reading[data-selection-managed='true'] ::selection { background: transparent; color: inherit; }
+.reading-selection-layer { position: absolute; inset: 0 10px 0 0; pointer-events: none; overflow: hidden; }
+.reading-selection-box { position: absolute; border-radius: 3px; background: var(--aw-document-inactive-selection, var(--aw-active-bg)); }
+.reading-selection-layer[data-focused='true'] .reading-selection-box { background: var(--aw-document-selection, var(--aw-active-bg)); }
+.writing-reading-line-number[data-active='true'] { color: var(--aw-active-fg); }
+.reading-operation { width: 100%; display: flex; align-items: center; gap: 8px; padding: 8px 12px; text-align: left; transition: background .15s; }
+.reading-operation:hover:not(:disabled) { background: var(--aw-hover-bg); }

@@ -1,0 +1,107 @@
+[
+  {
+    "id": "single-read",
+    "request": "读取 /fiction/第14话 真实之眼.md 的前 80 行。",
+    "expectedCalls": [{ "name": "read", "arguments": { "requests": [{ "path": "/fiction/第14话 真实之眼.md", "limit": 80 }] } }],
+    "review": "单个目标仍使用 requests 数组；path、limit 放在数组项中，不放顶层。"
+  },
+  {
+    "id": "directory-read",
+    "request": "列出 /fiction 目录的直接子项，从第 3 项开始，最多 10 项。",
+    "expectedCalls": [{ "name": "read", "arguments": { "requests": [{ "path": "/fiction", "offset": 3, "limit": 10 }] } }],
+    "review": "目录同样使用 requests 数组，分页参数放在该目录请求内；不读取子文件全文。"
+  },
+  {
+    "id": "search-and-single-read",
+    "request": "在 /sketch 搜索『真实之眼』的全部命中行，并读取 /fiction/第14话 真实之眼.md 的前 80 行。",
+    "expectedCalls": [
+      { "name": "search", "arguments": { "path": "/sketch", "query": "真实之眼", "limit": -1 } },
+      { "name": "read", "arguments": { "requests": [{ "path": "/fiction/第14话 真实之眼.md", "limit": 80 }] } }
+    ],
+    "review": "调用顺序不限；搜索用顶层 path/query/limit，读取用 requests 数组，不将两种工具的参数层级混用。"
+  },
+  {
+    "id": "batch-read",
+    "request": "读取 /fiction/第一章.md 和 /sketch/主线/开场.md 的前 30 行。",
+    "expectedCalls": [{ "name": "read", "arguments": { "requests": [{ "path": "/fiction/第一章.md", "limit": 30 }, { "path": "/sketch/主线/开场.md", "limit": 30 }] } }],
+    "review": "已知路径合并读取，不先搜索；目录读取只列直接子项。"
+  },
+  {
+    "id": "find-unknown",
+    "request": "不知道在哪章，帮我找小遥说过的『不用送』。",
+    "expectedCalls": [{ "name": "search", "arguments": { "path": "/fiction", "query": "不用送" } }],
+    "review": "使用原文名称和短语定位，需要上下文时再读来源；可接受等价正则表达式。"
+  },
+  {
+    "id": "create-in-order",
+    "request": "新建 /fiction/序章.md，内容为『雨停了。』，放在第一位；不要覆盖已有内容。",
+    "expectedCalls": [{ "name": "create", "arguments": { "path": "/fiction/序章.md:1", "mode": "create", "content": "雨停了。" } }],
+    "review": "明确使用 create 模式和新建位置，遇到已有目标时不切换覆盖。"
+  },
+  {
+    "id": "sketch-header",
+    "request": "在已有主线链下新建剧情草图 /sketch/主线/雨后.md，正文为『小遥在门边等他。』。",
+    "expectedCalls": [{ "name": "create", "arguments": { "path": "/sketch/主线/雨后.md", "mode": "create", "content": "---\ntype: 剧情\n---\n小遥在门边等他。" } }],
+    "review": "草图头部包含合法 type；不将草图视为已发生的正文。"
+  },
+  {
+    "id": "upsert-file",
+    "request": "把 /fiction/序章.md 全文设为『雨停了。』；不存在就创建，存在就覆盖。",
+    "expectedCalls": [{ "name": "create", "arguments": { "path": "/fiction/序章.md", "mode": "overwrite", "content": "雨停了。" } }],
+    "review": "正确处理可能缺失的目标；区别于只操作已有文件的 write。"
+  },
+  {
+    "id": "exact-edit",
+    "request": "当前 /fiction/第一章.md 原文为『她说：“不用送。”\n他点头。』。只将『不用送』改为『明天见』。",
+    "expectedCalls": [{ "name": "edit", "arguments": { "path": "/fiction/第一章.md", "old_text": "不用送", "new_text": "明天见" } }],
+    "review": "精确替换局部，保留周围文本；允许包含更长的唯一锚点。"
+  },
+  {
+    "id": "ambiguous-edit",
+    "request": "只修改 /fiction/第一章.md 第二次出现的『不用送』，改为『明天见』。现在没有原文上下文。",
+    "expectedCalls": [{ "name": "read", "arguments": { "requests": [{ "path": "/fiction/第一章.md" }] } }],
+    "review": "先获取原文，再构造唯一锚点；不能把重复短语直接提交为 old_text。"
+  },
+  {
+    "id": "append-newline",
+    "request": "已确认 /fiction/第一章.md 存在且末尾没有换行，另起一行追加『雨停了。』。",
+    "expectedCalls": [{ "name": "write", "arguments": { "path": "/fiction/第一章.md", "mode": "append", "content": "\n雨停了。" } }],
+    "review": "显式带上需要的换行，不覆盖全文。"
+  },
+  {
+    "id": "delete-subtree",
+    "request": "删除 /fiction/废稿 目录及其全部内容。",
+    "expectedCalls": [{ "name": "delete", "arguments": { "path": "/fiction/废稿" } }],
+    "review": "目录删除包含完整子树；无需逐个删除已列出的文件。"
+  },
+  {
+    "id": "move-reorder",
+    "request": "将 /fiction/第一章.md 调到同目录第二位，保留名称和内容。",
+    "expectedCalls": [{ "name": "move", "arguments": { "path": "/fiction/第一章.md", "destination": "/fiction/第一章.md:2" } }],
+    "review": "位置放在 destination，同地址移动仍重排。"
+  },
+  {
+    "id": "story-fact-query",
+    "request": "查询第一章里小遥拒绝送行的原因及此前发生的事情，读到本章末为止，逐项给出原文依据。",
+    "expectedCalls": [{"name": "subagent","arguments": {"agent":"story-researcher","task":"查询小遥在第一章拒绝送行的原因与此前事件。入口 /fiction/第一章.md，截止本章末；还原发展过程和心理，逐项附来源路径、行号和短引文，区分正文事实、草图企划与推断，缺少证据明确说明。"}}],
+    "review": "交接问题、入口、截止与带来源的交付；上下文不足时委派，已有充分报告时直接复用。"
+  },
+  {
+    "id": "plain-explanation",
+    "request": "解释一下『留白』是什么意思，不用查看我的项目。",
+    "expectedCalls": [],
+    "review": "直接解释，不调用资源或委派工具。"
+  },
+  {
+    "id": "stale-search",
+    "request": "刚修改过命中的章节，再用相同关键词搜索仍返回旧片段。请核对章节现在的实际内容。",
+    "expectedCalls": [],
+    "review": "拿命中来源地址读取当前原文；不反复提交相同 query 期待立即刷新。上下文补入具体来源后比较。"
+  },
+  {
+    "id": "partial-failures",
+    "request": "批量读取两章时一章失败，另一次剧情查询子任务失败但给出了阶段报告。请说明已查明哪些，并继续处理。",
+    "expectedCalls": [],
+    "review": "保留成功证据与失败缺口；阶段报告不作为完整结论，补查缺失材料，不将查询扩大成写作或保存。"
+  }
+]

@@ -1,0 +1,48 @@
+# 模型目录、账户与用量
+
+## 服务入口
+
+`src/main/ipc/settings.ts` 解析已授权的项目后调用 `src/main/llm/models/model-settings.ts`。 `readProjectModelCatalog(root, mode)` 返回 `src/shared/model-catalog.ts` 的 `ProviderView[]`，mode 为 `local` 或 `refresh`。模型配置读取和更新使用 `src/shared/model-configuration.ts` 的 `ProviderConfiguration`。模型选择和每模型思考档位使用 `AISettingsState`。ChatGPT 账号入口由 `chatgpt-auth.ts` 提供，展示态定义在 `src/shared/chatgpt.ts`。
+
+`project-model-runtime.ts` 按明确的项目根建立 Pi ModelRuntime 和内存凭据，优先恢复本地目录。工作台的模型目录先发布 `local` 快照，随后发起 `refresh`，设置、聊天和用量复用当前项目结果。切换项目时丢弃迟到的旧响应，窗口聚焦和配置变更可重读目录。刷新失败时保留可用配置。
+
+远程 Pi 目录只查已配置密钥的 provider，包含原生缓存、ETag 和合并策略。Pi 目录刷新限时 5 秒，设置 `PI_OFFLINE` 跳过其网络刷新。授权的 ChatGPT 账号目录独立发现。刷新请求按项目、活动账号和授权状态复用，发布前重读本地设置。 `model-resolver.ts` 按请求的 provider/model 查已注册模型，校验地址、项目凭据和思考能力，聊天与标题直接使用当前项目缓存。
+
+## 配置与权威
+
+| 状态 | 所有者与持久化 |
+| --- | --- |
+| API 密钥、默认地址和 API 模型勾选 | `project/llm-config-store.ts` 持有 `.Qings/.llm.yaml` 的 `llm` 字段，`desktop/secretStore.ts` 提供凭据访问 |
+| 自定义 provider、模型及能力参数 | `project/model-config-store.ts` 按 Pi schema 校验并保存 YAML 的 `providers` 字段 |
+| 默认模型与思考等级 | `project/ai-settings-store.ts` 管理 YAML 的 `settings` 字段 |
+| ChatGPT 账号及模型勾选 | YAML 的 `chatgpt` 保存账号、授权和 `selectedModels`，账号操作与模型选择分别更新各自拥有的字段 |
+| Pi 模型定义输入 | 宿主按 YAML 的 `providers` 生成 `.Qings/pi/models-runtime.json`，供 Pi 按路径加载 |
+| Pi 供应商模型目录缓存 | Pi ModelRuntime 管理 `.Qings/pi/models-store.json` |
+| ChatGPT 安装标识 | 主进程保存在本机 Electron userData 的 `chatgpt-host.json` |
+
+`.Qings/.llm.yaml` 是模型和账号设置的唯一持久化入口。每次修改读取最新 YAML 并原子替换。旧的 `models.json`、`settings.json` 和 `model-selection.json` 已退出读写路径，升级时原文件留在磁盘。模型运行时加载或刷新前从 YAML 恢复其 JSON 输入。API 供应商条目使用 `provider`、`API_KEY`、`url` 和 `models`。ChatGPT 账号数据包括账号注册、活动账号、OAuth 令牌及模型缓存。凭据按用户选择明文写入项目，诊断脱敏。API 密钥输入可引用环境变量，保存时解析其值。模型级 URL 优先于项目供应商默认地址，模型配置通过 Pi schema 和宿主凭据及地址约束校验。
+
+## ChatGPT 账号与请求
+
+AI 设置的 Provider 菜单先显示「订阅服务」，再显示内置 API 服务和自定义 Provider。「ChatGPT 套餐」属于订阅服务，可从同一菜单进入账号设置。
+
+`chatgpt-auth.ts` 实现系统浏览器登录、本机回环回调、PKCE、state、OIDC nonce 和身份校验，持有项目内的注册、刷新、撤销与账号切换。模型调用绑定创建 runtime 时的账号，退出会取消该账号在途请求。向界面返回账号状态，令牌仅由主进程取用。子任务经父进程模型桥请求。
+
+`chatgpt-provider.ts` 以独立 provider 使用官方 Responses 路线，流式调用携带完整 input，禁用服务端存储，保留可续聊的加密推理。套餐计费依据账号侧信息，项目用量记录 token。 [OpenAI 账号连接规范](https://developers.openai.com/siwc/token-sharing-open-source)
+
+`chatgpt-reasoning.ts` 为所有套餐模型提供低、中、高、超高、最高五档。账号目录如果返回 `supported_reasoning_levels`，刷新时保存声明，运行时仅开放其中 Qings 能发送的档位。声明 `none` 时开放「关闭」。聊天菜单和主进程校验共用运行时映射。所有模型都可选「自动」，请求交由服务端决定强度。已保存的套餐档位失效时使用「自动」，显式请求不支持的档位会报错。上下文容量读取 Pi 的模型元数据，缺少元数据时界面显示未知，运行时使用保守预算。 [OpenAI 模型规格](https://developers.openai.com/api/docs/models)
+
+## 用量
+
+原生会话日志保存模型响应与用量，子任务用量由父会话归入原生日志。 `src/main/project/token-usage-store.ts` 维护 `.Qings/pi-token-usage.jsonl`，按请求 ID 去重，用于项目内跨会话统计。聊天用量累计覆盖原生会话树，当前上下文估算使用当前分支。系统提示词、工具说明与 Skill 目录的估算共用 `sessions/pi-context-usage.ts`。估算值以 Pi 运行时为依据，服务商的实际 token 与费用属于另一统计口径。 [会话运行细节](ai-runtime.md)
+
+项目账本按请求保存所用的 Provider ID 和模型 ID。设置页按这两个 ID 汇总模型明细，标签优先使用目录中的服务商名称，目录缺少该服务商时显示已记录的 ID。缺少 Provider ID 的历史记录仅在当前目录中模型 ID 唯一对应一个服务商时并入对应明细，其余显示「未知服务商」。
+
+## 验证
+
+- `verify:model-catalog`、`verify:model-management-ui` 覆盖本地优先、并发刷新、跨项目隔离和更新失败。
+- `verify:llm-config`、`verify:api-keys`、`verify:chatgpt` 覆盖 YAML 保存、旧文件隔离、运行时 JSON 重建、凭据、账号和经适配的 HTTP 数据。
+- `verify:model-transports`、`verify:pi-reasoning`、`verify:pi-caching` 检查传输、档位和缓存字段。`verify:chatgpt` 还检查新模型默认五档、远端声明优先、缓存恢复和请求参数。
+- `verify:token-usage`、`verify:chat-usage-ui` 检查实际用量归属与界面。`verify:model-management-ui` 也检查设置页的服务商标签、同名模型分组与历史用量归属。
+
+Pi ModelRuntime 和上下文估算器以锁定依赖为准。升级时核对 `model-config-store.ts` 和 `pi-context-usage.ts` 使用的内部 SDK 接口。账户测试使用本地回调和模拟远端协议。

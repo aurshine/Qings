@@ -1,0 +1,25 @@
+# 剧情草图
+
+剧情链把一话或更长篇幅中的分段企划按发展顺序排列。剧情草图承载事件推进、台词、人物行动意图、设计意图及伏笔。剧情类型表示已采用的设计，设定承载世界观和角色参考，灵感存放未形成明确方案的想法，其他按内容使用。读者已知的信息仍以对应正文为依据，预先理解企划时遵守作者指定的阅读截止位置。
+
+## 地址、顺序和内容
+
+`/sketch/<链名>` 是剧情链目录，`/sketch/<链名>/<标题>.md` 是草图。实际 Markdown 存在 `.Qings/vfs/sketch/`，每层目录的 `children` 声明成员和顺序。返回给界面的 `id`、`chainId` 与 `sketchIds` 使用相应的虚拟地址。草图标题来自文件名，摘要和 `contentRevision` 来自正文，`digest` 取完整原文供版本校验。
+
+草图可通过 YAML `type` 使用剧情、设定、灵感或其他四种属性值，未设置时展示为其他。正文编辑以正文及版本为输入，写入经过 VFS 的属性格式和容量校验。改名和跨链移动改变虚拟地址。链删除撤销链的声明，草图的可见范围随其父目录变化。 [VFS 设计](vfs-module-design.md)
+
+## 领域接口与界面
+
+`src/main/project/plot-service.ts` 提供 `listPlotSketches`、`readPlotSketch`、`searchPlotSketches`。列表返回链与草图摘要，详情加载正文。搜索可选限定链，返回文件命中与读取失败列表。结构操作通过 `createPlotSketchChain`、`renamePlotSketchChain`、`deletePlotSketchChain`、`configurePlotChains` 和 `setPlotSketchChainOrder` 维护。草图新增、复制、编辑和删除通过 `createPlotSketch`、`updatePlotSketch`、`deletePlotSketch` 完成。详情写入比对原文摘要，重排接受完整成员序列，改名和编辑可共同提交。
+
+`src/main/ipc/sketches.ts` 注册 `plotSketch:*` 并附加项目引用与 revision。变更返回 `PlotCommitReply`，提交成功时带草图库增量和目录顺序。全页 `PlotSketchWorkspace` 用草图库编辑，`PlotSketchReader` 提供侧栏只读导航，`plot-library-store.ts` 负责项目隔离的缓存与增量刷新。工作台通过剧情功能的 `index.ts` 组装界面。
+
+全页列表和只读侧栏的草图卡片在标题右侧显示类型标签。两处共用 `plot-sketch-workspace.css` 的分类配色：剧情用玫瑰粉，设定用青绿，灵感用琥珀黄，其他使用主题的次要文字色。圆点与文字同色，标签颜色由全局主题提供，并随配色调整对比度，标签底色由文字色与主题底色混合。
+
+## Agent 检索
+
+Agent 根据文稿中的人物、事件、物件或台词，在 `/sketch` 用 `search` 定位草图，再用 `read` 查阅原文。剧情链目录的 `children` 提供查阅链内企划的顺序。判断事件是否已经发生，以作者指定阅读范围内的正文为准。 [资源检索与统计](resource-search-design.md)
+
+Agent 经授权的查询和变更工具操作同一项目草图库。AI 提交由 [资源审阅](resource-changes-design.md) 记录。
+
+`verify:vfs` 检查目录、草图检索和资源格式。`verify:vfs-ui` 检查草图编辑与检索。`verify:atomic-write` 覆盖草图版本冲突，`verify:display-performance` 验证大列表下的连续阅读。

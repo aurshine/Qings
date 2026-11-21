@@ -1,0 +1,52 @@
+name: Windows build
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - run: npm ci
+      - run: npm run setup:packaging
+      - run: npm run typecheck
+      - run: npm run verify:branding
+      - run: npm run dist:win
+      - run: npm run verify:packaged-dependencies
+      - run: npm run verify:fuses
+      - name: Verify the generated installer layout
+        id: installer
+        run: |
+          $version = node -p "require('./package.json').appVersion"
+          $installer = "dist/releases/$version/Qings-$version-Setup.exe"
+          npm run verify:installer-paths -- --artifact $installer
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "path=$installer" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Qings-Windows-x64
+          path: ${{ steps.installer.outputs.path }}
+          if-no-files-found: error

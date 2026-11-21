@@ -1,0 +1,42 @@
+# 工作台、主题与公共界面
+
+## 样式所有权
+
+| 入口 | 职责 |
+| --- | --- |
+| `src/shared/app-themes.ts` | 内置主题 ID、名称、明暗、样式和基础调色板。主进程用同一目录校验项目设置 |
+| `src/renderer/src/themes/appThemes.ts`、`src/renderer/src/hooks/useAppTheme.ts` | 派生语义色并在绘制前将令牌应用到文档根元素。外观预览对各自的预览区域应用同一份令牌 |
+| `src/renderer/src/themes/monacoTheme.ts` | 文件对比使用的 Monaco 适配器，映射正文、行号、选区和增删标记 |
+| `src/renderer/src/styles/ui.css` | 圆角、字体和浮层阴影令牌，公共控件、通知及 Tailwind 映射 |
+| `src/renderer/src/styles/glass.css` | 工作台的纯色与背景图两种表面 |
+| `src/renderer/src/workbench.css` | 导航、侧栏、正文和伴随面板的空间分配及窄窗定位 |
+| `src/renderer/src/styles/documents.css`、`src/renderer/src/styles/writing-fonts.css` | 文稿布局、排版和离线字体 |
+| `src/renderer/src/styles/index.css` | 全局样式入口，声明 Tailwind 的扫描范围和默认字体栈 |
+
+`src/renderer/src/App.tsx` 组合工作台表面。纯色主题下，导航、侧栏、正文和右栏共享连续背景，使用分界线和表面色差区分。设置背景图时，App 提供图像、铺放方式和遮罩透明度，样式由 `data-background` 切换到带间隔和圆角的背景表面。外观配置和编辑视图位置持久化到各自项目。[项目名称、界面状态和资源资产](project-structure.md#主进程模块与公开入口)
+
+`src/renderer/src/components/WorkbenchCompanion.tsx` 维护助手、草图及排版页签与挂载状态。折叠伴随面板释放空间，展开使文稿使用设定的版面宽度。宽窗旁置，窄窗使用纵向分配。全页会话与侧栏共用聊天状态。
+
+`src/renderer/src/features/editor/FileExplorer.tsx` 将文件侧栏顶部组织为项目行和导航行。有背景图时，两行共用半透明主题表面。导航行用主题选中色标记当前的「文件」「目录」或「搜索」页签。文件页在同一行提供根目录新建文稿和新建文件夹按钮。文件列表随资源变更更新。
+
+## 主题切换
+
+在「设置 → 外观」中，内置主题按「浅色」与「深色」各 13 套分组展示，面向长时阅读与写作降低刺眼高对比与纯黑白眩光，并在色温、色相、明暗与风格上保持明确区分度。选择主题后，工作台与菜单、对话框、通知、Markdown 编辑器和用量图表通过文档根元素同步更新。切换期间暂停颜色过渡，避免同一帧混用两套配色。主题 ID 随项目保存，在重新打开项目时恢复。设置卡片用色块和示意线预览对应主题的表面、侧栏、选区、强调色和圆角。
+
+每套主题指定明暗方案以及清晰、柔和、纸本三种样式之一。样式决定控件和浮层圆角、标题字体与浮层阴影。纸本使用衬线标题，正文编辑区使用项目各自的写作排版设置。组件使用语义令牌表达表面、强调、选中、警告或状态，图标沿用所在控件颜色。工作台空间分配、字号层级及正文排版仍由各自模块负责。
+
+上传自定义背景时，`useProjectAppearance` 先通过项目桥校验并保存图片，再并行准备显示用的图片和匹配主题。准备期间继续显示原背景与主题，完成后在同一次渲染中应用两项变更。`background-theme.worker.ts` 在本地解码，以最长边 64 像素为上限采样完整图片。`selectBackgroundTheme.ts` 以透明度加权的 [Oklab](https://www.w3.org/TR/css-color-4/#ok-lab) 平均明度选择明暗组，以相邻色相区间累计的有效像素权重选择代表色，再与组内主题的背景色及强调色比较。图片以中性色为主或缺乏足够集中的色相时，按明暗选择云灰白瓷或石墨暗房。色相聚合借鉴 [Material Color Utilities 的色彩排序](https://github.com/material-foundation/material-color-utilities/blob/main/typescript/score/score.ts)，沿用 Qings 的内置调色板与 Worker。
+
+分析失败或图片全透明时沿用当前主题。匹配结果复用手动主题的项目保存路径，加载已有背景时直接恢复项目主题。准备过程中可手动选主题，取消自动匹配后仍会应用新背景。背景上传与清除操作依次完成，切换项目会取消未完成的匹配，离开外观页后仍可完成当前项目的匹配。
+
+主题映射借鉴 [VS Code 的工作台主题服务](https://github.com/microsoft/vscode/blob/main/src/vs/workbench/services/themes/browser/workbenchThemeService.ts) 和 [Radix Themes 的圆角尺度](https://github.com/radix-ui/themes/blob/main/packages/radix-ui-themes/src/styles/tokens/radius.css)。Qings 保留自己的样式和项目存储。
+
+## 控件与可访问性
+
+`src/renderer/src/components/ui/` 提供公共按钮、下拉列表、弹层和菜单。`src/renderer/src/components/ui/ContextMenu.tsx` 提供右键和键盘入口，领域页面负责各自的操作与授权。菜单和对话框维护焦点、Esc 关闭和视口内定位。危险操作沿用公共语义色。按钮保留可读标签及键盘焦点，说明文字和悬停提示按仓库界面约定处理。
+
+`src/renderer/src/components/ToastNotification.tsx` 呈现通知，`src/renderer/src/utils/toastManager.tsx` 统一通知、日志与诊断脱敏入口。滚动条、错误通知、关闭确认和表面颜色在不同页签共用。
+
+## 验证
+
+`verify:ui-system` 覆盖所有主题的控件对比度、三种样式、无图及有图表面和弹层。`verify:vfs-ui` 在实际外观入口用多色、灰阶、含透明像素的图片验证 Worker 匹配、同步应用、手动覆盖和重新加载恢复，也覆盖页面布局、资源菜单和文稿工具栏。`verify:live-markdown-editor` 和 `verify:manuscript-diff-ui` 检查编辑器及已打开的文件对比主题。`verify:chat-usage-ui` 检查模型与思考控件和聊天导航的宽窄窗表现。`verify:window-close-ui` 检查主题、焦点与键盘交互。

@@ -1,0 +1,407 @@
+@import "tailwindcss" source("..");
+@import "./ui.css";
+@import "./documents.css";
+@import "./glass.css";
+@import "./writing-fonts.css";
+@source "../../index.html";
+
+@theme {
+  --font-serif: 'Noto Serif SC', serif;
+  --font-sans: 'Segoe UI Variable Text', 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', system-ui, sans-serif;
+}
+
+:root[data-aw-booting] *,
+:root[data-aw-booting] *::before,
+:root[data-aw-booting] *::after {
+  transition: none !important;
+  animation: none !important;
+}
+
+:root[data-aw-theme-switching] *,
+:root[data-aw-theme-switching] *::before,
+:root[data-aw-theme-switching] *::after {
+  transition: none !important;
+}
+
+body {
+  margin: 0;
+  background-color: var(--aw-bg);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow: hidden;
+}
+
+/* 自定义滚动条 */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-button {
+  display: none;
+}
+::-webkit-scrollbar-thumb {
+  min-height: 32px;
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--aw-fg) 30%, transparent);
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--aw-fg) 48%, transparent);
+  background-clip: padding-box;
+}
+
+.selected-text-highlight {
+  background: linear-gradient(
+    180deg,
+    transparent 8%,
+    color-mix(in srgb, var(--aw-active-fg) 7%, transparent) 8%,
+    color-mix(in srgb, var(--aw-active-fg) 17%, transparent) 100%
+  ) !important;
+  border-radius: 3px 3px 2px 2px;
+  box-shadow:
+    inset 0 -1px 0 color-mix(in srgb, var(--aw-active-fg) 32%, transparent),
+    0 1px 3px color-mix(in srgb, var(--aw-active-fg) 10%, transparent);
+  text-decoration-line: underline !important;
+  text-decoration-color: color-mix(in srgb, var(--aw-active-fg) 78%, transparent) !important;
+  text-decoration-thickness: 2px !important;
+  text-underline-offset: 4px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+.mention-node {
+  background-color: var(--aw-active-bg);
+  color: var(--aw-active-fg);
+  border-radius: var(--aw-radius-xs);
+  padding: 0 3px;
+}
+
+.mention-input p {
+  margin: 0;
+}
+
+.mention-input p.is-editor-empty:first-child::before {
+  float: left;
+  height: 0;
+  color: var(--aw-secondary-fg);
+  content: attr(data-placeholder);
+  pointer-events: none;
+}
+
+.chat-markdown {
+  min-width: 0;
+  max-width: 100%;
+  color: var(--aw-fg);
+  font-size: 0.875rem;
+  line-height: 1.78;
+  overflow-wrap: anywhere;
+}
+
+.chat-markdown h1,
+.chat-markdown h2,
+.chat-markdown h3,
+.chat-markdown h4 {
+  margin: 1.2rem 0 0.55rem;
+  color: var(--aw-fg);
+  font-weight: 650;
+  line-height: 1.35;
+  letter-spacing: -0.015em;
+}
+
+.chat-markdown h1:first-child,
+.chat-markdown h2:first-child,
+.chat-markdown h3:first-child,
+.chat-markdown h4:first-child {
+  margin-top: 0;
+}
+
+.chat-markdown h1 { font-size: 1.25rem; }
+.chat-markdown h2 { font-size: 1.08rem; }
+.chat-markdown h3 { font-size: 0.96rem; }
+.chat-markdown h4 { font-size: 0.9rem; }
+
+.chat-markdown hr {
+  margin: 1rem 0;
+  border: 0;
+  border-top: 1px solid var(--aw-border);
+}
+
+.chat-markdown table {
+  display: block;
+  max-width: 100%;
+  margin: 0 0 0.8rem;
+  overflow-x: auto;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+}
+
+.chat-markdown th,
+.chat-markdown td {
+  min-width: 7rem;
+  border: 1px solid var(--aw-border);
+  padding: 0.45rem 0.65rem;
+  text-align: left;
+  vertical-align: top;
+}
+
+.chat-markdown th {
+  background: var(--aw-hover-bg);
+  font-weight: 600;
+}
+
+.chat-markdown p {
+  margin: 0 0 0.65rem;
+}
+
+.chat-markdown p:last-child,
+.chat-markdown ul:last-child,
+.chat-markdown ol:last-child,
+.chat-markdown pre:last-child,
+.chat-markdown blockquote:last-child {
+  margin-bottom: 0;
+}
+
+.chat-markdown ul,
+.chat-markdown ol {
+  margin: 0 0 0.65rem 1.2rem;
+  padding: 0;
+}
+
+.chat-markdown ul {
+  list-style: disc;
+}
+
+.chat-markdown ol {
+  list-style: decimal;
+}
+
+.chat-markdown li {
+  margin: 0.15rem 0;
+}
+
+.chat-markdown li > input[type='checkbox'] {
+  margin-right: 0.4rem;
+  accent-color: var(--aw-active-fg);
+}
+
+.chat-markdown code {
+  border-radius: 3px;
+  background: var(--aw-hover-bg);
+  padding: 0.08rem 0.25rem;
+  font-family: var(--aw-font-mono);
+  font-size: 0.92em;
+}
+
+.chat-markdown code.math-inline,
+.chat-markdown code.math-display {
+  background: transparent;
+  padding: 0;
+  font-size: inherit;
+}
+
+.chat-math-display {
+  max-width: 100%;
+  margin: 0.85rem 0;
+  overflow-x: auto;
+  border: 1px solid var(--aw-border);
+  border-radius: var(--aw-radius-control);
+  background: color-mix(in srgb, var(--aw-bg) 94%, var(--aw-fg));
+  padding: 0.75rem 1rem;
+  text-align: center;
+}
+
+.chat-math-display .katex-display {
+  margin: 0;
+}
+
+.chat-markdown .katex {
+  color: var(--aw-fg);
+  font-size: 1.04em;
+}
+
+.chat-markdown pre {
+  margin: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  background: transparent;
+  padding: 0.75rem;
+}
+
+.chat-code-block {
+  margin: 0.9rem 0;
+  max-width: 100%;
+  overflow: hidden;
+  border: 1px solid transparent;
+  border-radius: var(--aw-radius-card);
+  background: color-mix(in srgb, var(--aw-fg) 4%, transparent);
+  box-shadow: none;
+}
+
+.chat-markdown > .chat-code-block:last-child {
+  margin-bottom: 0;
+}
+
+.chat-code-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--aw-border);
+  min-height: 2rem;
+  padding: 0.25rem 0.45rem 0.25rem 0.7rem;
+  color: var(--aw-secondary-fg);
+  font-family: var(--aw-font-mono);
+  font-size: var(--aw-text-caption);
+}
+
+.chat-code-toolbar button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  border-radius: var(--aw-radius-xs);
+  padding: 0.2rem 0.4rem;
+  color: inherit;
+  font-size: var(--aw-text-caption);
+  color: var(--aw-secondary-fg);
+}
+
+.chat-code-toolbar button:hover,
+.chat-code-toolbar button:focus-visible {
+  background: var(--aw-hover-bg);
+  opacity: 1;
+}
+
+.chat-markdown pre code {
+  background: transparent;
+  padding: 0;
+  white-space: pre;
+}
+
+.chat-markdown blockquote {
+  margin: 0 0 0.65rem;
+  border-left: 3px solid var(--aw-active-fg);
+  border-radius: 0 var(--aw-radius-control) var(--aw-radius-control) 0;
+  background: var(--aw-hover-bg);
+  padding: 0.45rem 0.75rem;
+  color: var(--aw-secondary-fg);
+}
+
+.chat-markdown a {
+  color: var(--aw-active-fg);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.chat-stream-cursor {
+  display: inline-block;
+  width: 0.45rem;
+  height: 1rem;
+  margin-left: 0.15rem;
+  border-radius: 2px;
+  background: var(--aw-active-fg);
+  color: transparent;
+  vertical-align: -0.15rem;
+  animation: chat-cursor-pulse 1s ease-in-out infinite;
+}
+
+@keyframes chat-cursor-pulse {
+  0%, 100% { opacity: 0.2; }
+  50% { opacity: 0.9; }
+}
+
+@media (hover: none) {
+  .chat-message-actions { opacity: 0.55; }
+}
+
+.chat-thinking-preview {
+  mask-image: linear-gradient(to bottom, transparent 0, black 22%, black 100%);
+}
+
+.chat-user-message {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--aw-active-fg) 16%, transparent);
+  border-radius: var(--aw-radius-panel) var(--aw-radius-panel) var(--aw-radius-xs) var(--aw-radius-panel);
+  background: color-mix(in srgb, var(--aw-active-fg) 9%, var(--aw-panel-bg));
+  color: var(--aw-fg);
+  box-shadow: none;
+}
+
+.chat-user-message-content { min-width: 0; overflow-wrap: anywhere; }
+.chat-user-message-content.is-expanded { padding-right: 8px; }
+.chat-user-message-content::-webkit-scrollbar-track { background: transparent; }
+.chat-user-message-content::-webkit-scrollbar-button { display: none; }
+.chat-user-message-content[data-truncated='true'] {
+  mask-image: linear-gradient(to bottom, black calc(100% - 24px), transparent);
+}
+.chat-user-message-footer { display: flex; justify-content: flex-end; padding-top: 8px; }
+.chat-user-message-toggle {
+  min-height: 28px;
+  padding: 2px 8px;
+  gap: 4px;
+  border-radius: var(--aw-radius-xs);
+  background: transparent;
+  color: var(--aw-secondary-fg);
+  font-size: 12px;
+  line-height: 20px;
+  cursor: pointer;
+}
+.chat-user-message-toggle:hover { background: var(--aw-hover-bg); color: var(--aw-fg); }
+.chat-user-message-toggle svg { flex-shrink: 0; transition: transform .15s; }
+.chat-user-message-toggle svg.is-expanded { transform: rotate(180deg); }
+@media (prefers-reduced-motion: reduce) {
+  .chat-user-message-toggle, .chat-user-message-toggle svg { transition: none; }
+}
+
+/* 移除输入法合成期间的背景、边框和下划线，防止在深色主题下出现残留的白色线条 */
+.monaco-editor .ime-input {
+  background-color: transparent !important;
+  border: none !important;
+  text-decoration: none !important;
+  box-shadow: none !important;
+}
+
+/* 当背景图片存在时，使 Monaco 编辑器透明 */
+.has-bg .monaco-editor,
+.has-bg .monaco-editor .margin,
+.has-bg .monaco-editor-background {
+  background-color: transparent !important;
+}
+
+/* Keep the thumbnail clipped while its always-visible remove button floats
+   above the corner. Attachment row padding reserves room for the hit area. */
+.chat-image-remove {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  z-index: 1;
+  width: 30px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0;
+  border: 1px solid var(--aw-border);
+  border-radius: 50%;
+  background: var(--aw-raised-bg);
+  color: var(--aw-secondary-fg);
+  box-shadow: var(--aw-shadow-sm);
+  transition: background var(--aw-duration), color var(--aw-duration), transform var(--aw-duration-fast) var(--aw-ease);
+}
+
+.chat-image-remove::before {
+  content: '';
+  position: absolute;
+  inset: -7px;
+  border-radius: inherit;
+}
+
+.chat-image-remove > svg { pointer-events: none; }
+.chat-image-remove:hover:not(:disabled) { background: var(--aw-danger); border-color: var(--aw-danger); color: #fff; transform: scale(1.06); }
+.chat-image-remove:focus-visible { outline: 3px solid var(--aw-focus); outline-offset: 3px; }
+.chat-image-remove:active:not(:disabled) { transform: scale(.96); }
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-image-remove { transition: none; }
+}

@@ -1,0 +1,44 @@
+import React, { useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import * as monaco from 'monaco-editor/editor/editor.api'
+import { TurnChanges } from '../../src/renderer/src/features/chat/TurnChanges'
+import { useAppTheme } from '../../src/renderer/src/hooks/useAppTheme'
+import '../../src/renderer/src/styles/index.css'
+import type { ElectronAPI } from '../../src/shared/electron-api'
+
+const original = Array.from({ length: 2000 }, (_, i) => `第${i + 1}段：雨在黄昏落下，旅人推开旧书店的门。`).join('\n')
+const after = original.replace('第2段：', '第2段：一封意外的来信。')
+const chapter = '/fiction/第一章.md'
+const data: Record<string, { before: string | null; after: string | null }> = { [chapter]: { before: original, after }, '/fiction/新建.md': { before: null, after: '新的故事。'.repeat(200) }, '/fiction/删除.md': { before: '被删除的段落。\n第二行。', after: null },
+  '/sketch/第一链/草图.md': { before: '---\ntype: 剧情\n---\n原文', after: '---\ntype: 剧情\n---\n新正文' },
+  '/skill/review/SKILL.md': { before: '---\nname: review\ndescription: Review scenes\n---\nRead the scene.', after: '---\nname: review\ndescription: Review scenes\n---\nRead the revised scene.' },
+  '/skill/review/references/notes.md': { before: null, after: '# Reference\nA newly captured resource.' },
+  '/memory/memory.md': { before: '保持原风格。', after: '保持原风格。\n新增人物约定。' },
+  '/fiction/.directory.md': { before: '---\nchildren: []\n---\n', after: '---\nchildren:\n  - name: 新建.md\n    kind: file\n---\n' } }
+let reads = 0
+let finished = false
+let cleared = false
+let end: Parameters<ElectronAPI['onAiChatStreamEnd']>[0]
+let resource: Parameters<ElectronAPI['onAiResourceChanged']>[0]
+window.electronAPI = {
+  getTurnChangeSummary: async () => finished && !cleared ? {
+    id: 'turn', status: 'stopped',
+    files: Object.entries(data).map(([path, file]) => ({ path, kind: file.before === null ? 'created' : file.after === null ? 'deleted' : 'modified' })),
+  } : null,
+  readTurnChangeFile: async (_id, path) => { reads++; return { path, ...data[path] } },
+  onAiChatStreamEnd: listener => { end = listener; return () => {} },
+  onAiResourceChanged: listener => { resource = listener; return () => {} },
+} as Pick<ElectronAPI, 'getTurnChangeSummary' | 'readTurnChangeFile' | 'onAiChatStreamEnd' | 'onAiResourceChanged'> as ElectronAPI
+;(window as any).diffTest = {
+  models: () => monaco.editor.getModels().map(model => model.getValue()),
+  reads: () => reads,
+  finish: () => { finished = true; end({ requestId: 'turn', status: 'stopped' }) },
+  clear: () => { cleared = true; resource({ projectRef: 'book', resourceId: 'turn-change-history', scope: 'workspace', kind: 'deleted', revision: 1 }) },
+}
+function Fixture() {
+  const [theme, setTheme] = useState('ia-light')
+  ;(window as any).setDiffTheme = setTheme
+  useAppTheme(theme)
+  return <TurnChanges rootPath="book" requestId="turn" themeId={theme} />
+}
+createRoot(document.getElementById('root')!).render(<Fixture />)

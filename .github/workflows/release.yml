@@ -1,0 +1,85 @@
+name: Windows release
+
+on:
+  push:
+    branches: [master]
+    tags: ['v*']
+  workflow_dispatch:
+
+concurrency:
+  group: windows-release
+  queue: max
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      publish: ${{ steps.version.outputs.publish }}
+    steps:
+      - if: github.event_name == 'push' && github.ref_type == 'branch'
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: version
+        shell: bash
+        env:
+          COMPARE_VERSION: ${{ github.event_name == 'push' && github.ref_type == 'branch' }}
+          BEFORE_COMMIT: ${{ github.event.before }}
+        run: |
+          publish=true
+          if [[ "$COMPARE_VERSION" == true ]]; then
+            publish=$(node scripts/release-version.cjs)
+          fi
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+
+  release:
+    needs: version
+    if: needs.version.outputs.publish == 'true'
+    runs-on: windows-2022
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+      - run: npm ci
+      - name: Validate repository and release tag
+        run: node scripts/github-release.cjs --preflight
+      - run: npm run setup:packaging
+      - run: npm run typecheck
+      - run: npm run verify:branding
+      - run: npm run verify:app-update
+      - run: npm run verify:github-release
+      - run: npm run verify:module-boundaries
+      - run: npm run verify:trusted-ipc
+      - run: npm run verify:window-close
+      - run: npm run dist:win
+      - run: npm run verify:packaged-dependencies
+      - run: npm run verify:fuses
+      - name: Verify the generated installer layout
+        run: |
+          $version = node -p "require('./package.json').appVersion"
+          npm run verify:installer-paths -- --artifact "dist/releases/$version/Qings-$version-Setup.exe"
+      - run: node scripts/github-release.cjs --check
+      - name: Publish only after all assets are ready
+        run: npm run release:github
+        env:
+          GH_TOKEN: ${{ github.token }}

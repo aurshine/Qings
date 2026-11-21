@@ -1,0 +1,251 @@
+/* Shared workbench surfaces.
+   Two shells share one geometry vocabulary:
+   - solid themes: one sheet. Regions are separated by a hairline and a small
+     fill difference; nothing floats and nothing casts a shadow.
+   - picture themes: framed cards. The picture is the decoration, so the
+     reading surfaces become translucent panes that keep text legible.
+   Document geometry remains owned by writing-layout and documents.css. */
+:root {
+  --aw-glass-page: var(--aw-panel-bg);
+  --aw-glass-card: var(--aw-raised-bg);
+  --aw-glass-highlight: color-mix(in srgb, #fff 8%, transparent);
+  --aw-glass-shadow: var(--aw-shadow-overlay);
+}
+:root[data-aw-theme='dark'] {
+  --aw-glass-highlight: color-mix(in srgb, #fff 6%, transparent);
+}
+
+.app-shell { background-color: var(--aw-bg); --aw-input-bg: var(--aw-raised-bg); }
+
+/* ---------------------------------------------------------------- titlebar */
+.app-shell .app-titlebar {
+  background: transparent;
+  border-bottom: 1px solid var(--aw-border-soft);
+  backdrop-filter: none;
+}
+.app-titlebar-inner { display: flex; align-items: center; gap: 8px; min-width: 0; height: 100%; }
+.app-titlebar-context {
+  overflow: hidden;
+  color: var(--aw-secondary-fg);
+  font-size: var(--aw-text-caption);
+  font-weight: var(--aw-weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.app-titlebar-context[data-empty='true'] { opacity: .55; }
+
+/* --------------------------------------------------------------------- rail */
+.app-shell .app-rail {
+  padding: 6px 0 10px;
+  border: 0;
+  background: transparent;
+  gap: 2px;
+}
+.app-rail-brand {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-bottom: 12px;
+}
+.app-rail-brand img { display: block; width: 30px; height: 30px; object-fit: contain; }
+.app-rail-group { display: flex; flex-direction: column; align-items: center; gap: 12px; width: 100%; }
+.app-rail-button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border: 0;
+  border-radius: var(--aw-radius-control);
+  color: var(--aw-tertiary-fg);
+  background: transparent;
+  transition:
+    background-color var(--aw-duration) var(--aw-ease),
+    color var(--aw-duration) var(--aw-ease);
+}
+.app-rail-button > svg { width: 18px; height: 18px; stroke-width: 1.7; }
+.app-rail-button:hover:not(:disabled) { color: var(--aw-fg); background-color: var(--aw-hover-bg); }
+.app-rail-button[aria-current='page'] { color: var(--aw-active-fg); }
+.app-rail-button[aria-current='page']::before {
+  content: '';
+  position: absolute;
+  left: -7px;
+  top: 50%;
+  width: 2px;
+  height: 14px;
+  border-radius: 1px;
+  background: currentColor;
+  transform: translateY(-50%);
+}
+
+/* --------------------------------------------------- solid shell: one sheet */
+.app-shell:not([data-background='true']) .app-titlebar { background: transparent; border-bottom-color: var(--aw-border-soft); }
+.app-shell:not([data-background='true']) .workbench-sidebar { background-color: var(--aw-sidebar-bg); }
+.app-shell:not([data-background='true']) .workbench-main { background-color: var(--aw-bg); }
+.app-shell:not([data-background='true']) .workbench-companion { background-color: var(--aw-bg); }
+.app-shell:not([data-background='true']) :is(.workbench-main, .workbench-companion, .workbench-sidebar, .app-rail) { backdrop-filter: none; }
+.app-shell:not([data-background='true']) .chat-composer-surface { background-color: var(--aw-raised-bg); box-shadow: none; }
+
+.app-shell .workbench-sidebar {
+  margin: 0;
+  border: 0;
+  border-right: 1px solid var(--aw-border-soft);
+  border-radius: 0;
+  box-shadow: none;
+}
+.app-shell .workbench-main {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.app-shell .workbench-companion {
+  margin: 0;
+  border: 0;
+  border-left: 1px solid var(--aw-border-soft);
+  border-radius: 0;
+}
+.app-shell .workbench-companion.is-collapsed { border: 0; margin: 0; }
+
+/* ------------------------------------------ picture shell: framed glass cards */
+.app-shell[data-background='true'] {
+  --aw-glass-page: color-mix(in srgb, var(--aw-bg) 40%, transparent);
+  --aw-glass-card: color-mix(in srgb, var(--aw-bg) 50%, transparent);
+  --aw-panel-bg: var(--aw-glass-card);
+  --aw-sidebar-bg: color-mix(in srgb, var(--aw-bg) 44%, transparent);
+  --aw-raised-bg: color-mix(in srgb, var(--aw-bg) 56%, transparent);
+  --aw-overlay-bg: color-mix(in srgb, var(--aw-bg) 88%, transparent);
+}
+.app-shell[data-background='true'] .workbench-sidebar {
+  margin: 10px 0 10px 8px;
+  border: 1px solid var(--aw-border);
+  border-radius: var(--aw-radius-panel);
+  background-color: var(--aw-sidebar-bg);
+  box-shadow: var(--aw-glass-shadow), inset 0 1px 0 var(--aw-glass-highlight);
+  backdrop-filter: blur(4px) saturate(110%);
+}
+.app-shell[data-background='true'] .workbench-main {
+  margin: 10px 8px;
+  border: 1px solid var(--aw-border);
+  border-radius: var(--aw-radius-panel);
+  background-color: var(--aw-glass-page);
+  box-shadow: inset 0 1px 0 var(--aw-glass-highlight);
+  backdrop-filter: blur(6px) saturate(110%);
+}
+.app-shell[data-background='true'] .workbench-companion {
+  margin-block: 10px;
+  margin-right: 8px;
+  border: 1px solid var(--aw-border);
+  border-radius: var(--aw-radius-panel);
+  background-color: var(--aw-glass-page);
+  box-shadow: inset 0 1px 0 var(--aw-glass-highlight);
+  backdrop-filter: blur(8px) saturate(112%);
+}
+.app-shell[data-background='true'] .workbench-companion.is-full-page { margin-inline: 8px; }
+.app-shell[data-background='true'] .workbench-companion.is-collapsed { width: 0; border: 0; margin: 0; }
+.app-shell[data-background='true'] .app-titlebar {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--aw-bg) 62%, transparent), color-mix(in srgb, var(--aw-bg) 30%, transparent));
+  border-bottom-color: transparent;
+  backdrop-filter: blur(18px) saturate(115%);
+}
+
+/* --------------------------------------------------------- shared headers */
+.app-shell .writing-header {
+  min-height: 52px;
+  padding: 0 22px;
+  gap: 10px;
+  border-bottom: 1px solid var(--aw-border-soft);
+}
+.app-shell .writing-header .writing-tools { min-height: 0; padding: 0; gap: 4px; border: 0; }
+.app-shell .writing-document-title { font-size: var(--aw-text-control); font-weight: var(--aw-weight-semibold); }
+.app-shell .writing-body { margin-top: 0; }
+.app-shell .writing-footer { min-height: 30px; padding: 0 22px; border-top: 1px solid var(--aw-border-soft); }
+.app-shell .writing-header,
+.app-shell .chat-header,
+.app-shell .memory-workspace-header,
+.app-shell .aw-settings-header { background: transparent; }
+.app-shell .memory-workspace-header { min-height: 52px; padding-block: 6px; border-bottom: 1px solid var(--aw-border-soft); backdrop-filter: none; }
+.app-shell .memory-workspace-heading h1 { font-size: var(--aw-text-control); font-weight: var(--aw-weight-semibold); }
+
+/* ------------------------------------------------------- resource browsers */
+.app-shell .file-tree-row { border-radius: var(--aw-radius-control); }
+.app-shell .aw-search-field,
+.app-shell .explorer-search-field {
+  border-radius: var(--aw-radius-control);
+  background-color: color-mix(in srgb, var(--aw-fg) 4.5%, transparent);
+}
+.app-shell .aw-skill-row { margin-bottom: 2px; border: 1px solid transparent; border-radius: var(--aw-radius-control); transition: background-color var(--aw-duration) var(--aw-ease), border-color var(--aw-duration) var(--aw-ease); }
+.app-shell .aw-skill-row:hover { background-color: var(--aw-hover-bg); }
+.app-shell .aw-skill-row[data-selected='true'] { background-color: var(--aw-active-bg); border-color: color-mix(in srgb, var(--aw-active-fg) 18%, transparent); }
+.app-shell .aw-skill-row .aw-list-item { padding: 10px 12px; }
+
+/* ----------------------------------------------------------- full pages */
+.app-shell .aw-settings-page { max-width: 940px; }
+.app-shell .aw-settings-content > div { padding: 30px clamp(20px, 4vw, 52px) 52px; }
+.app-shell .aw-page-heading { margin-bottom: 24px; }
+.app-shell .aw-settings-content section,
+.app-shell .aw-skill-workspace section {
+  background-color: var(--aw-panel-bg);
+  border: 1px solid var(--aw-border);
+  box-shadow: none;
+}
+.app-shell .aw-settings-content .aw-theme-section { background: transparent; border: 0; box-shadow: none; }
+.app-shell .aw-settings-content .aw-background-section {
+  background-color: var(--aw-panel-bg);
+  border: 1px solid var(--aw-border);
+  box-shadow: none;
+}
+.app-shell .aw-skill-workspace > div { padding: 24px; }
+.app-shell .aw-skill-workspace section { padding: 20px; }
+.app-shell .aw-input:not([type='range']):not([type='checkbox']):not([type='file']),
+.app-shell .aw-select-trigger { border-radius: var(--aw-radius-control); }
+.app-shell .aw-input:disabled { opacity: .8; }
+
+/* ------------------------------------------------------------- plot pages */
+.app-shell .plot-type-filters { padding: 8px 24px; gap: 4px; border-bottom: 0; }
+.app-shell .plot-type-filters button { border-radius: var(--aw-radius-control); }
+.app-shell .plot-card { border-radius: var(--aw-radius-card); box-shadow: none; }
+.app-shell .plot-card:hover { box-shadow: none; }
+.app-shell .plot-card-title { font-size: var(--aw-text-control); }
+.app-shell .plot-sketch-toolbar { min-height: 52px; }
+.app-shell .plot-sketch-scroll { margin: 0; padding-inline: 24px; border: 0; border-radius: 0; background: transparent; }
+
+/* ------------------------------------------------------------- assistant */
+.app-shell .chat-workspace { background: transparent; }
+.app-shell .chat-header { min-height: 52px; padding: 0 20px; border-bottom-color: var(--aw-border-soft); }
+.app-shell .chat-empty { gap: 10px; margin-top: clamp(36px, 14vh, 128px); padding: 24px; }
+.app-shell .chat-empty > svg { width: 26px; height: 26px; color: var(--aw-tertiary-fg); }
+.app-shell .chat-empty h2 { font-size: var(--aw-text-title); font-weight: var(--aw-weight-semibold); letter-spacing: -.02em; }
+.app-shell .chat-empty p { font-size: var(--aw-text-control); }
+.app-shell .chat-composer { background: transparent; padding-block: 12px 14px; }
+.app-shell .chat-composer-surface {
+  border-radius: var(--aw-radius-panel);
+  background-color: var(--aw-raised-bg);
+  border-color: var(--aw-border);
+  box-shadow: none;
+  transition: border-color var(--aw-duration) var(--aw-ease), box-shadow var(--aw-duration) var(--aw-ease);
+}
+.app-shell .chat-composer-surface:focus-within {
+  border-color: var(--aw-active-fg);
+  box-shadow: var(--aw-focus-ring);
+}
+.app-shell .companion-chat .chat-empty { padding-inline: 20px; }
+.app-shell .companion-chat .chat-empty h2 { font-size: var(--aw-text-body); }
+.app-shell .chat-assistant-response { border: 0; background: transparent; padding: 0; }
+
+.aw-popover, .aw-dialog { backdrop-filter: blur(18px) saturate(115%); }
+
+@container (max-width: 620px) {
+  .app-shell .writing-header { gap: 6px; padding-inline: 14px; }
+}
+@media (max-width: 950px) {
+  .app-shell .workbench-sidebar { margin: 0; top: 42px; bottom: 10px; left: 48px; }
+  .app-shell .workbench-main { margin: 0; border-radius: 0; border: 0; box-shadow: none; }
+  .app-shell .workbench-companion { margin: 0; border-radius: 0; border-inline: 0; }
+  .app-shell .workbench-companion.is-side:not(.hidden):not(.is-collapsed) { border-top: 1px solid var(--aw-border); }
+  .app-shell .aw-skill-workspace > div { padding: 20px; }
+  .app-shell .app-rail { padding-top: 6px; }
+}

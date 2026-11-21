@@ -1,0 +1,41 @@
+# Logs
+logs
+*.log
+
+# Dependency directories
+node_modules/
+dist/
+*.local
+
+# Local requirements and development records
+/development/
+
+# Output directory (electron-vite)
+out/
+
+# IDEs and Editors
+.vscode/
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# TypeScript
+*.tsbuildinfo
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Environment variables
+.env
+.env.*
+
+# Local handoff audit
+CODE_AUDIT.md
+
+# Local project data and credentials
+.Qings/

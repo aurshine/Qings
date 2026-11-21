@@ -1,0 +1,91 @@
+import React, { createContext, useContext, useState, useCallback, useRef, useEffect } from 'react';
+import type { ToastLevel, ToastItem } from '../components/ToastNotification';
+import { redactDiagnostic } from '../../../shared/diagnostic-text';
+
+const DISMISS_DURATIONS: Record<ToastLevel, number> = {
+  error: 6000,
+  warning: 4000,
+  info: 3000,
+};
+
+const MAX_TOASTS = 3;
+
+let nextId = 0;
+function generateId(): string {
+  nextId += 1;
+  return `toast-${Date.now()}-${nextId}`;
+}
+
+interface ToastContextValue {
+  toasts: ToastItem[];
+  showToast: (level: ToastLevel, message: string, duration?: number) => void;
+  dismissToast: (id: string) => void;
+}
+
+const ToastContext = createContext<ToastContextValue | null>(null);
+
+let moduleShowToast: ((level: ToastLevel, message: string, duration?: number) => void) | null = null;
+
+export function showToast(level: ToastLevel, message: string, duration?: number): void {
+  if (moduleShowToast) {
+    moduleShowToast(level, message, duration);
+  }
+}
+
+export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const mountedRef = useRef(false);
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const handleShowToast = useCallback(
+    (level: ToastLevel, message: string, duration?: number) => {
+      if (level === 'error') {
+        message = redactDiagnostic(message.trim()) || '操作失败';
+        const detail = `${message}\n${new Error().stack ?? ''}`;
+        void window.electronAPI.reportError('toast', detail).catch(error => console.error('[Qings UI] Error logging failed:', error));
+      }
+      const id = generateId();
+      const toast: ToastItem = {
+        id,
+        level,
+        message,
+        duration: duration ?? DISMISS_DURATIONS[level],
+      };
+
+      setToasts((prev) => {
+        const next = [toast, ...prev];
+        if (next.length > MAX_TOASTS) {
+          return next.slice(0, MAX_TOASTS);
+        }
+        return next;
+      });
+    },
+    [],
+  );
+
+  useEffect(() => {
+    mountedRef.current = true;
+    moduleShowToast = handleShowToast;
+    return () => {
+      mountedRef.current = false;
+      moduleShowToast = null;
+    };
+  }, [handleShowToast]);
+
+  return (
+    <ToastContext.Provider value={{ toasts, showToast: handleShowToast, dismissToast }}>
+      {children}
+    </ToastContext.Provider>
+  );
+};
+
+export function useToast(): ToastContextValue {
+  const ctx = useContext(ToastContext);
+  if (!ctx) {
+    throw new Error('useToast must be used within a ToastProvider');
+  }
+  return ctx;
+}

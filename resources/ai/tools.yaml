@@ -1,0 +1,41 @@
+# Catalog fields consumed by tool-metadata and tool-registry:
+# id: exact code-owned tool name; name/description: display and fallback model text.
+# enabled: select the implementation; visibility: expose public tools to the model.
+# category: read/write classification for execution permissions and scheduling.
+# scopes: resource areas available to the tool; host permissions still gate each call.
+tools:
+  - id: read
+    enabled: true
+    visibility: public
+    name: 读取资源
+    description: 读取虚拟 Markdown 资源。
+    category: read
+    scopes: [workspace, plot, skills]
+  - id: edit
+    enabled: true
+    visibility: public
+    name: 修改资源
+    description: 修改虚拟 Markdown 资源。
+    category: write
+    scopes: [workspace, plot, skills]
+  - id: write
+    enabled: true
+    visibility: public
+    name: 写入资源
+    description: 追加或覆盖已有虚拟 Markdown 文件。
+    category: write
+    scopes: [workspace, plot, skills]
+  - id: move
+    enabled: true
+    visibility: public
+    name: 移动资源
+    description: 移动虚拟 Markdown 资源。
+    category: write
+    scopes: [workspace, plot, skills]
+  - id: search
+    enabled: true
+    visibility: public
+    name: 搜索资源
+    description: 搜索虚拟 Markdown 资源。
+    category: read
+    scopes: [workspace, plot, skills]

@@ -1,0 +1,76 @@
+# Qings 项目结构
+
+Qings 由 Electron 主进程、类型化 preload 桥和 React 界面组成。工作台负责组合功能和协调跨功能操作。资源、会话、模型设置分别通过自己的服务入口提供能力。
+
+## 依赖方向
+
+```mermaid
+flowchart LR
+  Workbench["React 工作台"] --> Features["文稿、草图、记忆、Skill、助手、设置"]
+  Features --> Bridge["preload · ElectronAPI"]
+  Bridge --> IPC["可信 IPC · 项目授权"]
+  IPC --> Desktop["桌面、窗口与挂载"]
+  IPC --> Project["项目领域服务"]
+  IPC --> Chat["会话与模型服务"]
+  Desktop --> Project
+  Chat --> Project
+  Chat --> Sessions["会话存储"]
+  Sessions --> Project
+  Project --> VFS["VFS 与提交基础设施"]
+```
+
+`src/main/index.ts` 装配启动、资源配置、IPC 和窗口。`src/shared/` 提供数据和纯计算，供各进程共用。项目和会话存储可以调用原子写入、路径包含、哈希和日志等桌面基础设施。它们接受明确的项目根路径。LLM 服务使用同样的项目绑定，通过回调送出事件。`src/renderer/src/components/` 和 `src/renderer/src/hooks/` 提供通用 UI、文档会话和项目状态能力。应用构建与独立界面测试共用 `postcss.config.mjs` 的 Tailwind 插件，字体和扫描范围由 `src/renderer/src/styles/index.css` 定义。
+
+## 主进程模块与公开入口
+
+| 模块 | 职责与公开入口 | 协作方与详细设计 |
+| --- | --- | --- |
+| 桌面和项目身份 | `src/main/desktop/window.ts` 持有窗口和可信 IPC 注册。`src/main/desktop/project-context.ts` 提供挂载、授权、释放和版本化资源通知 | IPC 解析 ProjectRef 后调用领域服务。项目资源生命周期交给 `src/main/project/project-lifecycle.ts)。[桌面安全与生命周期](desktop-security-design.md) |
+| IPC 与桥 | `src/shared/electron-api.ts` 定义 renderer 可调用的 `ElectronAPI`。`src/preload/index.ts` 发送具名请求并提供可独立解除的订阅。`src/main/ipc/` 转发授权后的操作并包装结果 | 资源写入由 `src/main/ipc/publish-resource-mutation.ts` 消费服务的变更结果。[桌面安全与生命周期](desktop-security-design.md) |
+| VFS 与资源提交 | `src/main/project/vfs/index.ts` 提供挂载、资源查询与事务。`src/main/project/project-vfs.ts` 按项目装配四区、容量和领域规则。`src/main/project/project-commit.ts` 持有磁盘提交队列和恢复 | 领域服务与获准的 Agent 工具统一消费。`ResourceMutation<T>` 描述业务结果及可选变更。[VFS 设计](vfs-module-design.md) |
+| 文件树与文稿 | `src/main/project/file-tree-service.ts` 提供文件树、全 VFS 的直接目录成员、创建、移动、复制、删除、排序和定位。`src/main/project/manuscript-service.ts` 提供正文读写、签名查询、字面量搜索和另存 | `src/main/ipc/files.ts` 与 `src/main/ipc/manuscripts.ts` 对接文件面板和文稿页。useManuscript 通过签名查询识别已删除文稿并结束当前会话，也接收文件右键菜单的另存请求。[界面功能与协作接口](#界面功能与协作接口) |
+| 草图与剧情链 | `src/main/project/plot-service.ts` 提供库列表、详情、搜索、链和草图的操作，写入结果带提交状态和增量 | `src/main/ipc/sketches.ts` 和 plot 功能消费。Agent 用项目资源工具检索和读取草图。[剧情草图](plot-design.md) |
+| 长期记忆 | `src/main/project/memory-service.ts` 提供主题列表、读写、批量变更和本轮简报读取 | 记忆工作区读写主题，`conversation-turn.ts` 读取完整简报。[作品长期记忆](memory-design.md) |
+| Skill 管理 | `src/main/project/skill-service.ts` 提供定义、参考资料、结构版本、调用开关和内置更新 | `src/main/ipc/skills.ts` 对接 UI，`src/main/llm/registry/skill-registry.ts` 对接本轮 Agent。[Agent、Skills 与子任务](agent-architecture.md) |
+| 搜索和计数 | `src/main/project/search/project-search-service.ts` 提供有范围约束的正则搜索及字面量入口。`src/main/project/vfs-statistics.ts` 提供正文统计 | 侧栏、草图和工具复用查询，搜索与统计从 VFS 正文快照读取。[资源检索与统计](resource-search-design.md) |
+| 对话文件对比 | `src/main/project/turn-change-store.ts` 保存每条虚拟文件路径的首尾快照，提供摘要、原文读取和历史清理 | `src/main/ipc/chat.ts` 审核项目授权，聊天通过 `TurnChanges.tsx` 打开左右对比。[资源提交与对话改动](resource-changes-design.md) |
+| 项目名称、界面状态和资源资产 | `src/main/project/project-ui-state-store.ts` 提供项目名读写、UI 快照和字段更新。`src/main/project/project-background-store.ts` 与 `src/main/sessions/chat-image-assets.ts` 分别拥有背景和会话附件 | 工作台和聊天提示词读取同一项目名。界面通过项目和设置桥访问。图像校验共用 `src/main/project/image-asset.ts)。[主题与公共界面](qings-theme-design.md) · [桌面安全](desktop-security-design.md) |
+| 对话服务 | `src/main/llm/conversation/index.ts` 提供生成、停止、任务查询、标题、会话列表、历史、分支、删除和附件入口 | `src/main/ipc/chat.ts` 和 `src/main/ipc/sessions.ts` 对接助手。内部按请求、轮次装配、原生会话与展示事件拆分。[AI 会话](ai-runtime.md) |
+| 会话持久化 | `src/main/sessions/` 管理 Pi 会话文件、输入元数据与图片，派生 UI 历史和上下文估算 | 会话服务复用存储，renderer 读取 `ChatSession` 和展示事件。[AI 会话](ai-runtime.md) |
+| 模型、凭据和用量 | `src/main/llm/models/model-settings.ts` 提供目录、配置、选择和 API 密钥操作。`src/main/llm/models/chatgpt-auth.ts` 持有 ChatGPT 账号流程和账号模型目录，`src/main/llm/models/chatgpt-reasoning.ts` 定义套餐模型的默认档位与目录声明映射。`src/main/project/llm-config-store.ts` 统一读写项目 AI 配置。`src/main/project/token-usage-store.ts` 管理项目账本 | 设置和聊天消费 Qings DTO。凭据经 `src/main/desktop/secretStore.ts`，`src/main/project/model-config-store.ts` 校验 YAML 中的模型定义并生成 Pi 运行时输入。聊天 IPC 将调用用量及 Provider ID 写入项目账本，`src/renderer/src/features/settings/UsageSection.tsx` 通过 preload 读取用量并用项目模型目录展示服务商名称。[模型配置与用量](model-design.md) |
+| Agent、工具与子任务 | `src/main/llm/runtime/` 装配 Pi 和执行边界，`src/main/llm/registry/` 组装工具与 Skill 目录，`src/main/llm/tools/` 持有 schema、授权入口和业务回执，`src/main/llm/subagents/` 管独立任务和父子进程桥 | 模型请求、工具权限、角色目录和提示资源的职责分别归各适配器。[Agent 装配](agent-architecture.md) · [工具结果与停止](tool-output-design.md) · [视听方法与转译](media-production-design.md) |
+| 打包和更新 | `electron.vite.config.ts` 装配各运行入口，`electron-builder.yml` 负责应用目录，`scripts/package-windows.cjs` 生成安装与更新产物。`src/main/desktop/app-update.ts` 提供检查、下载和应用更新 | `build.yml` 上传 Actions 构建产物。`release.yml` 通过 `scripts/release-version.cjs` 检查 `master` 的版本变化，由 `scripts/github-release.cjs` 发布 GitHub Release。设置展示更新，重启沿用关闭工作区流程。[构建、安装与更新](packaging-design.md) |
+
+## 界面功能与协作接口
+
+| 功能入口 | 工作台使用的接口和功能边界 |
+| --- | --- |
+| `src/renderer/src/features/editor/index.ts` | FileExplorer、WritingWorkspace、WritingPreferencesPanel 和 useManuscript 提供文件导航、正文和排版。共享 DocumentSession 持有工作副本。[Markdown 编辑器](live-markdown-editor-design.md) |
+| `src/renderer/src/features/plot/index.ts` | PlotSketchExplorer、PlotSketchWorkspace、PlotSketchReader 和 usePlotNavigation 管理草图的导航、编辑与只读阅读 |
+| `src/renderer/src/features/creative-rules/index.ts` | MemoryExplorer、CreativeRulesWorkspace 和 useCreativeMemory 提供记忆文档选择和编辑 |
+| `src/renderer/src/features/skills/index.ts` | SkillExplorer、SkillWorkspace 和 useSkillManagement 提供 Skill 列表、创建、默认正文阅读、资料切换、编辑及保存刷新。列表刷新按钮负责确认并触发内置 Skill 更新，资源变更事件驱动列表与文件重读 |
+| `src/renderer/src/features/chat/index.ts` | ChatExplorer、ChatDialog 和 useChatNavigation 提供会话选择与写作助手。聊天输入通过 `ElectronAPI.listResourceDirectory(path, projectRef)` 按当前目录补全虚拟路径。 `src/renderer/src/features/chat/lifecycle.ts` 提供等待或停止该项目聊天的生命周期入口 |
+| `src/renderer/src/features/settings/index.ts` | SettingsNavigation、AppSettings 和 AppUpdateNotice 提供设置导航、项目外观、模型、用量与更新入口。模型目录由 `src/renderer/src/modelProviders.tsx` 向设置与聊天共享 |
+
+`src/renderer/src/App.tsx` 组合页面与侧栏。`src/renderer/src/workbench/` 协调项目退休、窗口关闭和选区交给助手。功能间协作使用工作台回调或明确的只读入口。主题 ID 和定义以 `src/shared/app-themes.ts` 为准，项目存储用它校验外观偏好。设置页将背景上传与清除交给 `useProjectAppearance`，保存新背景后由渲染进程的 Worker 返回匹配的内置主题 ID。工作台用 `useAppTheme` 将主题应用到文档根元素，公共控件、Markdown 和弹层继承同一组变量。文件对比通过 Monaco 适配器读取同一主题。[主题与公共界面](qings-theme-design.md)
+
+## 关键调用链
+
+1. **打开或切换项目** → 工作台经 preload 请求切换 → 桌面层规范化物理根 → project-lifecycle 恢复待提交事务并挂载 VFS → 桌面层签发或复用 ProjectRef。旧项目等待自己的聊天、工作副本、配置和缓存收尾，再请求释放。
+2. **读取或保存资源** → 功能经 ElectronAPI 请求 → 可信 IPC 解析 ProjectRef → 领域服务校验路径、资源类型和版本 → VFS 读取或提交 → IPC 回传快照或领域结果。需要发布的改动附带 ProjectRef、resourceId 和 revision，界面依据项目与资源身份刷新。
+3. **生成聊天** → conversation 入口绑定固定项目与会话 → 轮次装配模型、简报、提示和获准工具 → ConversationSession 驱动 Pi 并持久化原生历史 → stream-events 投影为 Qings 事件。结束前等待用量、改动记录和已开始的工具收尾。
+4. **AI 编辑与审阅** → 工具验证能力并通过项目 VFS 修改 → 资源提交成功后通知本轮记录回调 → 对话结束时保存有净改动的文件前后快照 → 聊天按请求 ID 查询左右对比。
+5. **关闭或应用更新** → 桌面层请求 renderer 收尾 → 工作台可确认停止任务并排空文档与配置写入 → 主进程等待项目资源队列 → 关闭窗口或应用已验证的更新包。
+
+## 边界与状态归属
+
+- 项目挂载和事件 revision 由主进程持有。renderer 使用 ProjectRef 和虚拟路径，工作副本的未保存内容留在 DocumentSession。
+- VFS 原文和目录声明决定资源存在性、内容和顺序。项目提交层持有落盘与恢复权威。对话改动记录保存文件前后状态，由聊天界面展示。
+- 原生会话树和选中分支由 Pi 持有。会话服务控制运行和业务收尾，共享展示结构定义布局所需的事件、消息和用量。
+- 模型配置、项目 UI 偏好、凭据及会话附件各有自己的存储入口。更新候选和校验状态由桌面更新服务持有。
+
+接口调整同步更新参数、返回值、错误、提交和通知语义，以及受到影响的调用方与验收。保持契约时可以替换模块内部的实现。界面入口采用 React 组件与 Hook，替换渲染框架需要调整工作台的组件接入层。跨进程数据和主进程领域调用独立于界面框架。
+
+模块划分借鉴 VS Code 的工作台贡献入口和文件服务，由 Qings 现有的 TypeScript 模块、显式回调与提交结果落实。[VS Code 源码组织](https://github.com/microsoft/vscode/wiki/Source-Code-Organization) · [文件服务实现](https://github.com/microsoft/vscode/blob/main/src/vs/workbench/services/workingCopy/common/workingCopyFileService.ts)
+
+实现位置和回归命令见 [开发索引](../AGENTS.md#development-index)。模块依赖、入口可达性、跨进程契约与可信 IPC 分别使用 `verify:module-boundaries`、`verify:source-reachability`、`verify:current-protocols`、`verify:trusted-ipc` 验证。

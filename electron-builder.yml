@@ -1,0 +1,45 @@
+appId: com.qings.app
+productName: Qings
+copyright: Copyright © 2026
+icon: build/qings.png
+asar: true
+electronDist: node_modules/electron/dist
+
+electronFuses:
+  runAsNode: false
+  enableCookieEncryption: true
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  loadBrowserProcessSpecificV8Snapshot: false
+  grantFileProtocolExtraPrivileges: false
+
+directories:
+  output: dist
+
+files:
+  - out/main/**/*
+  - out/preload/**/*
+  - out/renderer/**/*
+  - package.json
+  # This release targets Windows. Keep its architecture and linked native DLLs.
+  - '!**/node_modules/@esbuild/!(win32-${arch}){,/**/*}'
+  - '!**/node_modules/velopack/lib/native/!(velopack_nodeffi_win_x64_msvc.node)'
+
+extraResources:
+  - from: prompts
+    to: prompts
+  - from: resources/ai
+    to: ai
+  - from: build/qings.png
+    to: build/qings.png
+  - from: build/licenses
+    to: licenses
+
+win:
+  target:
+    - target: dir
+      arch:
+        - x64
+  icon: build/qings.ico
