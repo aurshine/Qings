@@ -7,7 +7,7 @@ import { useWorkspaceResources } from '../../hooks/workspace-resources'
 import { useManuscript } from './useManuscript'
 import type { SelectedTextContext } from '../../global'
 import type { EditorCommand } from '../../components/markdown-editor/editor-contract'
-import { showToast } from '../../utils/toastManager'
+import { showError } from '../../utils/toastManager'
 
 interface Props {
   manuscript: ReturnType<typeof useManuscript>
@@ -31,7 +31,7 @@ export function WritingWorkspace({ manuscript: doc, rootPath, bgImage, selectedT
   const liveDelta = doc.activeFilePath ? count - (statistics?.files[doc.activeFilePath] ?? 0) : 0
   const latest = useRef(doc)
   latest.current = doc
-  const run = (task: () => Promise<unknown>) => void task().catch(error => showToast('error', String(error)))
+  const run = (task: () => Promise<unknown>) => void task().catch(error => showError('文稿操作失败', error))
   useEffect(() => { if (jumpLine) { setCommand({ action: 'jump', ...jumpLine }) } }, [jumpLine])
   useEffect(() => {
     if (wasCompanionOpen.current && !companionOpen) companionToggle.current?.focus()
@@ -63,11 +63,11 @@ export function WritingWorkspace({ manuscript: doc, rootPath, bgImage, selectedT
         {!companionOpen && <IconButton ref={companionToggle} label="展开右侧边栏" aria-controls="workbench-companion" aria-expanded={false} className="writing-companion-toggle" onClick={onCompanionToggle}><PanelRightOpen size={18} /></IconButton>}
       </nav>
     </header>
-    {doc.conflict && <div className="writing-conflict" role="alert"><p>{doc.conflict}</p><div className="flex flex-wrap gap-2 mt-2">
+    {doc.conflict && <div className="writing-conflict flex flex-wrap gap-2">
       <Button className="writing-button" onClick={() => run(() => doc.resolveConflict(false))}>使用我的内容（覆盖磁盘内容）</Button>
       <Button className="writing-button" onClick={() => run(() => doc.resolveConflict(true))}>使用磁盘内容（放弃我的修改）</Button>
       <Button className="writing-button" onClick={() => run(doc.saveAs)}>另存为…</Button>
-    </div></div>}
+    </div>}
     <div className="writing-body">
       <div className="writing-page" data-full-width={!companionOpen}>
         {!doc.activeFilePath && <div className="plot-reader-empty">{rootPath ? '选择或新建文稿' : '打开项目后开始写作'}</div>}

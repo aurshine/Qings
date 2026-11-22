@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ProjectRequestGuard, type ProjectResourceSnapshot } from '../../../../shared/project-ref'
 import type { SkillManagerPayload } from '../../global'
-import { showToast } from '../../utils/toastManager'
+import { showError } from '../../utils/toastManager'
 
 /** Owns Skill loading, selection and project-scoped invalidation, not page navigation. */
 export function useManagedSkills(rootPath: string | null, visible: boolean) {
@@ -20,9 +20,10 @@ export function useManagedSkills(rootPath: string | null, visible: boolean) {
       const result = await window.electronAPI.listManagedSkills(rootPath)
       if (!accepts(result) || result.resourceId !== 'skills') return
       setPayload(result)
+      if (result.diagnostics?.length) showError('部分 Skill 无法加载', result.diagnostics.map(item => item.message).join('\n'))
       setSelectedName(current => current && result.skills.some(skill => skill.name === current) ? current : result.skills[0]?.name ?? null)
     } catch (error) {
-      if (accepts({ projectRef: rootPath })) showToast('error', `加载 Skill 配置失败：${String(error)}`)
+      if (accepts({ projectRef: rootPath })) showError('加载 Skill 配置失败', error)
     } finally { if (accepts({ projectRef: rootPath })) setLoading(false) }
   }, [rootPath])
   useEffect(() => { setPayload(null); setSelectedName(null); setCreating(false); setLoading(false) }, [rootPath])

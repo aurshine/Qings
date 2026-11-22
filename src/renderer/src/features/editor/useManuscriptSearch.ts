@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { ManuscriptSearchResponse } from '../../../../shared/manuscript'
-import { showToast } from '../../utils/toastManager'
+import { showError } from '../../utils/toastManager'
 
 export function useManuscriptSearch(rootPath: string | null, enabled: boolean, searchQuery: string) {
   const [searchResults, setSearchResults] = useState<ManuscriptSearchResponse | null>(null);
@@ -23,7 +23,7 @@ export function useManuscriptSearch(rootPath: string | null, enabled: boolean, s
     if (!rootPath || !enabled || !searchQuery.trim()) return;
     setSearching(true);
     const timer = setTimeout(() => {
-      void window.electronAPI.searchManuscripts(searchQuery, rootPath!).then(results => { if (active) setSearchResults(results); }).catch(error => { if (active) showToast('error', String(error)); }).finally(() => { if (active) setSearching(false); });
+      void window.electronAPI.searchManuscripts(searchQuery, rootPath!).then(results => { if (active) setSearchResults(results); }).catch(error => { if (active) showError('搜索文稿失败', error); }).finally(() => { if (active) setSearching(false); });
     }, 300);
     return () => { active = false; clearTimeout(timer); };
   }, [searchQuery, enabled, rootPath]);

@@ -6,7 +6,7 @@ import { TITLE_MAX_LENGTH } from '../../../../shared/title-constants'
 import React, { useState } from 'react'
 import { GitBranchPlus, Link, List, Pencil, Search, Trash2 } from 'lucide-react'
 import type { PlotSketchLibrary } from '../../global'
-import { showToast } from '../../utils/toastManager'
+import { showError, showToast } from '../../utils/toastManager'
 import ConfirmDialog from '../../components/ConfirmDialog'
 import PromptDialog from '../../components/PromptDialog'
 import { ContextMenu, useContextMenu } from '../../components/ui/ContextMenu'
@@ -54,7 +54,7 @@ export const PlotSketchExplorer: React.FC<PlotSketchExplorerProps> = ({
       selectScope({ kind: 'chain', chainId: result.chain!.id })
       setCreateChainOpen(false)
     } catch (error) {
-      showToast('error', error instanceof Error ? error.message : '创建剧情链失败')
+      showError('创建剧情链失败', error)
     }
   }
 
@@ -71,7 +71,7 @@ export const PlotSketchExplorer: React.FC<PlotSketchExplorerProps> = ({
       }
       setRenameChainId(null)
     } catch (error) {
-      showToast('error', error instanceof Error ? error.message : '重命名剧情链失败')
+      showError('重命名剧情链失败', error)
     }
   }
 
@@ -88,7 +88,7 @@ export const PlotSketchExplorer: React.FC<PlotSketchExplorerProps> = ({
       setDeleteChainId(null)
       showToast('info', '剧情链及链内草图已删除')
     } catch (error) {
-      showToast('error', error instanceof Error ? error.message : '删除剧情链失败')
+      showError('删除剧情链失败', error)
     }
   }
 
@@ -178,7 +178,7 @@ export const PlotSketchExplorer: React.FC<PlotSketchExplorerProps> = ({
                 void plotDigest(library!.chains)
                   .then(expectedDigest => window.electronAPI.plotSketchConfigureChains(rootPath, { orderedChainIds: ids, expectedDigest }))
                   .then(reply => acceptPlotCommit(reply, rootPath))
-                  .catch(error => showToast('error', String(error)))
+                  .catch(error => showError('更新剧情草图标记失败', error))
               }}
               data-selected={scope.kind === 'chain' && scope.chainId === chain.id ? 'true' : undefined}
               data-drop-target={dropChain?.id === chain.id}

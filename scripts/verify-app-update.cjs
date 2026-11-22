@@ -7,7 +7,7 @@ require('./register-typescript.cjs')
 fs.mkdirSync('out/verification', { recursive: true })
 const profile = fs.mkdtempSync(path.resolve('out/verification/github-update-'))
 let installed = true, portable = false, copying, copyError = false, applied = 0, requests = 0, downloads = 0
-let status = 200, networkError = false, metadata, checkSource, downloadSource
+let status = 200, networkError = false, headers = new Headers(), responseError, metadata, checkSource, downloadSource
 let candidate = release('0.0.999')
 function release(version) {
   return { TargetFullRelease: { PackageId: 'com.qings.app', Version: version,
@@ -29,7 +29,7 @@ try {
         assert.equal(url, 'https://api.github.com/repos/example/qings/releases/latest')
         assert.equal(options.headers.Authorization, undefined)
         if (networkError) throw new Error('network unavailable')
-        return { status, ok: status === 200, json: async () => metadata }
+        return { status, ok: status === 200, headers, json: async () => responseError ?? metadata }
       } },
     }
     if (request === './debug-log') return { logWarn() {} }
@@ -64,6 +64,16 @@ async function main() {
     await assert.rejects(service.check(), /GitHub/)
     assert.equal(service.state().checked, false, 'Network/server errors must not look up to date')
   }
+  status = 403
+  await assert.rejects(service.check(), error => /无法检查更新/.test(error.message) && !/访问上限/.test(error.message))
+  headers = new Headers({ 'x-ratelimit-remaining': '0' })
+  await assert.rejects(service.check(), /访问上限/)
+  headers = new Headers()
+  responseError = { message: 'You have exceeded a secondary rate limit.' }
+  await assert.rejects(service.check(), /访问上限/)
+  responseError = undefined
+  status = 429
+  await assert.rejects(service.check(), /访问上限/)
   status = 200; networkError = true
   await assert.rejects(service.check(), /连接/)
   networkError = false

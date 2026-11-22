@@ -1,9 +1,9 @@
 import { loadProjectUIState, queueProjectUIState } from '../../hooks/project-ui-state'
 import { useEffect, useRef, useState } from 'react'
-import { showToast } from '../../utils/toastManager'
+import { showError, showToast } from '../../utils/toastManager'
 import type { ManuscriptDraft, ManuscriptSnapshot } from '../../../../shared/manuscript'
 import { MAX_MANUSCRIPT_BYTES } from '../../../../shared/manuscript'
-import { acquireDocumentSession, discardEditorSave, editorDiscardPending, registerEditorSave } from '../../hooks/useRecoverableSave'
+import { acquireDocumentSession, observeDocument, discardEditorSave, editorDiscardPending, registerEditorSave } from '../../hooks/useRecoverableSave'
 import { DocumentSession, DocumentConflict } from '../../hooks/document-session'
 import { registerProjectCacheReleaser } from '../../hooks/project-release-registry'
 import { settleEditorInputs } from '../../hooks/editor-input'
@@ -84,7 +84,7 @@ export function useManuscript(rootPath: string | null, setRoot: (path: string) =
     current.current = next
     setDocument(next)
     const unregister = registerEditorSave(next.session)
-    const unsubscribe = next.session.subscribe(() => redraw(value => value + 1))
+    const unsubscribe = observeDocument(next.session, () => redraw(value => value + 1))
     detach.current = () => { unsubscribe(); unregister() }
   }
   const clearDocument = () => {
@@ -141,12 +141,13 @@ export function useManuscript(rootPath: string | null, setRoot: (path: string) =
       if (current.current !== active) return true
       try { await active.session.persist() } catch { /* The session exposes recovery failure. */ }
       if (current.current !== active) return true
-      showToast('error', String(error)); return false
+      if (!active.session.error && !active.session.conflict && !active.session.recoveryError) showError('保存当前文稿失败', error)
+      return false
     }
   }
   const settleBeforeMutation = async () => {
     try { await settleEditorInputs(); return !busy.current && ready.current }
-    catch (error) { showToast('info', String(error)); return false }
+    catch (error) { showError('请先完成输入法候选，再切换文稿', error); return false }
   }
   const open = async (path: string): Promise<boolean> => {
     if (path === current.current?.path) return true
@@ -162,7 +163,7 @@ export function useManuscript(rootPath: string | null, setRoot: (path: string) =
     } catch (error) {
       await api().setCurrentProjectPath(oldRoot ?? '').catch(() => {})
       activeProjectRoot.current = oldRoot
-      showToast('error', `打开文稿失败：${String(error)}`); return false
+      showError('打开文稿失败', error); return false
     } finally { lock(false) }
   }
   const changeProject = async (path: string): Promise<boolean> => {
@@ -183,7 +184,7 @@ export function useManuscript(rootPath: string | null, setRoot: (path: string) =
     } catch (error) {
       await api().setCurrentProjectPath(oldRoot ?? '').catch(() => {})
       activeProjectRoot.current = oldRoot
-      showToast('error', String(error)); return false
+      showError('切换项目失败', error); return false
     } finally { lock(false) }
   }
   const saveAs = async (path = current.current?.path) => {
@@ -202,7 +203,7 @@ export function useManuscript(rootPath: string | null, setRoot: (path: string) =
         content = disk.content
       }
       await api().saveMarkdownAs(content, root, path)
-    } catch (error) { showToast('error', String(error)) }
+    } catch (error) { showError('另存文稿失败', error) }
     finally { lock(false) }
   }
   const refresh = async () => {
@@ -239,7 +240,7 @@ export function useManuscript(rootPath: string | null, setRoot: (path: string) =
       active.session.rebase({ value: disk.content, version: disk.digest }, useDisk)
       if (useDisk) await active.session.persist()
       else await active.session.flush()
-    } catch (error) { showToast('error', String(error)) }
+    } catch (error) { showError('处理文稿冲突失败', error) }
     finally { lock(false) }
   }
   const relocate = (oldPath: string, newPath?: string) => {
@@ -249,7 +250,7 @@ export function useManuscript(rootPath: string | null, setRoot: (path: string) =
     generation.current++
     lock(true)
     const path = newPath + active.path.slice(oldPath.length)
-    void load(path).catch(error => showToast('error', String(error))).finally(() => lock(false))
+    void load(path).catch(error => showError('打开文稿失败', error)).finally(() => lock(false))
   }
   useEffect(() => {
     let mounted = true
@@ -259,7 +260,7 @@ export function useManuscript(rootPath: string | null, setRoot: (path: string) =
         if (!mounted) return
         if (lastProject) { ready.current = true; lock(false); if (!await changeProject(lastProject)) clearDocument() }
         else { await api().setCurrentProjectPath(''); clearDocument() }
-      } catch (error) { showToast('warning', `文稿无法恢复：${String(error)}`) }
+      } catch (error) { showError('文稿无法恢复', error) }
       finally { if (mounted) { ready.current = true; lock(false); setStartupReady(true) } }
     })()
     return () => { mounted = false; detach.current?.() }

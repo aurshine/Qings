@@ -1,7 +1,7 @@
 import React, { useState } from 'react'
 import { File, ChevronDown, ChevronRight } from 'lucide-react'
 import type { FileNode } from '../../global'
-import { showToast } from '../../utils/toastManager'
+import { showError } from '../../utils/toastManager'
 import type { useContextMenu } from '../../components/ui/ContextMenu'
 import { filterFileTree } from './file-tree-model'
 
@@ -75,7 +75,7 @@ export function FileTree({ fileTree, rootPath, activeFilePath, expandedFolders, 
     if (result.success) {
       loadTree(rootPath);
     } else {
-      showToast('error', `保存排序失败: ${result.error}`);
+      showError('保存排序失败', result.error);
     }
   };
 
@@ -158,7 +158,7 @@ export function FileTree({ fileTree, rootPath, activeFilePath, expandedFolders, 
         if (result.path) onRelocate(dragNode.path, result.path);
         if (rootPath) loadTree(rootPath);
       } else {
-        showToast('error', `移动失败: ${result.error}`);
+        showError('移动失败', result.error);
       }
     }
     setDragNode(null);

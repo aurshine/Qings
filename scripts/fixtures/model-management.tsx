@@ -1,4 +1,3 @@
-import { formatDiagnosticMessage } from '../../src/shared/diagnostic-text'
 import React from 'react'
 import { createRoot } from 'react-dom/client'
 import { flushSync } from 'react-dom'
@@ -10,7 +9,7 @@ import type { AppSettingsState } from '../../src/renderer/src/global'
 import type { ElectronAPI } from '../../src/shared/electron-api'
 import type { ProviderConfiguration } from '../../src/shared/model-configuration'
 import { withModelReasoningSetting } from '../../src/shared/ai-settings'
-import { ToastProvider, useToast, showToast } from '../../src/renderer/src/utils/toastManager'
+import { ToastProvider, useToast, showError, showToast } from '../../src/renderer/src/utils/toastManager'
 import { ToastContainer } from '../../src/renderer/src/components/ToastNotification'
 import type { ChatGPTStateView } from '../../src/shared/chatgpt'
 import { useProjectAppearance } from '../../src/renderer/src/hooks/useProjectAppearance'
@@ -18,6 +17,11 @@ import { useChatModel } from '../../src/renderer/src/features/chat/useChatModel'
 import { API_KEY_CHANGED_EVENT } from '../../src/renderer/src/constants'
 import { ModelCatalogProvider } from '../../src/renderer/src/modelProviders'
 import type { ProviderView } from '../../src/shared/model-catalog'
+
+function Notifications() {
+  const { toasts, dismissToast } = useToast()
+  return <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+}
 
 function assert(condition: unknown, message: string): asserts condition { if (!condition) throw new Error(message) }
 
@@ -64,11 +68,13 @@ export async function verifyModelCatalogPreload() {
   const remoteA = Promise.withResolvers<ProviderView[]>()
   const remoteB = Promise.withResolvers<ProviderView[]>()
   const requests: string[] = []
+  const diagnostics: string[] = []
   const catalog = (project: string): ProviderView[] => [{ id: project, name: project, configured: true, isCustom: true,
     models: [{ id: `model-${project}`, name: `model-${project}`, api: 'openai-completions', baseUrl: 'https://example.test',
       contextWindow: 1000, isCustom: true, thinkingLevels: [] }] }]
 
   window.electronAPI = {
+    reportError: async (_area, detail) => { diagnostics.push(detail) },
     getModelCatalog: async (project, mode) => {
       requests.push(mode)
       if (mode === 'local') return catalog(project)
@@ -78,9 +84,9 @@ export async function verifyModelCatalogPreload() {
   const root = createRoot(document.getElementById('root')!)
   const tick = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
   const render = (project: string, showSettings: boolean) => flushSync(() => root.render(
-    <ModelCatalogProvider root={project}>
+    <ToastProvider><ModelCatalogProvider root={project}>
       {showSettings && <AISection key={project} settings={{ themeId: 'ia-light', defaultProvider: project }} onPatch={() => {}} rootPath={project} />}
-    </ModelCatalogProvider>,
+    </ModelCatalogProvider><Notifications /></ToastProvider>,
   ))
   const content = () => document.getElementById('root')!.textContent ?? ''
   render('project-a', false)
@@ -100,7 +106,8 @@ export async function verifyModelCatalogPreload() {
   remoteB.reject(new Error('远程目录不可用'))
   await tick()
   assert(content().includes('model-project-b') && !content().includes('model-project-a'), 'A stale or failed refresh replaced the current project configuration')
-  assert(content().includes('远程目录不可用'), 'Refresh failure was not reported')
+  assert(document.querySelector('.aw-toast[role="alert"]')?.textContent === '读取模型目录失败', 'Refresh failure did not show a short toast')
+  assert(!content().includes('远程目录不可用') && diagnostics[0]?.includes('远程目录不可用'), 'Refresh diagnostic belongs in logs')
   root.unmount()
   return 'Verified project catalog preloading, immediate settings reopening, project isolation and offline usability.'
 }
@@ -180,7 +187,7 @@ export async function verifyModelManagement() {
     },
     getChatGPTState: async () => structuredClone(chatGPT),
     signInChatGPT: async () => {
-      if (holdLogin) return new Promise((_resolve, reject) => { cancelLogin = () => reject(new Error('登录已取消')) })
+      if (holdLogin) return new Promise((_resolve, reject) => { cancelLogin = () => reject(new Error('ChatGPT 登录已取消或超时')) })
       chatGPT = { activeAccountId: 'account-1', accounts: [
         { id: 'account-1', label: '连接 1', email: 'author@example.test', connected: true, sharing: true },
         { id: 'account-2', label: '连接 2', email: `author+${'long-address-'.repeat(9)}@example.test`, connected: false, sharing: false },
@@ -196,10 +203,6 @@ export async function verifyModelManagement() {
     deleteApiKey: async (_root, provider) => { deletedKeys.push(provider); delete savedKeys[provider]; return true },
     reportError: async (_area, detail) => { loggedErrors.push(detail) },
   } as ElectronAPI
-  function Notifications() {
-    const { toasts, dismissToast } = useToast()
-    return <ToastContainer toasts={toasts} onDismiss={dismissToast} />
-  }
   function Harness() {
     const [state, setState] = React.useState(settings)
     patch = value => setState(current => { settings = { ...current, ...value }; return settings })
@@ -410,9 +413,10 @@ export async function verifyModelManagement() {
   for (const type of ['auth', 'rate_limit', 'network', 'timeout', 'server', 'unknown'] as const) {
     await clearNotifications()
     const message = type === 'auth' ? providerMessage : `diagnostic-${type}: ${'long-detail-'.repeat(60)}`
-    showToast('error', formatDiagnosticMessage(message, '连接失败')); await tick()
+    showError('连接失败，请检查网络和模型设置后重试', message); await tick()
     const notification = document.querySelector('[role="alert"]') as HTMLElement
-    assert(notification?.textContent?.includes(message), `${type}: connection diagnostic was lost`)
+    assert(notification?.textContent === '连接失败，请检查网络和模型设置后重试', 'Toast did not show the short user-facing message')
+    assert(loggedErrors.at(-1)?.includes(message), 'Connection diagnostic was lost in logs')
     const text = notification.querySelector('span')!
     assert(text.scrollWidth <= text.clientWidth, `${type}: diagnostic overflowed`)
     const box = notification.getBoundingClientRect()
@@ -423,8 +427,8 @@ export async function verifyModelManagement() {
   }
   await clearNotifications()
   const message = 'timeout: endpoint unreachable api_key=private-value'
-  showToast('error', formatDiagnosticMessage(message, '连接失败')); await tick()
-  assert(document.querySelector('[role="alert"]')?.textContent?.includes('endpoint unreachable'), 'Thrown test error lost diagnostic')
+  showError('连接失败，请检查网络和模型设置后重试', message); await tick()
+  assert(!document.querySelector('[role="alert"]')?.textContent?.includes('endpoint unreachable') && loggedErrors.at(-1)?.includes('endpoint unreachable'), 'Thrown test error diagnostic must stay in logs')
   assert(!document.querySelector('[role="alert"]')?.textContent?.includes('private-value'), 'Toast exposed credentials')
   assert(!loggedErrors.at(-1)?.includes('private-value'), 'Toast logging exposed credentials')
   await clearNotifications()
@@ -434,6 +438,6 @@ export async function verifyModelManagement() {
   const shortBox = shortToast.getBoundingClientRect()
   assert(Math.abs((shortText.top + shortText.bottom) - (shortBox.top + shortBox.bottom)) <= 2, 'Single-line toast is not vertically centered')
   await clearNotifications()
-  showToast('error', formatDiagnosticMessage(providerMessage, '连接失败')); await tick()
+  showError('连接失败，请检查网络和模型设置后重试', providerMessage); await tick()
   return 'Verified settings model management, ChatGPT sign-in/cancel/reconnect, plan confirmation, discovered model selection, usage action, credential isolation and diagnostic layout.'
 }

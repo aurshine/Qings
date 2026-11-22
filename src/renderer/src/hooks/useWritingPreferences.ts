@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { DEFAULT_WRITING_PREFERENCES, type WritingPreferences } from '../../../shared/manuscript'
 import { loadProjectUIState, projectUIStateSnapshot, queueProjectUIState, subscribeProjectUIState } from './project-ui-state'
-import { showToast } from '../utils/toastManager'
+import { showError } from '../utils/toastManager'
 
 export function useWritingPreferences(rootPath: string | null) {
   const [, refresh] = useState(0)
@@ -12,7 +12,7 @@ export function useWritingPreferences(rootPath: string | null) {
     let active = true
     const detach = subscribeProjectUIState(rootPath, () => refresh(value => value + 1))
     void loadProjectUIState(rootPath).catch(error => {
-      if (active) showToast('error', `加载写作偏好失败：${String(error)}`)
+      if (active) showError('加载写作偏好失败', error)
     })
     return () => { active = false; detach() }
   }, [rootPath])

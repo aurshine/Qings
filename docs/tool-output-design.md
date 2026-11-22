@@ -23,7 +23,7 @@
 
 - 模型文本使用 `qings_read`、`qings_search`、`qings_edit`、`qings_write`、`qings_move` 或 `qings_subagent` 外层。读取返回 `resource` 中的原文和分页，搜索按 `resource` 分组并用 `hit` 的 `line` 表示一基行号。写入返回成功与诊断，子任务使用 `qings_report` 返回完整报告。分项失败携带 `error`，未知工具返回实际可用名单。
 - 原生回执保留完整结果与调用关联。 `runtime/pi-tool-result-boundary.ts` 对齐 completion 和原生日志中的 `toolResult`，包括进入执行之前的错误。该适配同时用于主会话和 CLI 子进程，依赖锁定版本的 Pi 事件边界。
-- 界面从紧凑展示投影渲染路径、资源变更及错误。读取预览最多 240 字符，资源行展开后可见。资源清单逐批展示，历史与流式界面使用相同展示事实。`src/shared/tool-display.ts` 管理压缩规则，资源行由 `features/chat/ToolResourceDetails.tsx` 展开。
+- 界面从紧凑展示投影渲染路径、资源变更及简短的分项结果。详细错误原因保存在原生回执中，供诊断使用。读取预览最多 240 字符，资源行展开后可见。资源清单逐批展示，历史与流式界面使用相同展示事实。`src/shared/tool-display.ts` 管理压缩规则，资源行由 `features/chat/ToolResourceDetails.tsx` 展开。
 
 ## 取消与改动审阅
 

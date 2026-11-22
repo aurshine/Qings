@@ -1,3 +1,4 @@
+import { showError } from '../utils/toastManager'
 import { Button } from './ui/controls'
 import React from 'react'
 
@@ -21,6 +22,7 @@ export class ErrorBoundary extends React.Component<Props, State> {
   }
 
   componentDidCatch(error: Error, errorInfo: React.ErrorInfo): void {
+    queueMicrotask(() => showError('界面加载失败，请重新加载', error))
     console.error('[ErrorBoundary] Uncaught render error:', error, errorInfo)
   }
 
@@ -29,10 +31,6 @@ export class ErrorBoundary extends React.Component<Props, State> {
       return (
         <div className="h-screen w-screen flex items-center justify-center bg-[var(--aw-bg)] text-muted">
           <div className="text-center max-w-md p-8">
-            <div className="text-danger text-lg font-medium mb-4">界面渲染异常</div>
-            <div className="text-sm text-muted mb-6 font-mono break-all">
-              {this.state.error?.message || '未知错误'}
-            </div>
             <Button variant="primary"
               onClick={() => {
                 this.setState({ hasError: false, error: null })

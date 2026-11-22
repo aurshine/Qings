@@ -27,7 +27,7 @@
 
 `conversation/stream-events.ts` 将 Pi 事件投影为 Qings 文本、思考、工具、压缩与阶段事件。渲染层使用 `src/shared/chat-projection.ts` 更新临时展示，终止后刷新会话快照。加载会话和流式更新共用 `sessions/pi-context-usage.ts` 的提示词、工具与 Skill 目录估算。新压缩后尚无有效响应时，当前 token 数为 `null`。
 
-停止中止主模型与工具调度。已经进入执行的工具持有独立信号，收到正常结果后完成会话和本轮文件改动的持久化。终态为 `completed`、`stopped` 或 `failed`，此前成功提交的文件修改仍可在改动审阅中查看。失败信息脱敏后合并展示，历史投影收录最终失败，Pi 日志仍保存原生重试轨迹。渲染器的 `features/chat/lifecycle.ts` 提供窗口与项目切换所需的等待入口。 [工具运行细节](tool-output-design.md)
+停止中止主模型与工具调度。已经进入执行的工具持有独立信号，收到正常结果后完成会话和本轮文件改动的持久化。终态为 `completed`、`stopped` 或 `failed`，此前成功提交的文件修改仍可在改动审阅中查看。失败信息脱敏后交给渲染器的统一弹出通知，界面使用简短文案。历史投影收录最终失败，Pi 日志保存原生重试轨迹。重新打开会话时可查看运行状态，ChatGPT 用量耗尽时提供用量管理入口。渲染器的 `features/chat/lifecycle.ts` 提供窗口与项目切换所需的等待入口。 [工具运行细节](tool-output-design.md)
 
 ## 验证
 

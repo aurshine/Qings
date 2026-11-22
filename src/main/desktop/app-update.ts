@@ -2,7 +2,7 @@ import { app, net } from 'electron'
 import { HttpSource, UpdateManager, type UpdateInfo } from 'velopack'
 import { repository } from '../../../package.json'
 import { parseGithubRepository, type GithubRepository } from '../../shared/github-repository'
-import type { AppUpdateState } from '../../shared/app-update'
+import { UPDATE_RATE_LIMIT_MESSAGE, type AppUpdateState } from '../../shared/app-update'
 import fs from 'node:fs'
 import path from 'node:path'
 import { writeTextFileAtomicSync } from './atomic-write'
@@ -25,7 +25,14 @@ async function latestRelease(repo: GithubRepository): Promise<GithubRelease | nu
   }).catch(() => { throw new Error('暂时无法连接 GitHub，请检查网络后重试') })
   // GitHub returns 404 both for absent repositories and for no published release.
   if (response.status === 404) return null
-  if (response.status === 403 || response.status === 429) throw new Error('GitHub 暂时限制了检查频率，请稍后重试')
+  if (response.status === 429) throw new Error(UPDATE_RATE_LIMIT_MESSAGE)
+  if (response.status === 403) {
+    const message = await response.json().then(body => body?.message).catch(() => undefined)
+    if (response.headers.get('x-ratelimit-remaining') === '0' || response.headers.has('retry-after')
+      || typeof message === 'string' && /(?:secondary )?rate limit/i.test(message)) {
+      throw new Error(UPDATE_RATE_LIMIT_MESSAGE)
+    }
+  }
   if (!response.ok) throw new Error('GitHub 暂时无法检查更新，请稍后重试')
   const value: unknown = await response.json().catch(() => { throw new Error('GitHub 发布信息无效，请稍后重试') })
   if (!value || typeof value !== 'object') throw new Error('GitHub 发布信息无效')

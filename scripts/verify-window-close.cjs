@@ -53,7 +53,7 @@ try {
       if (saveFailure) throw new Error('simulated save failure')
     } }
     if (request === '../hooks/project-ui-state') return { flushProjectUIStates: async () => { events.push('config') } }
-    if (request === '../utils/toastManager') return { showToast: (...args) => toasts.push(args) }
+    if (request === '../utils/toastManager') return { showToast: (...args) => toasts.push(args), showError: (...args) => toasts.push(['error', ...args]) }
     return originalLoad.call(this, request, ...args)
   }
   desktop = require('../src/main/desktop/window.ts')

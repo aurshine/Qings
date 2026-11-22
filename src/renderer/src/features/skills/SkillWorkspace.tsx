@@ -7,7 +7,7 @@ import { MenuSurface } from '../../components/ui/Menu'
 import React, { useEffect, useId, useRef, useState } from 'react'
 import { BookOpen, Ellipsis, FileText, Pencil, Plus, Trash2 } from 'lucide-react'
 import type { ManagedSkillDetail, SkillManagerPayload } from '../../global'
-import { showToast } from '../../utils/toastManager'
+import { showError } from '../../utils/toastManager'
 import ConfirmDialog from '../../components/ConfirmDialog'
 import { useRecoverableSave, flushEditorSaves } from '../../hooks/useRecoverableSave'
 import './skill-workspace.css'
@@ -17,7 +17,6 @@ import { useWritingPreferences } from '../../hooks/useWritingPreferences'
 import { settleEditorInputs } from '../../hooks/editor-input'
 
 const input = 'w-full rounded-md border px-3 py-2 text-sm text-[var(--aw-fg)] outline-none disabled:opacity-60'
-const report = (error: unknown) => showToast('error', error instanceof Error ? error.message : String(error))
 const MAX_SKILL_DESCRIPTION_LENGTH = 1024
 
 interface SkillCreationDraft { name: string; description: string; content: string }
@@ -47,7 +46,7 @@ function SkillCreation({ root, onCancel, onSaved }: { root: string; onCancel: ()
       document.rebase({ value: emptyCreation(), version: '' }, true)
       await document.persist()
       await onSaved(current.name)
-    } catch (error) { report(error) } finally { setSaving(false) }
+    } catch (error) { showError('创建 Skill 失败', error) } finally { setSaving(false) }
   }
   return <>
     <header className="flex items-center justify-between"><h1 className="text-xl font-semibold">创建自定义 Skill</h1><div className="flex gap-2"><Button disabled={saving} onClick={onCancel}>取消</Button><Button disabled={saving || !document?.loaded} onClick={() => void create()}>创建</Button></div></header>
@@ -55,7 +54,6 @@ function SkillCreation({ root, onCancel, onSaved }: { root: string; onCancel: ()
     <SkillDescriptionField value={value.description} onChange={description => document?.change({ ...value, description })} disabled={saving || !document?.loaded} />
     <section className="space-y-3">
       <div className="flex items-center gap-2"><span className="break-all font-mono text-xs">{value.name ? `/skill/${value.name}/SKILL.md` : 'SKILL.md'}</span><SaveStatus saving={saving || !!document?.saving} dirty={document?.status === 'dirty'} error={!!(document?.error || document?.recoveryError)} loading={!document?.loaded} /></div>
-      {(document?.error || document?.recoveryError) && <div role="alert" className="text-sm text-danger">{document.error || document.recoveryError}</div>}
       <div className="skill-markdown-editor"><MarkdownEditor editorLabel="新 Skill 定义" rootPath={root} filePath={null} sessionId="skill:create" preferences={preferences} readOnly={saving || !document?.loaded} content={value.content} editRevision={document?.editRevision} onComposingChange={composing => document?.setComposing(composing)} onChange={content => document?.change({ ...document.value, content })} /></div>
     </section>
   </>
@@ -76,9 +74,8 @@ function useSkillDocument(root: string, initial: SkillDocument | null, isDefinit
 function SkillSaveFeedback({ root, initial, document, onSaved }: { root: string; initial: SkillDocument; document: ReturnType<typeof useSkillDocument>; onSaved: () => Promise<void> }) {
   const [confirmReload, setConfirmReload] = useState(false)
   return <>
-    {initial.error && <div role="alert" className="text-sm text-danger">{initial.error}。可编辑原文修复定义。</div>}
-    {(document?.error || document?.conflict || document?.recoveryError) && <div role="alert" className="text-sm text-danger">{document.error || document.conflict || document.recoveryError}。输入保留在恢复草稿中。<Button onClick={() => void document.flush().catch(report)}>重试保存</Button><Button onClick={() => setConfirmReload(true)}>重新加载磁盘</Button></div>}
-    <ConfirmDialog visible={confirmReload} title="重新加载磁盘" message="放弃当前文件的未保存输入并读取磁盘版本？" onConfirm={() => { void window.electronAPI.readSkillDocument(initial.path, root).then(async saved => { document?.rebase({ value: documentValue(saved), version: saved.digest }, true); await onSaved() }).catch(report); setConfirmReload(false) }} onCancel={() => setConfirmReload(false)} />
+    {(document?.error || document?.conflict || document?.recoveryError) && <div className="flex flex-wrap gap-2"><Button onClick={() => void document.flush().catch(() => {})}>重试保存</Button><Button onClick={() => setConfirmReload(true)}>重新加载磁盘</Button></div>}
+    <ConfirmDialog visible={confirmReload} title="重新加载磁盘" message="放弃当前文件的未保存输入并读取磁盘版本？" onConfirm={() => { void window.electronAPI.readSkillDocument(initial.path, root).then(async saved => { document?.rebase({ value: documentValue(saved), version: saved.digest }, true); await onSaved() }).catch(error => showError('重新读取 Skill 文件失败', error)); setConfirmReload(false) }} onCancel={() => setConfirmReload(false)} />
   </>
 }
 
@@ -110,12 +107,11 @@ function SkillDetail({ root, skill, snapshot, onSaved, onDeleted }: {
   const [selection, setSelection] = useState(skill.path)
   const [editingPath, setEditingPath] = useState<string | null>(null)
   const [loadedFile, setLoadedFile] = useState<SkillDocument | null>(null)
-  const [loadFailure, setLoadFailure] = useState<{ path: string; message: string } | null>(null)
+  const [loadFailure, setLoadFailure] = useState<string | null>(null)
   const [readAttempt, setReadAttempt] = useState(0)
   const [menuOpen, setMenuOpen] = useState(false)
   const [adding, setAdding] = useState(false)
   const [referenceName, setReferenceName] = useState('')
-  const [addError, setAddError] = useState('')
   const [busy, setBusy] = useState(false)
   const [removal, setRemoval] = useState<{ path: string; digest: string } | null>(null)
   const menuTrigger = useRef<HTMLButtonElement>(null)
@@ -129,7 +125,7 @@ function SkillDetail({ root, skill, snapshot, onSaved, onDeleted }: {
   ]
   const selected = fileOptions.some(file => file.value === selection) ? selection : skill.path
   const initial = loadedFile?.path === selected ? loadedFile : null
-  const loadError = loadFailure?.path === selected ? loadFailure.message : ''
+  const loadError = loadFailure === selected
   const isDefinition = selected === skill.path
   const editing = editingPath === selected
   const document = useSkillDocument(root, initial, isDefinition, onSaved)
@@ -140,9 +136,14 @@ function SkillDetail({ root, skill, snapshot, onSaved, onDeleted }: {
     let active = true
     setLoadFailure(null)
     void window.electronAPI.readSkillDocument(selected, root).then(value => {
-      if (active) setLoadedFile(value)
+      if (!active) return
+      setLoadedFile(value)
+      if (value.error) showError('Skill 定义无效，可编辑原文修复', value.error)
     }, error => {
-      if (active) setLoadFailure({ path: selected, message: error instanceof Error ? error.message : String(error) })
+      if (active) {
+        setLoadFailure(selected)
+        showError('读取 Skill 文件失败', error)
+      }
     })
     return () => { active = false }
   }, [root, selected, snapshot, readAttempt])
@@ -152,7 +153,7 @@ function SkillDetail({ root, skill, snapshot, onSaved, onDeleted }: {
     void settleEditorInputs().then(() => {
       setEditingPath(null)
       setSelection(path)
-    }).catch(report)
+    }).catch(error => showError('请先完成输入法候选，再切换文件', error))
   }
   const toggleEditing = async () => {
     if (!document) return
@@ -161,18 +162,17 @@ function SkillDetail({ root, skill, snapshot, onSaved, onDeleted }: {
       await settleEditorInputs()
       if (document.dirty || document.saving) await document.flush()
       setEditingPath(null)
-    } catch (error) { report(error) }
+    } catch (error) { if (!document.error && !document.conflict && !document.recoveryError) showError('暂时无法结束编辑', error) }
   }
   const closeAdd = () => { if (!busy) setAdding(false) }
   const addReference = async () => {
     const filename = referenceName.trim()
     if (busy || !filename) return
     if (!filename.endsWith('.md') || filename === '.md' || /[/\\]/.test(filename)) {
-      setAddError('请输入以 .md 结尾的文件名，例如 knowledge.md。')
+      showError('请输入以 .md 结尾的文件名')
       return
     }
     setBusy(true)
-    setAddError('')
     try {
       await settleEditorInputs()
       const path = `${skillDirectory}/references/${filename}`
@@ -181,7 +181,10 @@ function SkillDetail({ root, skill, snapshot, onSaved, onDeleted }: {
       setSelection(saved.path)
       setAdding(false)
       await onSaved()
-    } catch (error) { setAddError(error instanceof Error ? error.message : String(error)) }
+    } catch (error) {
+      const duplicate = error instanceof Error && error.message.endsWith('目标已声明')
+      showError(duplicate ? '同名资料已存在' : '添加资料失败', error)
+    }
     finally { setBusy(false) }
   }
   const requestRemove = async (path: string) => {
@@ -190,7 +193,7 @@ function SkillDetail({ root, skill, snapshot, onSaved, onDeleted }: {
       await flushEditorSaves()
       const digest = await window.electronAPI.skillStructureVersion(path, root)
       setRemoval({ path, digest })
-    } catch (error) { report(error) }
+    } catch (error) { showError('准备删除 Skill 或资料失败', error) }
     finally { setBusy(false) }
   }
   const remove = async () => {
@@ -205,7 +208,7 @@ function SkillDetail({ root, skill, snapshot, onSaved, onDeleted }: {
         setSelection(skill.path)
         await onSaved()
       }
-    } catch (error) { report(error) }
+    } catch (error) { showError('删除 Skill 或资料失败', error) }
     finally { setBusy(false) }
   }
   const removingSkill = removal?.path === skillDirectory
@@ -219,7 +222,7 @@ function SkillDetail({ root, skill, snapshot, onSaved, onDeleted }: {
         <IconButton ref={menuTrigger} label="Skill 管理操作" aria-haspopup="menu" aria-expanded={menuOpen}
           disabled={busy} onClick={() => setMenuOpen(open => !open)}><Ellipsis size={18} aria-hidden="true" /></IconButton>
         {menuOpen && <MenuSurface label="Skill 管理操作" triggerRef={menuTrigger} className="skill-actions" onClose={() => setMenuOpen(false)}>
-          <Button onClick={() => { setReferenceName(''); setAddError(''); setAdding(true) }}><Plus size={15} aria-hidden="true" />添加资料</Button>
+          <Button onClick={() => { setReferenceName(''); setAdding(true) }}><Plus size={15} aria-hidden="true" />添加资料</Button>
           <Button onClick={() => void requestRemove(skillDirectory)}><Trash2 size={15} aria-hidden="true" />删除 Skill…</Button>
         </MenuSurface>}
       </div>
@@ -239,7 +242,7 @@ function SkillDetail({ root, skill, snapshot, onSaved, onDeleted }: {
         </Button>
       </div>
     </div>
-    {loadError && <div role="alert" className="text-sm text-danger">{loadError}<Button onClick={() => setReadAttempt(attempt => attempt + 1)}>重试读取</Button></div>}
+    {loadError && <Button onClick={() => setReadAttempt(attempt => attempt + 1)}>重试读取</Button>}
     {initial && <SkillSaveFeedback key={selected} root={root} initial={initial} document={document} onSaved={onSaved} />}
     {initial && editing && document && (
       <SkillFileEditor key={selected} root={root} path={selected} document={document} isDefinition={isDefinition} />
@@ -252,9 +255,8 @@ function SkillDetail({ root, skill, snapshot, onSaved, onDeleted }: {
       <form id={addForm} onSubmit={event => { event.preventDefault(); void addReference() }}>
         <label className="block text-sm">资料文件名
           <Input ref={referenceInput} aria-label="资料文件名" className="mt-2 w-full" placeholder="knowledge.md"
-            disabled={busy} value={referenceName} onChange={event => { setReferenceName(event.target.value); setAddError('') }} />
+            disabled={busy} value={referenceName} onChange={event => { setReferenceName(event.target.value) }} />
         </label>
-        {addError && <p role="alert" className="mt-2 text-sm text-danger">{addError}</p>}
       </form>
     </Dialog>
     <ConfirmDialog visible={!!removal} title={removingSkill ? '删除 Skill' : '删除资料'}

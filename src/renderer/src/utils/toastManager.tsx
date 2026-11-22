@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useCallback, useRef, useEffect } from 'react';
+import React, { createContext, useContext, useState, useCallback, useLayoutEffect } from 'react';
 import type { ToastLevel, ToastItem } from '../components/ToastNotification';
 import { redactDiagnostic } from '../../../shared/diagnostic-text';
 
@@ -24,7 +24,7 @@ interface ToastContextValue {
 
 const ToastContext = createContext<ToastContextValue | null>(null);
 
-let moduleShowToast: ((level: ToastLevel, message: string, duration?: number) => void) | null = null;
+let moduleShowToast: ((level: ToastLevel, message: string, duration?: number, cause?: unknown) => void) | null = null;
 
 export function showToast(level: ToastLevel, message: string, duration?: number): void {
   if (moduleShowToast) {
@@ -32,19 +32,23 @@ export function showToast(level: ToastLevel, message: string, duration?: number)
   }
 }
 
+export function showError(message: string, cause?: unknown): void {
+  moduleShowToast?.('error', message, undefined, cause)
+}
+
 export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
-  const mountedRef = useRef(false);
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
   const handleShowToast = useCallback(
-    (level: ToastLevel, message: string, duration?: number) => {
+    (level: ToastLevel, message: string, duration?: number, cause?: unknown) => {
       if (level === 'error') {
         message = redactDiagnostic(message.trim()) || '操作失败';
-        const detail = `${message}\n${new Error().stack ?? ''}`;
+        const diagnostic = cause instanceof Error ? cause.stack ?? cause.message : cause == null ? '' : String(cause);
+        const detail = `${message}\n${redactDiagnostic(diagnostic)}\n${new Error().stack ?? ''}`;
         void window.electronAPI.reportError('toast', detail).catch(error => console.error('[Qings UI] Error logging failed:', error));
       }
       const id = generateId();
@@ -56,6 +60,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       };
 
       setToasts((prev) => {
+        if (level === 'error' && prev.some(item => item.level === level && item.message === message)) return prev;
         const next = [toast, ...prev];
         if (next.length > MAX_TOASTS) {
           return next.slice(0, MAX_TOASTS);
@@ -66,11 +71,9 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [],
   );
 
-  useEffect(() => {
-    mountedRef.current = true;
+  useLayoutEffect(() => {
     moduleShowToast = handleShowToast;
     return () => {
-      mountedRef.current = false;
       moduleShowToast = null;
     };
   }, [handleShowToast]);

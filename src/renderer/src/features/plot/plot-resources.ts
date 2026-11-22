@@ -1,3 +1,4 @@
+import { showError } from '../../utils/toastManager'
 import { useEffect, useState } from 'react'
 import type { PlotSketch, PlotSketchSummary } from '../../../../shared/app-contracts'
 import type { ProjectResourceSnapshot } from '../../../../shared/project-ref'
@@ -37,30 +38,28 @@ export function loadPlotSketch(root: string, id: string, summary?: PlotSketchSum
 }
 export function usePlotSketch(root: string, summary: PlotSketchSummary | undefined, enabled = true) {
   const [detail, setDetail] = useState<ProjectResourceSnapshot<PlotSketch> | null>(null)
-  const [error, setError] = useState('')
+  const [failed, setFailed] = useState(false)
   useEffect(() => {
     let active = true
-    setError('')
+    setFailed(false)
     if (enabled && root && summary) void loadPlotSketch(root, summary.id, summary).then(result => {
       if (active) setDetail(result)
-    }).catch(reason => { if (active) setError(String(reason)) })
+    }).catch(reason => { if (active) { setFailed(true); showError('读取剧情草图失败', reason) } })
     return () => { active = false }
   }, [root, summary?.id, summary?.digest, summary?.contentRevision, enabled])
-  return { detail: detail?.projectRef === root && detail.id === summary?.id ? detail : null, error }
+  return { detail: detail?.projectRef === root && detail.id === summary?.id ? detail : null, failed }
 }
 export function usePlotSearch(root: string, query: string, revision: number | undefined, enabled = true) {
   const [result, setResult] = useState<{ root: string; query: string; revision: number | undefined; ids: Set<string> } | null>(null)
-  const [error, setError] = useState('')
   useEffect(() => {
     let active = true
-    setError('')
     if (!enabled || !root || !query.trim()) return
     const timer = setTimeout(() => {
       void window.electronAPI.plotSketchSearch(root, { query }).then(snapshot => {
         if (active && snapshot.projectRef === root && snapshot.resourceId === 'plot-library') setResult({ root, query, revision, ids: new Set(snapshot.ids) })
-      }).catch(reason => { if (active) setError(String(reason)) })
+      }).catch(reason => { if (active) { showError('搜索剧情草图失败', reason) } })
     }, 180)
     return () => { active = false; clearTimeout(timer) }
   }, [root, query, revision, enabled])
-  return { ids: result?.root === root && result.query === query && result.revision === revision ? result.ids : null, error }
+  return { ids: result?.root === root && result.query === query && result.revision === revision ? result.ids : null }
 }

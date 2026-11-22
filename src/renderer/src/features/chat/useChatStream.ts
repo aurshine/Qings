@@ -1,8 +1,10 @@
+import { showError } from '../../utils/toastManager'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { addTokenUsage } from '../../../../shared/token-usage'
 import type { TokenUsage } from '../../global'
 import { applyChunk, cloneMessagesForUpdate, completeSessionTurn, genId } from './chat-state'
 import type { useChatSession } from './useChatSession'
+import { chatFailureMessage } from './chat-request'
 import { registerChatStopper, trackChatOperation } from './chat-shutdown'
 
 interface ActiveRequest {
@@ -63,6 +65,7 @@ export function useChatStream(root: string | null, { session, sessionRef, setSes
     const unsubscribeChunk = window.electronAPI.onAiChatStreamChunk(data => {
       const current = requestRef.current
       if (!current || current.id !== data.requestId) return
+      if ('error' in data.chunk) showError(chatFailureMessage(data.chunk.message), data.chunk.message)
       let usageStep = 'type' in data.chunk && data.chunk.type === 'usage' ? data.chunk.usage : undefined
       if (usageStep) updateRequest({ ...current, usage: addTokenUsage(current.usage, usageStep) })
       if ('type' in data.chunk && data.chunk.type === 'usage') return
@@ -88,7 +91,7 @@ export function useChatStream(root: string | null, { session, sessionRef, setSes
       const next = completeSessionTurn(sessionRef.current, { ...data, usage: data.usage ?? current.usage })
       setSession(next)
       endingOperation.current = trackChatOperation(project, refreshSession(next))
-      void endingOperation.current.catch(error => console.error('[Chat] reload after stream failed:', error))
+      void endingOperation.current.catch(error => showError('刷新会话失败', error))
     })
     return () => {
       unsubscribeChunk()

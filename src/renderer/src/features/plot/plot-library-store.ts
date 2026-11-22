@@ -2,7 +2,7 @@ import { useEffect, useSyncExternalStore } from 'react'
 import type { PlotSketchLibrary, PlotCommitReply, PlotSketchDelta } from '../../../../shared/app-contracts'
 import type { ProjectResourceSnapshot } from '../../../../shared/project-ref'
 import { applyPlotDelta } from '../../../../shared/plot-library'
-import { showToast } from '../../utils/toastManager'
+import { showError } from '../../utils/toastManager'
 import { registerProjectCacheReleaser } from '../../hooks/project-release-registry'
 
 interface PlotLibraryState {
@@ -78,10 +78,10 @@ export function usePlotLibrary(root: string | null, loadPlot: boolean) {
   useEffect(() => {
     if (!root) return
     let active = true
-    const refresh = (revision?: number) => void refreshPlotLibrary(root, revision).catch(error => { if (active) showToast('error', String(error)) })
+    const refresh = (revision?: number) => void refreshPlotLibrary(root, revision).catch(error => { if (active) showError('刷新剧情草图列表失败', error) })
     const loaded = () => loadPlot || !!entry(root).plot || !!entry(root).loading
     const focus = () => { if (loaded()) refresh() }
-    if (loadPlot) void loadPlotLibrary(root).catch(error => { if (active) showToast('error', String(error)) })
+    if (loadPlot) void loadPlotLibrary(root).catch(error => { if (active) showError('读取剧情草图列表失败', error) })
     const dispose = window.electronAPI.onAiResourceChanged(event => { if (event.projectRef === root && event.scope === 'plot' && loaded()) refresh(event.revision) })
     window.addEventListener('focus', focus)
     return () => { active = false; dispose(); window.removeEventListener('focus', focus) }

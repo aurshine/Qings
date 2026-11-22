@@ -406,8 +406,7 @@ input[type='range'] { height: 20px; }
 .aw-save-status[data-state='dirty'] .aw-status-dot,
 .aw-save-status[data-state='saving'] .aw-status-dot { background: var(--aw-warning); box-shadow: 0 0 0 3px color-mix(in srgb, var(--aw-warning) 14%, transparent); }
 .aw-save-status[data-state='loading'] .aw-status-dot { background: var(--aw-secondary-fg); box-shadow: none; }
-.aw-save-status[data-state='error'] { color: var(--aw-danger); }
-.aw-save-status[data-state='error'] .aw-status-dot { background: var(--aw-danger); box-shadow: 0 0 0 3px color-mix(in srgb, var(--aw-danger) 16%, transparent); }
+.aw-save-status[data-state='error'] .aw-status-dot { background: var(--aw-secondary-fg); box-shadow: none; }
 
 /* ---------------------------------------------------------------------------
    Settings shell

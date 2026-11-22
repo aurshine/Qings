@@ -206,5 +206,5 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({ message, onCopyMessage
     return <div><ToolMessage message={message} /></div>;
   }
 
-  return <div className="text-sm text-danger" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{message.message}</div>;
+  return null;
 };

@@ -1,5 +1,5 @@
 import { flushChatOperations } from '../features/chat/lifecycle'
-import { showToast } from '../utils/toastManager'
+import { showError } from '../utils/toastManager'
 import { releaseProjectUIState } from '../hooks/project-ui-state'
 import { releaseRegisteredProjectCaches } from '../hooks/project-release-registry'
 import { releaseProjectDocuments } from '../hooks/useRecoverableSave'
@@ -37,7 +37,7 @@ export function activateProject(projectRef: string | null): void {
   if (previous && previous !== projectRef) inactiveProjects.add(previous)
   for (const inactive of inactiveProjects) {
     void releaseInactiveProject(inactive).catch(error => {
-      if (activeProject !== inactive) showToast('error', `释放旧项目失败：${String(error)}`)
+      if (activeProject !== inactive) showError('释放旧项目失败', error)
     })
   }
 }

@@ -96,14 +96,13 @@
   .chat-composer { padding: 12px; }
 }
 .chat-tool-resource { border-bottom: 1px solid var(--aw-border); }
-.chat-tool-resource > summary {
+.chat-tool-resource-heading {
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 8px 0;
-  cursor: pointer;
-  list-style: none;
 }
+.chat-tool-resource > summary { cursor: pointer; list-style: none; }
 .chat-tool-resource > summary::-webkit-details-marker { display: none; }
 .chat-tool-resource > summary:focus-visible { outline: 2px solid var(--aw-active-fg); outline-offset: 2px; }
 .chat-tool-resource-chevron { flex-shrink: 0; transition: transform .15s; }

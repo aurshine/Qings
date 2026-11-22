@@ -31,7 +31,7 @@ const LABELS: Record<string, string> = {
   call_id: '执行记录 ID', output_ref: '产物引用', offset: '起始位置（从 1 开始）', next_offset: '下次读取偏移',
   total_chars: '产物总字符数', startOffset: '选区起始偏移', endOffset: '选区结束偏移', length: '字符数',
   delegated_runs: '委派执行记录', agent_name: '执行 Agent', execution_status: '执行状态',
-  error: '失败原因', tool: '工具', plot_cards_preserved: '保留剧情卡',
+  tool: '工具', plot_cards_preserved: '保留剧情卡',
   result: '返回内容', items: '读取结果', linked_files: '关联文件', file_id: '文件 ID',
   missing: '关联已失效', chapter_order: '章节顺序', chapter_distance: '章节距离（负数为前文）',
   type_counts: '分类数量', association: '关联查询结果', total: '总数', chain_title: '所属剧情链',
@@ -67,7 +67,7 @@ function Value({ value, field, depth = 0, unit = '条目', readUnits = false }: 
     return value.length ? <div className="space-y-3">{value.map((item, index) => <div key={index} className="border-l pl-3" style={{ borderColor: 'var(--aw-border)' }}><Value value={item} field={field} depth={depth + 1} unit={unit} readUnits={readUnits} /></div>)}</div> : <span className="aw-text-muted">无记录</span>;
   }
   if (readUnits && 'kind' in value) unit = value.kind === 'file' ? '行' : '条目';
-  return <dl className="space-y-3">{Object.entries(value).map(([key, item]) => (
+  return <dl className="space-y-3">{Object.entries(value).filter(([key]) => key !== 'error').map(([key, item]) => (
     <div key={key}>
       <dt className="mb-1 font-medium aw-text-muted">{key === 'offset' ? `起始${unit}（从 1 开始）` : key === 'total' ? `${unit}总数` : key === 'limit' ? `请求${unit}上限（负数读取剩余全部）` : label(key)}</dt>
       <dd><Value value={item} field={key} depth={depth + 1} unit={key === 'matches' ? '行' : unit} readUnits={readUnits} /></dd>

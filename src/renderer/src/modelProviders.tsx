@@ -1,3 +1,4 @@
+import { showError } from './utils/toastManager'
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import type { ProviderView } from '../../shared/model-catalog'
 import { API_KEY_CHANGED_EVENT } from './constants'
@@ -24,25 +25,32 @@ export function ModelCatalogProvider({ root, children }: { root: string | null; 
     const refresh = async () => {
       const current = ++revision
       const isCurrent = () => active && revision === current
-      const publish = (providers: ProviderView[]) => {
-        if (isCurrent()) setSnapshot({ root, catalog: { providers, loading: false, error: '' } })
+      const publish = (providers: ProviderView[], currentMode: 'local' | 'refresh') => {
+        if (!isCurrent()) return
+        setSnapshot({ root, catalog: { providers, loading: false, error: '' } })
+        if (currentMode === 'refresh') {
+          const failures = providers.flatMap(provider => provider.error ? [provider.error] : [])
+          if (failures.length) showError('部分模型无法加载', failures.join('\n'))
+        }
       }
       const reportError = (cause: unknown) => {
-        if (isCurrent()) setSnapshot(previous => ({
+        if (!isCurrent()) return
+        showError('读取模型目录失败', cause)
+        setSnapshot(previous => ({
           root,
-          catalog: { providers: previous.catalog.providers, loading: false, error: cause instanceof Error ? cause.message : '读取模型目录失败' },
+          catalog: { providers: previous.catalog.providers, loading: false, error: '读取模型目录失败' },
         }))
       }
 
       setSnapshot(previous => ({ root, catalog: { ...previous.catalog, loading: true } }))
       try {
-        publish(await window.electronAPI.getModelCatalog(root, 'local'))
+        publish(await window.electronAPI.getModelCatalog(root, 'local'), 'local')
       } catch (error) {
         reportError(error)
       }
       if (!isCurrent()) return
       try {
-        publish(await window.electronAPI.getModelCatalog(root, 'refresh'))
+        publish(await window.electronAPI.getModelCatalog(root, 'refresh'), 'refresh')
       } catch (error) {
         reportError(error)
       }

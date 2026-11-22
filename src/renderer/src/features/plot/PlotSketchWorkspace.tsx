@@ -18,7 +18,7 @@ import { settleEditorInputs } from '../../hooks/editor-input'
 import { TITLE_MAX_LENGTH } from '../../../../shared/title-constants'
 import { BookOpen, FileText, GripVertical, Link, List, Plus, Search } from 'lucide-react'
 import type { PlotSketchSummary, PlotSketchLibrary } from '../../global'
-import { showToast } from '../../utils/toastManager'
+import { showError, showToast } from '../../utils/toastManager'
 import ConfirmDialog from '../../components/ConfirmDialog'
 import { useWritingPreferences } from '../../hooks/useWritingPreferences'
 import type { PlotSketchScope } from './PlotSketchExplorer'
@@ -65,7 +65,7 @@ export const PlotSketchWorkspace: React.FC<PlotSketchWorkspaceProps> = ({
   )
   const listTop = useRef(0)
   const onSketchSelect = async (id: string | null) => {
-    try { await settleEditorInputs() } catch (error) { showToast('info', String(error)); return }
+    try { await settleEditorInputs() } catch (error) { showError('请先完成输入法候选，再切换草图', error); return }
     // Measurement can adjust native scroll before its event is delivered.
     // Capture the actual position at navigation, not just the last scroll event.
     if (id && !selectedSketchId && listScrollRef.current) listTop.current = listScrollRef.current.scrollTop
@@ -114,7 +114,7 @@ export const PlotSketchWorkspace: React.FC<PlotSketchWorkspaceProps> = ({
       const result = acceptPlotCommit(await operation(), rootPath)
       onSuccess(result)
     } catch (error) {
-      showToast('error', error instanceof Error ? error.message : failure)
+      showError(failure, error)
     } finally { setBusy(false) }
   }
 

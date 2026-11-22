@@ -1,5 +1,5 @@
 import { mergeProjectUIState, type PersistedEditorViewState, type ProjectUIState } from '../../../shared/project-ui-state'
-import { showToast } from '../utils/toastManager'
+import { showError } from '../utils/toastManager'
 
 interface ProjectState {
   value?: ProjectUIState
@@ -57,7 +57,7 @@ export function queueProjectUIState(root: string, patch: ProjectUIState): void {
   publish(state)
   if (!state.timer) state.timer = setTimeout(() => {
     state.timer = undefined
-    void flushProjectUIState(root).catch(error => showToast('error', `保存项目界面设置失败：${String(error)}`))
+    void flushProjectUIState(root).catch(error => showError('保存项目界面设置失败', error))
   }, 300)
 }
 
@@ -69,7 +69,7 @@ export function queueProjectEditorViewState(root: string, path: string, viewStat
   publish(state)
   if (!state.timer) state.timer = setTimeout(() => {
     state.timer = undefined
-    void flushProjectUIState(root).catch(error => showToast('error', `保存编辑位置失败：${String(error)}`))
+    void flushProjectUIState(root).catch(error => showError('保存编辑位置失败', error))
   }, 300)
 }
 

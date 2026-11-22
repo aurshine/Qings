@@ -6,7 +6,6 @@
 .usage-refresh:disabled { color: var(--aw-secondary-fg); }
 .usage-spin { animation: usage-spin 1s linear infinite; }
 @keyframes usage-spin { to { transform: rotate(360deg); } }
-.usage-error { padding: 12px 15px; margin-bottom: 18px; border-radius: var(--aw-radius-control); color: var(--aw-danger); background: color-mix(in srgb, var(--aw-danger) 10%, var(--aw-bg)); font-size: var(--aw-text-caption); }
 .usage-cards { display: grid; grid-template-columns: 1.25fr 1fr .8fr; gap: 14px; margin-bottom: 18px; }
 .usage-card { position: relative; min-width: 0; overflow: hidden; padding: 18px 20px; border: 1px solid var(--aw-border); border-radius: var(--aw-radius-panel); background-color: var(--aw-panel-bg); box-shadow: none; }
 .usage-card-primary {

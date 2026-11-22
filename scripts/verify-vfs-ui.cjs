@@ -448,7 +448,7 @@ async function main() {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, ${JSON.stringify(value)})
     field.dispatchEvent(new Event('input', { bubbles: true }))
   })()`)
-  const addReferenceError = `document.querySelector('[role="dialog"] [role="alert"]')?.textContent`
+  const addReferenceError = `document.querySelector('.aw-toast[role="alert"]')?.textContent`
   const referenceName = 'ui-verification.md'
   for (const invalid of ['nested/' + referenceName, 'nested\\' + referenceName, 'ui-verification.txt']) {
     await setReferenceName(invalid)
@@ -465,7 +465,7 @@ async function main() {
   await openAddReference()
   await setReferenceName(referenceName)
   await run(button('添加') + '.click()')
-  await until(addReferenceError + "?.includes('目标已声明')")
+  await until(addReferenceError + "?.includes('同名资料已存在')")
   await run(button('取消') + '.click()')
   await run(button('Skill 文件') + '.click()')
   const selectSkillFile = name => run(`[...document.querySelectorAll('[role="option"]')].find(node => node.textContent.trim() === ${JSON.stringify(name)}).click()`)
@@ -505,7 +505,7 @@ async function main() {
   rejectBundledSkillUpdate = true
   await openSkillRefresh()
   await run(button('确认更新') + '.click()')
-  await until(`document.body.innerText.includes('模拟 Skill 更新失败') && !${skillRefresh}.disabled`)
+  await until(`document.querySelector('.aw-toast[role=alert]')?.textContent.includes('更新应用 Skill 失败') && !${skillRefresh}.disabled`)
   assert.equal((await readSkill()).digest, savedSkill.digest, 'A failed update must preserve the project Skill')
 
   rejectBundledSkillUpdate = false

@@ -15,7 +15,7 @@ import type { Editor, JSONContent } from '@tiptap/core';
 import { formatMention, mentionPathQuery, parseMentions } from './mentionResolver';
 import { useChatMentions } from './useChatMentions';
 import { normalizeChatImages } from './chat-state';
-import { showToast } from '../../utils/toastManager';
+import { showError, showToast } from '../../utils/toastManager';
 
 interface MentionItem {
   type: 'selectedText' | 'directory' | 'file' | 'image';
@@ -335,7 +335,7 @@ export const MentionInput: React.FC<MentionInputProps> = ({
       const loaded = await Promise.all(accepted.map(item => readImage(item.file, item.mimeType)));
       setPendingImages(current => normalizeChatImages([...current, ...loaded].slice(0, MAX_IMAGE_COUNT), imageNameStart));
     } catch (error) {
-      showToast('error', error instanceof Error ? error.message : '读取图片失败');
+      showError('读取图片失败', error);
     } finally {
       setIsReadingImages(false);
     }

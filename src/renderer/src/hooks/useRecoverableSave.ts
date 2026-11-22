@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { showToast } from '../utils/toastManager'
+import { showError } from '../utils/toastManager'
 
 import { DocumentSession, type SavedValue, type Writer } from './document-session'
 import { settleEditorInputs } from './editor-input'
@@ -13,6 +13,23 @@ export function acquireDocumentSession<T>(root: string, key: string, create: () 
   const session = create()
   documents.set(identity, session as DocumentSession<unknown>)
   return session
+}
+
+export function observeDocument<T>(document: DocumentSession<T>, redraw: () => void) {
+  let previous = ''
+  const update = () => {
+    const problem = document.recoveryError || document.conflict || document.error
+    if (problem && problem !== previous) {
+      const message = !document.loaded ? '读取恢复草稿失败' : document.recoveryError ? '保存恢复草稿失败'
+        : document.conflict ? '磁盘内容已更改，请处理冲突' : '保存失败，修改已保留为恢复草稿'
+      showError(message, problem)
+    }
+    previous = problem
+    redraw()
+  }
+  const unsubscribe = document.subscribe(update)
+  update()
+  return unsubscribe
 }
 
 export function registerEditorSave<T>(document: DocumentSession<T>) {
@@ -89,14 +106,13 @@ export function useRecoverableSave<T>(root: string | null, key: string, initial:
   if (document) document.write = write
   useEffect(() => {
     if (!document) return
-    const unsubscribe = document.subscribe(() => redraw(value => value + 1))
+    const unsubscribe = observeDocument(document, () => redraw(value => value + 1))
     activeSaves.add(document as DocumentSession<unknown>)
-    redraw(value => value + 1)
     return () => {
       unsubscribe()
       void document.flush().catch(async error => {
-        try { await document.persist(); showToast('error', `${String(error)}；修改已保留为恢复草稿`) }
-        catch (recoveryError) { showToast('error', String(recoveryError)) }
+        try { await document.persist(); showError('保存失败，修改已保留为恢复草稿', error) }
+        catch (recoveryError) { showError(document.loaded ? '保存恢复草稿失败' : '读取恢复草稿失败', recoveryError) }
       }).finally(() => {
         if (!document.observed && !document.dirty) {
           activeSaves.delete(document as DocumentSession<unknown>)

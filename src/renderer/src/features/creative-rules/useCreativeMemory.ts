@@ -1,3 +1,4 @@
+import { showError } from '../../utils/toastManager'
 import { useEffect, useRef, useState } from 'react'
 import { ProjectRequestGuard, type ProjectResourceSnapshot } from '../../../../shared/project-ref'
 import type { CreativeMemoryDocument, MemorySummary } from '../../../../shared/app-contracts'
@@ -10,7 +11,7 @@ type MemoryDialog = { action: 'create' } | { action: 'rename' | 'delete'; target
 
 export function useCreativeMemory(rootPath: string | null) {
   const [baseline, setBaseline] = useState<ProjectResourceSnapshot<CreativeMemoryDocument> | null>(null)
-  const [loadError, setLoadError] = useState('')
+  const [loadError, setLoadError] = useState(false)
   const [remote, setRemote] = useState<ProjectResourceSnapshot<CreativeMemoryDocument> | null>(null)
   const [items, setItems] = useState<MemorySummary[]>([])
   const [selected, setSelected] = useState<MemorySummary>(noSelection)
@@ -29,7 +30,7 @@ export function useCreativeMemory(rootPath: string | null) {
   const dirty = !!document?.dirty
   const saving = !!document?.saving
   const loading = !!selected.path && !document?.loaded && !loadError && !document?.error
-  const error = document?.error || document?.recoveryError || loadError
+  const error = Boolean(document?.error || document?.conflict || document?.recoveryError || loadError)
   const saveLatest = () => document?.flush().catch(() => {}) ?? Promise.resolve()
 
   useEffect(() => {
@@ -40,11 +41,11 @@ export function useCreativeMemory(rootPath: string | null) {
     let cancelled = false
     requests.current.switchProject(rootPath)
     setBaseline(current => current?.projectRef === rootPath && current.path === selected.path ? current : null)
-    setRemote(null); setLoadError('')
+    setRemote(null); setLoadError(false)
     if (!rootPath) return
     const refresh = () => {
       const accepts = requests.current.begin()
-      setLoadError('')
+      setLoadError(false)
       void window.electronAPI.listMemory(rootPath).then(async list => {
         if (cancelled || !accepts({ projectRef: rootPath })) return
         if (list.projectRef !== rootPath) throw new Error('记忆列表响应身份不匹配')
@@ -58,7 +59,7 @@ export function useCreativeMemory(rootPath: string | null) {
         if (cancelled || !accepts({ projectRef: rootPath })) return
         if (result.projectRef !== rootPath || result.path !== selected.path) throw new Error('记忆读取响应地址不匹配')
         setBaseline(result)
-      }).catch(reason => { if (!cancelled && accepts({ projectRef: rootPath })) setLoadError(String(reason)) })
+      }).catch(reason => { if (!cancelled && accepts({ projectRef: rootPath })) { setLoadError(true); showError('读取记忆失败', reason) } })
     }
     refresh()
     const dispose = window.electronAPI.onAiResourceChanged(event => {
@@ -69,7 +70,7 @@ export function useCreativeMemory(rootPath: string | null) {
 
   const inspectConflict = async () => {
     try { const accepts = requests.current.begin(); const result = await window.electronAPI.readCreativeMemory(rootPath!, selected.path); if (accepts(result) && result.path === selected.path) setRemote(result) }
-    catch (reason) { setLoadError(String(reason)) }
+    catch (reason) { showError('读取磁盘版本失败', reason) }
   }
   const editStructure = async (value?: string) => {
     if (!dialog) return
@@ -96,12 +97,12 @@ export function useCreativeMemory(rootPath: string | null) {
         if (project === projectRef.current) setSelected(list.items.find(item => item.path === destination) ?? noSelection)
       }
       setRefreshKey(key => key + 1)
-    } catch (reason) { if (project === projectRef.current) setLoadError(String(reason)) }
+    } catch (reason) { if (project === projectRef.current) showError('更新记忆资料失败', reason) }
   }
 
   const retryLoad = () => setRefreshKey(key => key + 1)
   const select = async (item: MemorySummary) => {
-    try { await settleEditorInputs() } catch (reason) { setLoadError(String(reason)); return }
+    try { await settleEditorInputs() } catch (reason) { showError('请先完成输入法候选，再切换记忆资料', reason); return }
     if (item.path === selected.path) {
       if (loadError) retryLoad()
       return

@@ -1,6 +1,8 @@
+import { showError } from '../../utils/toastManager'
 import { Button, SaveStatus } from '../../components/ui/controls'
 import type { CreativeMemoryController } from './useCreativeMemory'
-import { AlertCircle, Brain } from 'lucide-react'
+import { useEffect } from 'react'
+import { Brain } from 'lucide-react'
 import PromptDialog from '../../components/PromptDialog'
 import ConfirmDialog from '../../components/ConfirmDialog'
 import { MarkdownEditor } from '../../components/markdown-editor/MarkdownEditor'
@@ -17,6 +19,10 @@ interface CreativeRulesWorkspaceProps {
 export function CreativeRulesWorkspace({ rootPath, memory, bgImage = null }: CreativeRulesWorkspaceProps) {
   const { preferences } = useWritingPreferences(rootPath)
   const { initial, document, content, dirty, saving, loading, error, loadError, remote, setRemote, selected, dialog, setDialog, saveLatest, retryLoad, inspectConflict, editStructure } = memory
+
+  useEffect(() => {
+    if (initial?.diagnostics?.length) showError('部分记忆内容无法读取', initial.diagnostics.join('\n'))
+  }, [initial])
 
   if (!rootPath) {
     return <div className="memory-workspace-empty"><Brain size={28} /><p>打开作品项目后即可查看长期记忆</p></div>
@@ -36,11 +42,10 @@ export function CreativeRulesWorkspace({ rootPath, memory, bgImage = null }: Cre
 
       <div className="memory-workspace-body">
         <div className="memory-document-shell">
-          {initial?.diagnostics?.map(message => <div key={message} role="status" className="memory-error">{message}</div>)}
-          {error && <div role="alert" className="memory-error"><AlertCircle size={16} /><span>{error}{!loadError && '。本地修改保留为恢复草稿。'}</span>{loadError ? <Button onClick={retryLoad}>重新读取</Button> : <><Button onClick={() => void saveLatest()}>重试保存</Button><Button onClick={() => void inspectConflict()}>查看磁盘版本</Button></>}</div>}
+          {error && <div className="memory-recovery">{loadError ? <Button onClick={retryLoad}>重新读取</Button> : <><Button onClick={() => void saveLatest()}>重试保存</Button><Button onClick={() => void inspectConflict()}>查看磁盘版本</Button></>}</div>}
           {remote?.projectRef === rootPath && document && <details open><summary>磁盘版本（可对照编辑区合并）</summary><pre className="whitespace-pre-wrap">{remote.content}</pre><Button onClick={() => { document.rebase({ value: remote.content, version: remote.digest }); setRemote(null) }}>保留本地文本并合并</Button><Button onClick={() => { document.rebase({ value: remote.content, version: remote.digest }, true); setRemote(null) }}>使用磁盘版本</Button></details>}
           <div className="memory-editor-content">
-            {!selected.path ? <div className="memory-loading">选择或新建记忆资料</div> : loading ? <div className="memory-loading">正在读取记忆…</div> : !document?.loaded ? <div className="memory-unavailable">记忆未能加载，请处理错误后重试</div> : <MarkdownEditor key={selected.path} editRevision={document.editRevision} onComposingChange={composing => document.setComposing(composing)} content={content} onChange={value => document.change(value)} preferences={preferences} rootPath={rootPath} filePath={selected.path} bgImage={bgImage} editorLabel="长期记忆原文" onBlur={() => { if (dirty && !error) void saveLatest() }} /> }
+            {!selected.path ? <div className="memory-loading">选择或新建记忆资料</div> : loading ? <div className="memory-loading">正在读取记忆…</div> : !document?.loaded ? null : <MarkdownEditor key={selected.path} editRevision={document.editRevision} onComposingChange={composing => document.setComposing(composing)} content={content} onChange={value => document.change(value)} preferences={preferences} rootPath={rootPath} filePath={selected.path} bgImage={bgImage} editorLabel="长期记忆原文" onBlur={() => { if (dirty && !error) void saveLatest() }} /> }
           </div>
           <div className="memory-editor-status" aria-live="polite">
             <SaveStatus saving={saving} dirty={dirty} error={Boolean(error)} loading={loading} />

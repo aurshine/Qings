@@ -5,7 +5,7 @@ import { MessageSquare, Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import type { ChatSessionMeta } from '../../global'
 import { CHAT_SESSIONS_UPDATED_EVENT } from '../../constants'
 import { TITLE_MAX_LENGTH } from '../../../../shared/title-constants'
-import { showToast } from '../../utils/toastManager'
+import { showError, showToast } from '../../utils/toastManager'
 import ConfirmDialog from '../../components/ConfirmDialog'
 import PromptDialog from '../../components/PromptDialog'
 
@@ -43,7 +43,7 @@ export const ChatExplorer: React.FC<ChatExplorerProps> = ({ rootPath, activeSess
     try {
       setSessions(await window.electronAPI.chatListSessions(rootPath))
     } catch (error) {
-      showToast('error', error instanceof Error ? error.message : '加载会话列表失败')
+      showError('加载会话列表失败', error)
     }
   }, [rootPath])
 
@@ -83,7 +83,7 @@ export const ChatExplorer: React.FC<ChatExplorerProps> = ({ rootPath, activeSess
       }
       showToast('info', '会话已删除')
     } catch (error) {
-      showToast('error', error instanceof Error ? error.message : '删除会话失败')
+      showError('删除会话失败', error)
     }
   }
 
@@ -100,7 +100,7 @@ export const ChatExplorer: React.FC<ChatExplorerProps> = ({ rootPath, activeSess
       onSessionTitleUpdated(sessionId, title)
       showToast('info', '会话标题已修改')
     } catch (error) {
-      showToast('error', error instanceof Error ? error.message : '修改会话标题失败')
+      showError('修改会话标题失败', error)
     }
   }
 

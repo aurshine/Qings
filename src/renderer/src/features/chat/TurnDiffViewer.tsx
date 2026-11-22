@@ -1,3 +1,4 @@
+import { showError } from '../../utils/toastManager'
 import { useModalFocus } from '../../components/ui/Dialog'
 import { Button } from '../../components/ui/controls'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -40,17 +41,17 @@ function SnapshotDiff({ content, themeId }: { content: TurnFileChange; themeId: 
 }
 function FileComparison({ rootPath, id, path, themeId }: { rootPath: string; id: string; path: string; themeId: string }) {
   const [content, setContent] = useState<TurnFileChange | null>(null)
-  const [error, setError] = useState('')
+  const [failed, setFailed] = useState(false)
   useEffect(() => {
     let disposed = false
     window.electronAPI.readTurnChangeFile(id, path, rootPath).then(result => {
       if (!disposed) setContent(result)
     }).catch(reason => {
-      if (!disposed) setError(reason instanceof Error ? reason.message : '读取快照失败')
+      if (!disposed) { setFailed(true); showError('读取快照失败', reason) }
     })
     return () => { disposed = true }
   }, [rootPath, id, path])
-  if (error) return <p className="turn-diff-placeholder" role="alert">{error}</p>
+  if (failed) return null
   if (!content) return <p className="turn-diff-placeholder" role="status">正在读取快照…</p>
   return <SnapshotDiff content={content} themeId={themeId} />
 }

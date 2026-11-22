@@ -12,7 +12,7 @@ import type { SectionProps } from './AppSettings'
 import {
   API_KEY_CHANGED_EVENT,
 } from '../../constants'
-import { showToast } from '../../utils/toastManager'
+import { showError, showToast } from '../../utils/toastManager'
 import { ModelSelect } from '../../components/ModelSelect'
 import { useModelCatalog } from '../../modelProviders'
 import { GUI_MODEL_APIS } from '../../../../shared/model-catalog'
@@ -104,7 +104,7 @@ const AISection: React.FC<SectionProps> = ({ settings, onPatch, rootPath }) => {
       if (activeRoot.current !== rootPath) return false
       window.dispatchEvent(new Event('qings:models-changed'))
       return true
-    } catch (error) { showToast('error', error instanceof Error ? error.message : '模型配置保存失败'); return false }
+    } catch (error) { showError('模型配置保存失败', error); return false }
   }
 
   const handleProviderSelect = (endpoint: string) => {
@@ -147,7 +147,7 @@ const AISection: React.FC<SectionProps> = ({ settings, onPatch, rootPath }) => {
       await window.electronAPI.deleteApiKey(rootPath, id)
       if (activeRoot.current === rootPath) window.dispatchEvent(new CustomEvent(API_KEY_CHANGED_EVENT, { detail: { endpoint: id } }))
     } catch (error) {
-      showToast('error', error instanceof Error ? error.message : 'Provider 密钥清理失败')
+      showError('Provider 密钥清理失败', error)
     } finally {
       deletingProviderRef.current = false
       setDeletingProvider(false)
@@ -191,7 +191,7 @@ const AISection: React.FC<SectionProps> = ({ settings, onPatch, rootPath }) => {
           const definition = config?.models?.find(item => item.id === model.id)
           setModelBaseUrlInput(definition?.baseUrl ?? '')
         }
-      } catch (error) { showToast('error', error instanceof Error ? error.message : '读取模型配置失败') }
+      } catch (error) { showError('读取模型配置失败', error) }
     }
   }
 
@@ -206,14 +206,16 @@ const AISection: React.FC<SectionProps> = ({ settings, onPatch, rootPath }) => {
       setKeyLoaded(false)
       window.dispatchEvent(new CustomEvent(API_KEY_CHANGED_EVENT, { detail: { endpoint: managedProvider.id } }))
     } else {
-      showToast('error', result.error ?? 'API Key 保存失败')
+      showError('API Key 保存失败', result.error)
     }
     setSaving(false)
   }
 
   const handleClearKey = async () => {
     if (!managedProvider) return
-    if (!await window.electronAPI.deleteApiKey(rootPath, managedProvider.id)) { showToast('error', 'API Key 清除失败'); return }
+    try {
+      if (!await window.electronAPI.deleteApiKey(rootPath, managedProvider.id)) { showError('API Key 清除失败'); return }
+    } catch (error) { showError('API Key 清除失败', error); return }
     setApiKeyInput(defaultApiKeyReference(managedProvider.id))
     setShowKey(false)
     setKeyLoaded(false)
@@ -253,7 +255,6 @@ const AISection: React.FC<SectionProps> = ({ settings, onPatch, rootPath }) => {
     <div className="aw-settings-page aw-ai-settings-page">
       <header className="aw-page-heading"><h2>AI 设置</h2><p>连接模型服务，为当前作品配置写作助手。</p></header>
 
-      {catalogError && <p role="alert">{catalogError}</p>}
       {providers.length === 0 && catalogLoading ? <p role="status">正在读取模型配置…</p> : null}
       {(providers.length > 0 || (!catalogLoading && !catalogError)) && <div className="flex flex-col gap-5">
         <section className={sectionClass}>
@@ -283,7 +284,7 @@ const AISection: React.FC<SectionProps> = ({ settings, onPatch, rootPath }) => {
               <p className="aw-settings-card-description">{isChatGPT ? '登录并授权使用 ChatGPT 套餐' : '密钥按 Provider 明文保存在项目 .Qings/.llm.yaml'}</p>
             </div>
           </div>
-          {isChatGPT ? <ChatGPTAccountPanel rootPath={rootPath} catalogError={managedProvider?.error} /> : !managedProvider ? <div className="aw-settings-inset flex items-center gap-2 p-4 text-sm aw-text-muted"><Unplug size={17} />请先完成自定义 Provider 的添加</div> : <>
+          {isChatGPT ? <ChatGPTAccountPanel rootPath={rootPath} /> : !managedProvider ? <div className="aw-settings-inset flex items-center gap-2 p-4 text-sm aw-text-muted"><Unplug size={17} />请先完成自定义 Provider 的添加</div> : <>
             <div className="aw-key-controls flex flex-wrap gap-2">
               <div className="aw-key-input min-w-0 flex-1"><Input type={showKey ? 'text' : 'password'} value={apiKey} onChange={event => { setApiKeyInput(event.target.value); setKeyLoaded(false) }} placeholder={keySaved ? '••••••••••••••••' : '输入 API Key 或 $环境变量名'} className={inputBaseClass} /></div>
               <Button type="button" variant="secondary" onClick={handleViewKey} disabled={!apiKey && !keySaved} aria-label={showKey ? '隐藏 API Key' : '显示 API Key'}><Eye size={15} />{showKey ? '隐藏' : keySaved && !apiKey ? '读取' : '显示'}</Button>

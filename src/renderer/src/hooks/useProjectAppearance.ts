@@ -3,7 +3,7 @@ import { API_KEY_CHANGED_EVENT, DEFAULTS } from '../constants';
 import type { AppSettingsState } from '../global';
 import { loadProjectUIState, queueProjectUIState } from './project-ui-state';
 import { pickAISettings } from '../../../shared/ai-settings';
-import { showToast } from '../utils/toastManager';
+import { showError, showToast } from '../utils/toastManager';
 import { matchBackgroundTheme } from '../themes/matchBackgroundTheme';
 
 function readBackgroundFile(file: File): Promise<string> {
@@ -56,7 +56,7 @@ export function useProjectAppearance(rootPath: string | null) {
       if (!active) return;
       setAppSettings(DEFAULTS);
       setSettingsReadyRoot(rootPath);
-      showToast('error', `加载项目设置失败：${error instanceof Error ? error.message : String(error)}`);
+      showError('加载项目设置失败', error);
     });
     return () => { active = false; };
   }, [rootPath]);
@@ -73,7 +73,7 @@ export function useProjectAppearance(rootPath: string | null) {
           setAppSettings(previous => ({ ...previous, selectedModels: saved.selectedModels ?? {} }));
         }
       } catch (error) {
-        if (active) showToast('error', `加载模型选择失败：${String(error)}`);
+        if (active) showError('加载模型选择失败', error);
       }
     };
     window.addEventListener(API_KEY_CHANGED_EVENT, refreshSelection);
@@ -98,7 +98,7 @@ export function useProjectAppearance(rootPath: string | null) {
       void window.electronAPI.saveAISettings(rootPath, pickAISettings({ ...appSettings, ...aiPatch })).then(() => {
         if (activeRoot.current === rootPath && aiPatch.selectedModels !== undefined) window.dispatchEvent(new Event('qings:models-changed'));
       }).catch(error => {
-        showToast('error', `保存 AI 配置失败：${String(error)}`);
+        showError('保存 AI 配置失败', error);
       });
     }
   };
@@ -126,7 +126,7 @@ export function useProjectAppearance(rootPath: string | null) {
         const loadedProjectName = await window.electronAPI.getProjectName(rootPath!);
         if (active) setProjectName(loadedProjectName);
       } catch (err) {
-        if (active) showToast('error', `加载项目名称或背景失败：${String(err)}`);
+        if (active) showError('加载项目名称或背景失败', err);
       }
     };
 
@@ -171,7 +171,7 @@ export function useProjectAppearance(rootPath: string | null) {
       if (themeId && match && !match.signal.aborted) handleSettingsPatch({ themeId });
       setBgImage(dataUrl);
     } catch {
-      if (isCurrentWrite()) showToast('error', error);
+      if (isCurrentWrite()) showError('更新项目背景失败', error);
     } finally {
       if (themeMatch.current === match) themeMatch.current = null;
       if (backgroundWrite.current === write) {
@@ -199,7 +199,7 @@ export function useProjectAppearance(rootPath: string | null) {
       showToast('info', '项目名已保存');
       return true;
     } catch (error) {
-      showToast('error', `保存项目名失败：${error instanceof Error ? error.message : String(error)}`);
+      showError('保存项目名失败', error);
       return false;
     }
   };

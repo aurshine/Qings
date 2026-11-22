@@ -7,7 +7,7 @@ import { useRecoverableSave } from '../../hooks/useRecoverableSave'
 import { TITLE_MAX_LENGTH, validateTitleLength } from '../../../../shared/title-constants'
 import { ArrowLeft, ArrowRight, FilePlus2, Trash2 } from 'lucide-react'
 import type { PlotSketch, PlotSketchSummary, PlotSketchLibrary } from '../../global'
-import { showToast } from '../../utils/toastManager'
+import { showError, showToast } from '../../utils/toastManager'
 import ConfirmDialog from '../../components/ConfirmDialog'
 import { MarkdownEditor } from '../../components/markdown-editor/MarkdownEditor'
 import { writingLayoutStyle } from '../../components/writing-layout'
@@ -26,8 +26,8 @@ interface PlotSketchEditorProps {
 }
 
 export function SelectedPlotSketchEditor(props: Omit<PlotSketchEditorProps, 'sketch'> & { sketch: PlotSketchSummary }) {
-  const { detail, error } = usePlotSketch(props.rootPath, props.sketch)
-  if (!detail) return <div className="plot-reader-empty" role="status">{error || '正在加载草图…'}</div>
+  const { detail, failed } = usePlotSketch(props.rootPath, props.sketch)
+  if (!detail) return failed ? null : <div className="plot-reader-empty" role="status">正在加载草图…</div>
   return <PlotSketchEditor {...props} sketch={detail} />
 }
 
@@ -63,7 +63,10 @@ const PlotSketchEditor: React.FC<PlotSketchEditorProps> = ({
   })
   const { title, content, type } = document?.value ?? initial.value
   const saving = !!document?.saving
-  const saveError = document?.error ?? ''
+  const saveError = Boolean(document?.error || document?.conflict || document?.recoveryError)
+  useEffect(() => {
+    if (sketch.formatError) showError('草图格式有误，可编辑原文修复', sketch.formatError)
+  }, [sketch.id, sketch.formatError])
   const setTitle = (value: string) => document?.change({ ...document.value, title: value })
   const setContent = (value: string) => document?.change({ ...document.value, content: value })
   const setType = (type: string) => document?.change({ ...document.value, type })
@@ -73,7 +76,7 @@ const PlotSketchEditor: React.FC<PlotSketchEditorProps> = ({
     try {
       const current = await loadPlotSketch(rootPath, sketch.id)
       if (mountedRef.current) setRemote(current)
-    } catch (error) { showToast('error', String(error)) }
+    } catch (error) { showError('读取磁盘版本失败', error) }
   }
   useEffect(() => {
     mountedRef.current = true
@@ -108,7 +111,7 @@ const PlotSketchEditor: React.FC<PlotSketchEditorProps> = ({
       setPendingDelete(false)
       showToast('info', '剧情草图已删除')
     } catch (error) {
-      showToast('error', error instanceof Error ? error.message : '删除剧情草图失败')
+      showError('删除剧情草图失败', error)
     }
   }
 
@@ -130,7 +133,7 @@ const PlotSketchEditor: React.FC<PlotSketchEditorProps> = ({
       }), rootPath)
       onSelect(result.sketch!.id)
     } catch (error) {
-      showToast('error', error instanceof Error ? error.message : '创建下一张剧情草图失败')
+      showError('创建下一张剧情草图失败', error)
     } finally {
       if (mountedRef.current) setCreatingNext(false)
     }
@@ -175,7 +178,6 @@ const PlotSketchEditor: React.FC<PlotSketchEditorProps> = ({
                   onCompositionEnd={() => { titleComposingRef.current = false; setTitleComposing(false) }}
                   onBlur={() => void saveRef.current()}
                   aria-invalid={Boolean(saveError)}
-                  aria-describedby={saveError ? 'plot-sketch-save-error' : undefined}
                   placeholder={`无标题草图（最多 ${TITLE_MAX_LENGTH} 个字符）`}
                 />
               <SketchSelect
@@ -192,8 +194,7 @@ const PlotSketchEditor: React.FC<PlotSketchEditorProps> = ({
                   onChange={setType}
                 />
             </div>
-            {saveError && <div id="plot-sketch-save-error" role="alert" className="mt-2 text-xs text-danger">{saveError}。本地修改保留为恢复草稿。<Button onClick={() => void saveRef.current()}>重试</Button><Button onClick={() => void inspectConflict()}>查看磁盘版本</Button></div>}
-            {sketch.formatError && <p role="alert">{sketch.formatError}</p>}
+            {saveError && <div className="mt-2 flex flex-wrap gap-2"><Button onClick={() => void saveRef.current()}>重试</Button><Button onClick={() => void inspectConflict()}>查看磁盘版本</Button></div>}
             {remote && document && <details open><summary>磁盘版本（可对照编辑区合并）</summary><p>{remote.title} · {remote.type}</p><pre className="whitespace-pre-wrap">{remote.content}</pre><Button onClick={() => { document.rebase({ value: { title: remote.title, content: remote.content, type: remote.type }, version: remote.digest }); setRemote(null) }}>保留本地文本并合并</Button><Button onClick={() => { document.rebase({ value: { title: remote.title, content: remote.content, type: remote.type }, version: remote.digest }, true); setRemote(null) }}>使用磁盘版本</Button></details>}
           </div>
           <MarkdownEditor key={sketch.id} editRevision={document?.editRevision} onComposingChange={composing => document?.setComposing(composing)} content={content} onChange={setContent} preferences={preferences} rootPath={rootPath} filePath={sketch.path} bgImage={bgImage} readOnly={!document?.loaded} editorLabel="草图 Markdown 正文" onBlur={() => { if (dirty) void saveRef.current() }} />

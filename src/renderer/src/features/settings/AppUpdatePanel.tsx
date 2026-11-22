@@ -1,28 +1,29 @@
+import { showError } from '../../utils/toastManager'
 import { useEffect, useState } from 'react'
-import type { AppUpdateState } from '../../../../shared/app-update'
+import { UPDATE_RATE_LIMIT_MESSAGE, type AppUpdateState } from '../../../../shared/app-update'
 import { Button } from '../../components/ui/controls'
 
 export function AppUpdatePanel() {
   const [state, setState] = useState<AppUpdateState | null>(null)
   const [busy, setBusy] = useState<'check' | 'download' | 'restart' | null>(null)
-  const [error, setError] = useState('')
   useEffect(() => {
     let active = true
     let changed = false
     const remove = window.electronAPI.onAppUpdateState(value => { changed = true; if (active) setState(value) })
     window.electronAPI.getAppUpdateState().then(value => { if (active && !changed) setState(value) })
-      .catch(() => { if (active) setError('无法读取更新状态') })
+      .catch(error => { if (active) showError('无法读取更新状态', error) })
     return () => { active = false; remove() }
   }, [])
   const perform = async (operation: 'check' | 'download' | 'restart') => {
     setBusy(operation)
-    setError('')
     try {
       if (operation === 'check') setState(await window.electronAPI.checkAppUpdate())
       else if (operation === 'download') setState(await window.electronAPI.downloadAppUpdate())
       else await window.electronAPI.requestAppUpdate()
     } catch (error) {
-      setError(error instanceof Error ? error.message : String(error))
+      const message = error instanceof Error ? error.message : ''
+      const fallback = { check: '检查更新失败，请稍后重试', download: '下载更新失败，请重试', restart: '启动更新失败，请重试' }
+      showError(operation === 'check' && message.endsWith(UPDATE_RATE_LIMIT_MESSAGE) ? UPDATE_RATE_LIMIT_MESSAGE : fallback[operation], error)
       setState(await window.electronAPI.getAppUpdateState().catch(() => null))
     } finally { setBusy(null) }
   }
@@ -42,8 +43,7 @@ export function AppUpdatePanel() {
       {busy === 'download' ? '下载完成前可以继续使用 Qings。'
         : state?.readyVersion ? `版本 ${state.readyVersion} 已就绪`
           : state?.availableVersion ? `发现新版本 ${state.availableVersion}`
-            : state?.checked && !error ? '暂无新版本' : ''}
+            : state?.checked ? '暂无新版本' : ''}
     </p>
-    {error && <p role="alert" className="mt-2 text-sm text-danger">{error}</p>}
   </div>
 }

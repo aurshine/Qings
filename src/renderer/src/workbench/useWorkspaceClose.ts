@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { flushEditorSaves } from '../hooks/useRecoverableSave'
 import { flushProjectUIStates } from '../hooks/project-ui-state'
 import { flushChatOperations } from '../features/chat/lifecycle'
-import { showToast } from '../utils/toastManager'
+import { showError, showToast } from '../utils/toastManager'
 import { settleEditorInputs } from '../hooks/editor-input'
 
 export function useWorkspaceClose(blocked: () => boolean, lock: (value: boolean) => void) {
@@ -40,7 +40,7 @@ export function useWorkspaceClose(blocked: () => boolean, lock: (value: boolean)
           await flushEditorSaves()
           await flushProjectUIStates()
           await window.electronAPI.completeClose(reason)
-        } catch (error) { showToast('error', `关闭已暂停：${String(error)}`) }
+        } catch (error) { showError('关闭已暂停', error) }
         finally { if (locked) lock(false); closing = false }
       })()
     })

@@ -1,3 +1,4 @@
+import { showError } from '../../utils/toastManager'
 import { displayTokenTotals } from '../../../../shared/token-usage'
 import { Button, SegmentedControl } from '../../components/ui/controls'
 import React from 'react'
@@ -23,19 +24,17 @@ const UsageSection: React.FC<SectionProps> = ({ rootPath }) => {
   const [records, setRecords] = React.useState<TokenUsageRecord[]>([])
   const [range, setRange] = React.useState<7 | 30 | 90>(30)
   const [loading, setLoading] = React.useState(true)
-  const [error, setError] = React.useState('')
   const requestId = React.useRef(0)
 
   const refresh = React.useCallback(async () => {
     const currentRequest = ++requestId.current
     setLoading(true)
-    setError('')
     setRecords([])
     try {
       const next = rootPath ? await window.electronAPI.getTokenUsage(rootPath) : []
       if (currentRequest === requestId.current) setRecords(next)
     } catch (cause) {
-      if (currentRequest === requestId.current) setError(cause instanceof Error ? cause.message : '读取用量失败')
+      if (currentRequest === requestId.current) showError('读取用量失败', cause)
     } finally {
       if (currentRequest === requestId.current) setLoading(false)
     }
@@ -96,7 +95,6 @@ const UsageSection: React.FC<SectionProps> = ({ rootPath }) => {
         </Button>
       </div>
 
-      {error && <div className="usage-error" role="alert">{error}</div>}
       <div className="usage-cards">
         <div className="usage-card usage-card-primary">
           <div className="usage-card-label"><Database size={16} /> 累计用量</div>

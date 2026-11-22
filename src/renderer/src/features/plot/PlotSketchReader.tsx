@@ -47,7 +47,7 @@ export function PlotSketchReader({ rootPath, library, active = true }: Props) {
     if (active && !sketchId && listScrollRef.current) listScrollRef.current.scrollTop = listTop.current
   }, [active, sketchId])
   const selected = useMemo(() => library?.projectRef === rootPath ? library.sketches.find(item => item.id === sketchId && item.chainId === chainId) : undefined, [library, rootPath, sketchId, chainId])
-  const { detail: sketch, error } = usePlotSketch(rootPath, selected, active)
+  const { detail: sketch, failed } = usePlotSketch(rootPath, selected, active)
   const selectedBody = useMemo(() => sketch?.content ?? '', [sketch?.content])
   const search = usePlotSearch(rootPath, chainId ? query : '', library?.revision, active)
   const { chain, sketchesById, sequence, positions } = useMemo(() => {
@@ -82,7 +82,7 @@ export function PlotSketchReader({ rootPath, library, active = true }: Props) {
       </Button> : <div className="plot-reader-heading"><GitBranch size={16} /><h1>剧情链</h1><span className="plot-filter-count">{visibleChains.length}</span></div>}
     </header>
 
-    {selected && !sketch && <div className="plot-reader-empty" role="status">{error || '正在加载草图…'}</div>}
+    {selected && !sketch && !failed && <div className="plot-reader-empty" role="status">正在加载草图…</div>}
     {sketch && <div className="plot-sketch-scroll min-h-0 flex-1 overflow-hidden">
       <article key={sketch.id} className="plot-sketch-document flex h-full min-h-0 w-full flex-col" style={writingCanvasStyle(preferences)}>
         <div className="plot-sketch-document-head" style={writingLayoutStyle(selectedBody, preferences)}>

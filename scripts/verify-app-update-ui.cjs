@@ -13,6 +13,9 @@ import React from 'react'
 import { createRoot } from 'react-dom/client'
 import { useAppTheme } from './src/renderer/src/hooks/useAppTheme'
 import AboutSection from './src/renderer/src/features/settings/AboutSection'
+import { ToastProvider, useToast } from './src/renderer/src/utils/toastManager'
+import { ToastContainer } from './src/renderer/src/components/ToastNotification'
+import { UPDATE_RATE_LIMIT_MESSAGE } from './src/shared/app-update'
 import { AppUpdateNotice } from './src/renderer/src/features/settings/AppUpdateNotice'
 window.requests = 0
 window.opens = 0
@@ -20,7 +23,9 @@ window.mode = 'missing'
 window.updateState = { supported: true, checked: false, availableVersion: null, readyVersion: null, noticeVersion: null }
 window.listeners = new Set()
 window.emitUpdate = value => { window.updateState = value; window.listeners.forEach(listener => listener(value)); return value }
+window.loggedErrors = []
 window.electronAPI = {
+  reportError: async (_area, detail) => { window.loggedErrors.push(detail) },
   clearCacheData: async project => {
     window.historyCleanups = (window.historyCleanups ?? 0) + 1
     window.cleanedProject = project
@@ -31,7 +36,11 @@ window.electronAPI = {
   getAppUpdateState: async () => window.updateState,
   onAppUpdateState: listener => { window.listeners.add(listener); return () => window.listeners.delete(listener) },
   checkAppUpdate: async () => {
-    if (window.mode === 'error') { window.emitUpdate({ ...window.updateState, checked: false }); throw new Error('暂时无法连接 GitHub') }
+    if (window.mode === 'error' || window.mode === 'limited') {
+      window.emitUpdate({ ...window.updateState, checked: false })
+      const cause = window.mode === 'limited' ? UPDATE_RATE_LIMIT_MESSAGE : 'network error 403'
+      throw new Error("Error invoking remote method 'app:checkUpdate': Error: " + cause)
+    }
     return window.emitUpdate({ ...window.updateState, checked: true,
       availableVersion: window.mode === 'missing' ? null : '0.0.999',
       noticeVersion: window.mode === 'missing' ? null : '0.0.999' })
@@ -44,12 +53,13 @@ window.electronAPI = {
   dismissAppUpdateNotice: async () => window.emitUpdate({ ...window.updateState, noticeVersion: null }),
 }
 function Fixture() {
+  const { toasts, dismissToast } = useToast()
   useAppTheme('ia-dark')
   const [project, setProject] = React.useState(null)
   window.setProject = setProject
-  return <main style={{ padding: 28 }}><AboutSection settings={{}} onPatch={() => {}} rootPath={project} /><textarea id="writing" aria-label="Writing fixture" /><AppUpdateNotice onOpen={() => { window.opens++ }} /></main>
+  return <main style={{ padding: 28 }}><AboutSection settings={{}} onPatch={() => {}} rootPath={project} /><textarea id="writing" aria-label="Writing fixture" /><AppUpdateNotice onOpen={() => { window.opens++ }} /><ToastContainer toasts={toasts} onDismiss={dismissToast} /></main>
 }
-createRoot(document.getElementById('root')).render(<Fixture />)
+createRoot(document.getElementById('root')).render(<ToastProvider><Fixture /></ToastProvider>)
 ` }, bundle: true, jsx: 'automatic', format: 'iife', outfile: path.join(directory, 'fixture.js'), define: { 'process.env.NODE_ENV': '"production"', __APP_VERSION__: JSON.stringify(require('../package.json').appVersion) } })
 const css = fs.readdirSync(path.join(root, 'out/renderer/assets')).find(name => /^index-.*\.css$/.test(name))
 fs.writeFileSync(path.join(directory, 'index.html'), `<html><head><meta charset="utf-8"><link rel="stylesheet" href="${pathToFileURL(path.join(root, 'out/renderer/assets', css))}"></head><body><div id="root"></div><script src="fixture.js"></script></body></html>`)
@@ -73,7 +83,13 @@ app.whenReady().then(async () => {
     assert.equal(await evaluate('document.querySelector("[role=alert]")'), null)
     await evaluate('window.mode = "error"; document.querySelector("button").click()')
     await settle()
-    assert.match(await evaluate('document.querySelector("[role=alert]").textContent'), /连接 GitHub/)
+    assert.match(await evaluate('document.querySelector(".aw-toast[role=alert]").textContent'), /检查更新失败/)
+    assert.doesNotMatch(await evaluate('document.body.textContent'), /app:checkUpdate|network error 403/)
+    assert.match(await evaluate('window.loggedErrors[0]'), /network error 403/)
+    assert.equal(await evaluate('document.querySelector("[data-testid=app-update-panel] [role=alert]")'), null)
+    await evaluate('window.mode = "limited"; document.querySelector("button").click()')
+    await settle()
+    assert.match(await evaluate('document.querySelector(".aw-toast[role=alert]").textContent'), /达到 GitHub 访问上限/)
     await evaluate('document.getElementById("writing").focus(); window.mode = "available"; document.querySelector("button").click()')
     await settle()
     assert.equal(await evaluate('document.activeElement.id'), 'writing', 'Update notice stole writing focus')
@@ -131,7 +147,9 @@ app.whenReady().then(async () => {
     await confirmCleanup()
     await evaluate('window.finishCleanup()')
     await settle()
-    assert.match(await evaluate(cleanup + '.querySelector("[role=alert]").textContent'), /快照校验失败/)
+    assert.equal(await evaluate(cleanup + '.querySelector("[role=alert]")'), null)
+    assert.match(await evaluate('document.querySelector(".aw-toast[role=alert]").textContent'), /清理历史快照失败/)
+    assert.doesNotMatch(await evaluate('document.body.textContent'), /快照校验失败/)
     await evaluate('window.cleanupError = false')
     await confirmCleanup()
     await evaluate('window.setProject("project-ref-two")')

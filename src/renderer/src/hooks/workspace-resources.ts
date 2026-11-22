@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useSyncExternalStore } from 'react'
 import { ProjectWorkspaceResources } from './project-workspace-resources'
-import { showToast } from '../utils/toastManager'
+import { showError } from '../utils/toastManager'
 import { registerProjectCacheReleaser } from './project-release-registry'
 
 interface ProjectResources {
@@ -45,7 +45,7 @@ export function useWorkspaceResources(root: string | null) {
   useEffect(() => {
     if (!state || !root) return
     if (state.workspaceUsers++ === 0) {
-      const refresh = (tree = false, paths?: string[]) => void state.workspace.refresh(tree, paths).catch(error => showToast('error', String(error)))
+      const refresh = (tree = false, paths?: string[]) => void state.workspace.refresh(tree, paths).catch(error => showError('刷新项目资源失败', error))
       const dispose = window.electronAPI.onAiResourceChanged(event => {
         if (event.projectRef !== root || event.scope !== 'workspace') return
         const structural = event.kind === 'structure' || event.kind === 'deleted'

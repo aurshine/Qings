@@ -4,6 +4,12 @@ import { buildUserAiContent } from './chat-state'
 import { getModelReasoningSetting } from '../../../../shared/ai-settings'
 import type { ReasoningEffort } from '../../../../shared/model-catalog'
 
+export const isChatGPTUsageLimit = (message?: string) => message?.includes('subscription_sharing_usage_limit_exceeded') === true
+
+export const chatFailureMessage = (message?: string) => isChatGPTUsageLimit(message)
+  ? 'ChatGPT 用量已达上限，请查看用量'
+  : 'AI 回复失败，请重试'
+
 type ModelSelection = Pick<AiChatParams, 'provider' | 'model'>
 
 export function buildChatRequest({ projectPath, model, settings, session, requestId, activeFilePath }: {

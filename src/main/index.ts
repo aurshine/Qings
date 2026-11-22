@@ -40,7 +40,7 @@ if (!claimSingleInstance()) {
       logInfo('app.startup.resourcesReady')
     } catch (error) {
       logError('app.startup', error)
-      dialog.showErrorBox('AI 配置加载失败', error instanceof Error ? error.message : String(error))
+      dialog.showErrorBox('Qings 启动失败', '无法加载应用所需的 AI 配置。请重启 Qings 后重试。')
       app.quit()
       return
     }

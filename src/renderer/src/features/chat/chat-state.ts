@@ -183,8 +183,8 @@ export function getMessageText(message: ChatMessageType) {
     return [message.content, imageNames].filter(Boolean).join('\n');
   }
   if (message.role === 'assistant' || message.role === 'thinking') return message.content;
-  if (message.role === 'error') return message.message;
-  if (message.role === 'tool') return message.error || message.output || JSON.stringify(message.input, null, 2);
+  if (message.role === 'error') return '';
+  if (message.role === 'tool') return message.status === 'error' ? '工具调用失败' : message.output || JSON.stringify(message.input, null, 2);
   return '';
 }
 

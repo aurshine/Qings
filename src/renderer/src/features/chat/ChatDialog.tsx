@@ -4,7 +4,7 @@ import { ReasoningSelect } from './ReasoningSelect';
 import { getModelReasoningSetting, withModelReasoningSetting } from '../../../../shared/ai-settings';
 import { Button, IconButton } from '../../components/ui/controls'
 import './chat-workspace.css'
-import { buildChatRequest } from './chat-request';
+import { chatFailureMessage, isChatGPTUsageLimit, buildChatRequest } from './chat-request';
 import { useChatSession } from './useChatSession';
 import { useChatStream } from './useChatStream';
 import { useChatModel, modelSelectionKey } from './useChatModel';
@@ -18,7 +18,7 @@ import { ChatMessage } from './ChatMessage';
 import { TurnChanges } from './TurnChanges';
 import { MentionInput } from './MentionInput';
 import { parseMentions } from './mentionResolver';
-import { showToast } from '../../utils/toastManager';
+import { showError, showToast } from '../../utils/toastManager';
 import { CHAT_SESSIONS_UPDATED_EVENT } from '../../constants';
 import { ModelSelect } from '../../components/ModelSelect';
 import { ChatGPTUsageLink } from '../../components/ChatGPTUsageLink';
@@ -118,7 +118,7 @@ export const ChatDialog: React.FC<ChatDialogProps> = ({
       ({ mentionContext, submittedImages } = await prepareChatTurnContext(mentions, images, referenceMessages, selectedTextContext, resolvedContextOverride));
     } catch (err) {
       if (!finishRequest(requestId)) return;
-      showToast('error', err instanceof Error ? err.message : '解析引用上下文失败');
+      showError('解析引用上下文失败', err);
       return;
     }
     if (!isCurrentRequest(requestId)) return;
@@ -127,7 +127,7 @@ export const ChatDialog: React.FC<ChatDialogProps> = ({
         baseSession = await window.electronAPI.chatForkBranch(rootPath, baseSession.id, editingUserRef.current);
       } catch (error) {
         finishRequest(requestId);
-        showToast('error', error instanceof Error ? error.message : '创建版本失败');
+        showError('创建版本失败', error);
         return;
       }
       if (!isCurrentRequest(requestId)) return;
@@ -168,15 +168,17 @@ export const ChatDialog: React.FC<ChatDialogProps> = ({
       }
       if (!result.stream) {
         if (!finishRequest(requestId)) return;
-        const message = result.error?.message || 'AI 请求失败';
-        setSession(prev => ({ ...prev, runStatus: 'failed', runPhase: undefined, messages: [...prev.messages, { id: genId(), role: 'error', message, timestamp: Date.now() }] }));
+        const message = result.error?.message;
+        showError(chatFailureMessage(message), message);
+        setSession(prev => ({ ...prev, runStatus: 'failed', runPhase: undefined,
+          messages: isChatGPTUsageLimit(message) && message ? [...prev.messages, { id: genId(), role: 'error', message, timestamp: Date.now() }] : prev.messages }));
       } else if (result.requestId !== requestId) {
         adoptRequestId(requestId, result.requestId);
       }
     } catch (err) {
       if (!finishRequest(requestId)) return;
-      const message = err instanceof Error ? err.message : 'AI 请求失败';
-      setSession(prev => ({ ...prev, runStatus: 'failed', runPhase: undefined, messages: [...prev.messages, { id: genId(), role: 'error', message, timestamp: Date.now() }] }));
+      showError('发送消息失败，请重试', err);
+      setSession(prev => ({ ...prev, runStatus: 'failed', runPhase: undefined }));
     }
   };
 
@@ -225,7 +227,7 @@ export const ChatDialog: React.FC<ChatDialogProps> = ({
     branchBusyRef.current = true;
     setBranchBusy(true);
     try { await action(); }
-    catch (error) { showToast('error', error instanceof Error ? error.message : '切换分支失败'); }
+    catch (error) { showError('切换分支失败', error); }
     finally { branchBusyRef.current = false; setBranchBusy(false); }
   };
 
@@ -311,7 +313,7 @@ export const ChatDialog: React.FC<ChatDialogProps> = ({
       window.dispatchEvent(new CustomEvent(CHAT_SESSIONS_UPDATED_EVENT));
       showToast('info', '会话标题已修改');
     } catch (error) {
-      showToast('error', error instanceof Error ? error.message : '修改会话标题失败');
+      showError('修改会话标题失败', error);
     }
   };
 
@@ -402,7 +404,7 @@ export const ChatDialog: React.FC<ChatDialogProps> = ({
                   versionsDisabled={isStreaming || branchBusy}
                   onSelectVersion={handleSelectBranch}
                 />
-                {message.role === 'error' && /subscription_sharing_usage_limit_exceeded/.test(message.message) && <ChatGPTUsageLink rootPath={rootPath} />}
+                {message.role === 'error' && isChatGPTUsageLimit(message.message) && <ChatGPTUsageLink rootPath={rootPath} />}
                 {reviewAnchors.has(message.id) && (
                   <div className="mt-3" data-turn-review>
                     <TurnChanges rootPath={rootPath!} requestId={reviewAnchors.get(message.id)!} themeId={appSettings.themeId} />

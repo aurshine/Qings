@@ -9,23 +9,24 @@ const text = (value: unknown) => typeof value === 'string' ? value : '';
 const number = (value: unknown) => typeof value === 'number' ? value : undefined;
 
 function ResourceRow({ path, note, error, directory, children }: {
-  path: string; note?: string; error?: string; directory?: boolean; children: React.ReactNode;
+  path: string; note?: string; error?: string; directory?: boolean; children?: React.ReactNode;
 }) {
   const name = path.split('/').filter(Boolean).at(-1) || path || '资源';
-  return <details className="chat-tool-resource">
-    <summary>
-      <ChevronRight size={12} className="chat-tool-resource-chevron" aria-hidden="true" />
-      {error ? <X size={13} className="text-danger shrink-0" aria-label="失败" />
-        : directory ? <Folder size={13} className="shrink-0 aw-text-muted" />
-          : <FileText size={13} className="shrink-0 aw-text-muted" />}
-      <span className="min-w-0 flex-1">
-        <span className="block font-medium break-words [overflow-wrap:anywhere]">{name}</span>
-        <span className="block aw-text-muted break-words [overflow-wrap:anywhere]">{path}</span>
-      </span>
-      <span className={`chat-tool-resource-note ${error ? 'text-danger' : 'aw-text-muted'}`}>{error || note}</span>
-    </summary>
+  const heading = <>
+    {children && <ChevronRight size={12} className="chat-tool-resource-chevron" aria-hidden="true" />}
+    {error ? <X size={13} className="aw-text-muted shrink-0" aria-label="失败" />
+      : directory ? <Folder size={13} className="shrink-0 aw-text-muted" />
+        : <FileText size={13} className="shrink-0 aw-text-muted" />}
+    <span className="min-w-0 flex-1">
+      <span className="block font-medium break-words [overflow-wrap:anywhere]">{name}</span>
+      <span className="block aw-text-muted break-words [overflow-wrap:anywhere]">{path}</span>
+    </span>
+    <span className="chat-tool-resource-note aw-text-muted">{error || note}</span>
+  </>;
+  return children ? <details className="chat-tool-resource">
+    <summary className="chat-tool-resource-heading">{heading}</summary>
     <div className="chat-tool-resource-body">{children}</div>
-  </details>;
+  </details> : <div className="chat-tool-resource"><div className="chat-tool-resource-heading">{heading}</div></div>;
 }
 
 function ResourceList({ items, render }: { items: RecordValue[]; render: (item: RecordValue, index: number) => React.ReactNode }) {
@@ -56,8 +57,8 @@ export function ToolResourceDetails({ toolName, value, renderDetails }: {
     const failed = items.filter(item => text(item.error)).length;
     return <div className="space-y-2">
       <p className="aw-text-muted">读取结果 · {items.length - failed} 项成功，{failed} 项失败</p>
-      <ResourceList items={items} render={(item, index) => <ResourceRow key={index} path={text(item.path)} directory={item.kind === 'directory'} note={readNote(item)} error={text(item.error)}>
-        {renderDetails(item)}
+      <ResourceList items={items} render={(item, index) => <ResourceRow key={index} path={text(item.path)} directory={item.kind === 'directory'} note={readNote(item)} error={text(item.error) ? '读取失败' : undefined}>
+        {!text(item.error) && renderDetails(item)}
       </ResourceRow>} />
       {number(value.items_more) ? <p>另有 {String(value.items_more)} 项未保存在展示记录中。</p> : null}
     </div>;
@@ -77,7 +78,7 @@ export function ToolResourceDetails({ toolName, value, renderDetails }: {
       <p className="break-words [overflow-wrap:anywhere]">搜索“{text(value.query)}” · {text(value.path)}</p>
       <p className="aw-text-muted">本次返回 {hits.length} 条命中，涉及 {files.length} 个文件{page ? ` · 共 ${String(page.total)} 条命中` : ''}</p>
       {page?.reached_end === false && <p className="aw-text-muted">还有搜索结果未返回</p>}
-      {errors.length > 0 && <p className="text-danger">{errors.length} 项搜索失败，检索覆盖不完整</p>}
+      {errors.length > 0 && <p className="aw-text-muted">{errors.length} 项搜索失败，检索覆盖不完整</p>}
       {!hits.length && !errors.length && page?.total === 0 && <p className="aw-text-muted">本次无匹配结果</p>}
       <ResourceList items={files} render={(file, index) => <ResourceRow key={index} path={text(file.path)} note={`${records(file.hits).length} 条命中`}>
         <ResourceList items={records(file.hits)} render={(hit, index) => <div key={index} className="py-1">
@@ -86,7 +87,7 @@ export function ToolResourceDetails({ toolName, value, renderDetails }: {
           {hit.text_preview_truncated === true && <span className="aw-text-muted">匹配片段仅展示摘要</span>}
         </div>} />
       </ResourceRow>} />
-      <ResourceList items={errors} render={(error, index) => <ResourceRow key={index} path={text(error.path)} error={text(error.message)}>{renderDetails(error)}</ResourceRow>} />
+      <ResourceList items={errors} render={(error, index) => <ResourceRow key={index} path={text(error.path)} error="检索失败" />} />
       {number(value.hits_more) ? <p>另有 {String(value.hits_more)} 条命中未保存在展示记录中。</p> : null}
     </div>;
   }

@@ -9,7 +9,7 @@ import { useWorkspaceResources, refreshWorkspaceResources } from '../../hooks/wo
 import { useManuscriptSearch } from './useManuscriptSearch';
 import { FileTree } from './FileTree';
 import { filterFileTree } from './file-tree-model';
-import { showToast } from '../../utils/toastManager';
+import { showError, showToast } from '../../utils/toastManager';
 import { TITLE_MAX_LENGTH } from '../../../../shared/title-constants';
 import { manuscriptOutline } from './markdown-writing';
 import './file-explorer.css';
@@ -110,7 +110,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onSaveAs, act
         const result = directory
           ? await window.electronAPI.createDirectory(parentPath, name, rootPath!)
           : await window.electronAPI.createFile(parentPath, name.endsWith('.md') ? name : `${name}.md`, rootPath!);
-        if (!result.success) { showToast('error', `创建${label}失败: ${result.error}`); return; }
+        if (!result.success) { showError(`创建${label}失败`, result.error); return; }
         if (rootPath) void loadTree(rootPath);
         if (directory) setExpandedFolders(current => new Set(current).add(parentPath));
         else if (result.path) onFileSelect(result.path);
@@ -143,7 +143,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onSaveAs, act
             if (result.path) onRelocate(node.path, result.path);
             loadTree(rootPath);
           } else {
-            showToast('error', `重命名失败: ${result.error}`);
+            showError('重命名失败', result.error);
           }
         }
       },
@@ -169,7 +169,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onSaveAs, act
       onRelocate(path);
       if (rootPath) loadTree(rootPath);
     } else {
-      showToast('error', result.error || '删除失败');
+      showError('删除失败', result.error);
     }
   };
 
@@ -181,7 +181,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onSaveAs, act
     if (result.success) {
       loadTree(rootPath);
     } else {
-      showToast('error', result.error || '创建副本失败');
+      showError('创建副本失败', result.error);
     }
     menu.close();
   };
