@@ -31,7 +31,6 @@ export interface ChatDialogProps {
   appSettings: AppSettingsState;
   onSettingsPatch?: (patch: Partial<AppSettingsState>) => void;
   selectedTextContext: SelectedTextContext | null;
-  activeFilePath?: string;
   variant?: 'full' | 'sidebar';
   sessionCommand?: ChatSessionCommand;
   onActiveSessionChange: (sessionId: string) => void;
@@ -42,7 +41,6 @@ export const ChatDialog: React.FC<ChatDialogProps> = ({
   appSettings,
   onSettingsPatch,
   selectedTextContext,
-  activeFilePath,
   variant = 'full',
   sessionCommand,
   onActiveSessionChange,
@@ -159,7 +157,6 @@ export const ChatDialog: React.FC<ChatDialogProps> = ({
         settings: appSettings,
         session: nextSession,
         requestId,
-        activeFilePath,
       }));
 
       if (!isCurrentRequest(requestId)) {
@@ -345,7 +342,7 @@ export const ChatDialog: React.FC<ChatDialogProps> = ({
               <div className={`truncate text-sm font-semibold ${isSidebar ? 'flex-1' : ''}`}>{session.title}</div>
               {!isSidebar && <IconButton label="修改当前会话标题" type="button" className="chat-header-action chat-rename-title" disabled={!session.id} onClick={() => setRenameTitleOpen(true)} aria-label="修改当前会话标题"><Pencil size={13} /></IconButton>}
             </div>
-            {!isSidebar && <div className="mt-0.5 flex items-center gap-1 truncate text-xs aw-text-muted"><Bot size={12} />Qings<span>·</span><span className="truncate">{activeFilePath?.split(/[\\/]/).pop()?.replace(/\.md$/i, '') || '未选择文稿'}</span></div>}
+            {!isSidebar && <div className="mt-0.5 flex items-center gap-1 truncate text-xs aw-text-muted"><Bot size={12} />Qings</div>}
             {session.runStatus && session.runStatus !== 'idle' && <div className="mt-0.5 text-xs aw-text-muted" role="status" aria-live="polite">任务：{session.runStatus === 'running' ? ({ reading: '阅读资料', modifying: '修改资源', waiting_author: '等待作者', finalizing: '收尾中', stopping: '停止收尾中' }[session.runPhase ?? 'reading']) : ({ completed: '已完成', incomplete: '部分完成 · Skill 未完成', failed: '失败', stopped: '已停止', interrupted: '上次运行中断' }[session.runStatus])}</div>}
           </div>
         </div>

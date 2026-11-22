@@ -76,10 +76,10 @@ export async function verifyChatBranches() {
   const nextSessionCommand = (intent: ChatSessionCommand) => {
     sessionCommand = intent
   }
-  const renderDialog = (options: { variant?: 'full' | 'sidebar'; activeFilePath?: string } = {}) => {
+  const renderDialog = (options: { variant?: 'full' | 'sidebar' } = {}) => {
     flushSync(() => root.render(<ModelCatalogProvider root="project-a">
       <ChatDialog rootPath="project-a" appSettings={settings} selectedTextContext={null}
-        variant={options.variant} activeFilePath={options.activeFilePath} sessionCommand={sessionCommand} onActiveSessionChange={noop} />
+        variant={options.variant} sessionCommand={sessionCommand} onActiveSessionChange={noop} />
     </ModelCatalogProvider>))
   }
   const tick = async () => { await new Promise(resolve => setTimeout(resolve, 40)) }
@@ -115,6 +115,7 @@ export async function verifyChatBranches() {
   assert(Number(forks) === 2 && requests.length === 2, 'A duplicate click created multiple retries')
   assert(savedImages[1]?.length === 1 && savedImages[1][0].assetId === image.assetId, 'Retry duplicated or replaced the original upload')
   assert(!!requests[0].input && !Object.hasOwn(requests[0], 'messages'), 'Retry sent renderer-owned history')
+  assert(requests.every(request => !Object.hasOwn(request, 'activeFilePath')), 'Chat sent the editor’s active manuscript path')
   assert(requests[1].projectPath === 'project-a', 'Active retry was not bound to its project or branch')
   flushSync(() => endings.forEach(callback => callback({ status: 'completed', requestId: requests[1].requestId! })))
   await tick()
@@ -123,14 +124,14 @@ export async function verifyChatBranches() {
   assert(selector().textContent?.includes('1 / 3') && document.body.textContent?.includes('原始讨论与结局仍然保留'), 'Retry replaced an existing branch')
   assert(!selector().hasAttribute('title'), 'Branch selector should have no hover prompt')
   const conversationNode = document.querySelector('[aria-label="对话内容"]')
-  const renderSidebar = () => renderDialog({ variant: 'sidebar', activeFilePath: 'manuscript.md' })
+  const renderSidebar = () => renderDialog({ variant: 'sidebar' })
   renderSidebar()
   await tick()
   const newSession = () => document.querySelector<HTMLButtonElement>('[aria-label="新建会话"]')!
   assert(newSession() && document.querySelector('[role="combobox"]'), 'Sidebar lost model selection or new session control')
   assert(!document.querySelector('[aria-label="会话分支"], [aria-label="修改当前会话标题"], [aria-label="删除当前会话"], [aria-label="展开对话导航"], [aria-label="收起对话导航"]'), 'Sidebar exposed session management controls')
   assert(document.querySelector('.chat-usage-trigger'), 'Sidebar lost the current session usage control')
-  assert(!document.querySelector('.chat-header')?.textContent?.includes('manuscript') && !document.querySelector('.chat-header')?.textContent?.includes('Qings'), 'Sidebar exposed agent/manuscript metadata')
+  assert(!document.querySelector('.chat-header')?.textContent?.includes('Qings'), 'Sidebar exposed full-page agent metadata')
   assert(document.querySelector('[aria-label="对话内容"]') === conversationNode && document.body.textContent?.includes('原始讨论与结局仍然保留'), 'Sidebar transition remounted or lost the conversation')
   assert(selector()?.textContent?.includes('1 / 3'), 'Sidebar lost message version navigation')
   flushSync(() => document.querySelector<HTMLButtonElement>('[aria-label="重新生成"]')!.click())

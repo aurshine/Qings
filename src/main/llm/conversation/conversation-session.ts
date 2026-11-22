@@ -1,7 +1,7 @@
 import type { UserMessage } from '@earendil-works/pi-ai'
 import path from 'path'
 import { sha256Hex } from '../../desktop/content-hash'
-import type { AgentSession, AgentSessionEvent, SessionManager, ToolDefinition } from '@earendil-works/pi-coding-agent'
+import type { AgentSession, AgentSessionEvent, SessionManager, Skill, ToolDefinition } from '@earendil-works/pi-coding-agent'
 import type { TObject } from 'typebox'
 import type { ChatSession } from '../../../shared/app-contracts'
 import type { ChatStreamChunk, ChatTurnInput, AgentRunStatus, UsageReport } from '../../../shared/ai-contracts'
@@ -20,9 +20,14 @@ import { runPiSession } from '../runtime/pi-agent-runtime'
 
 const owners = new Map<string, ConversationSession>()
 
+interface ConversationPrompt {
+  text: string
+  skills: Skill[]
+}
+
 interface ConversationRunOptions {
   model: ProjectModel
-  systemPrompt: string
+  prompt: ConversationPrompt
   input: UserMessage
   tools: ToolDefinition<TObject>[]
   createDelegation?: (recordUsage: (usage: UsageReport) => void) => ToolDefinition<TObject> | undefined
@@ -60,6 +65,15 @@ export class ConversationSession {
     return { success: true }
   }
 
+  async resolvePrompt(build: () => Promise<ConversationPrompt>): Promise<ConversationPrompt> {
+    // Search the full journal so a branch from before the first message shares the prompt.
+    const entry = this.manager.getEntries().find(entry => entry.type === 'custom' && entry.customType === 'qings.system_prompt')
+    if (entry?.type === 'custom') return entry.data as ConversationPrompt
+    const prompt = await build()
+    this.manager.appendCustomEntry('qings.system_prompt', prompt)
+    return prompt
+  }
+
   async start(requestId: string, input: ChatTurnInput, presentation?: Omit<InputMetadata, 'requestId'>, title?: string): Promise<UserMessage> {
     if (this.requestId || (this.runtime && !this.runtime.isIdle)) throw new Error('此会话正在运行')
     // Empty change sets are disposable; the native journal owns request identity.
@@ -77,7 +91,7 @@ export class ConversationSession {
     return message
   }
 
-  async runTurn({ model, systemPrompt, input, tools, createDelegation, signal, onChunk, onUsage }: ConversationRunOptions) {
+  async runTurn({ model, prompt, input, tools, createDelegation, signal, onChunk, onUsage }: ConversationRunOptions) {
     if (!this.requestId || (this.runtime && !this.runtime.isIdle)) throw new Error('会话未准备好执行本轮消息')
     onChunk?.({ type: 'phase', phase: 'reading' })
     // Per-turn model credentials and tool closures require a fresh SDK runtime. The journal stays open.
@@ -91,7 +105,7 @@ export class ConversationSession {
       for (const item of usage.stages) this.manager.appendUsage(item.stage, model.model.provider, model.model.id, item.usage)
       reportUsage(usage)
     })
-    const result = await runPiSession(model, systemPrompt, input, tools, event => {
+    const result = await runPiSession(model, prompt.text, input, tools, event => {
       this.observe(event)
       if (!onChunk) return
       const phase = sessionEventPhase(event)
@@ -104,6 +118,7 @@ export class ConversationSession {
       }
     }, signal, {
       sessionId: this.cacheId(), sessionManager: this.manager, cwd: this.root,
+      promptSkills: prompt.skills,
       extraTools: delegation ? [delegation] : [],
       onSession: session => { this.runtime = session }, onUsage: reportUsage,
       reasoningEffort: model.reasoningEffort,

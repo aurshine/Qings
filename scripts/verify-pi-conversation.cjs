@@ -28,12 +28,16 @@ async function main() {
     }
     return fixture.stream(fixture.assistant('已完成小说讨论'))
   })
-  const runtime = await loadPiFixture(`export { readTurnChanges } from './src/main/project/turn-change-store'; export { getProjectVfs } from './src/main/project/project-vfs'; export { initPromptLoader } from './src/main/llm/prompt-loader'; export { chat, abortChat, hasRunningChats } from './src/main/llm/conversation/chat-run'; export { ConversationSession } from './src/main/llm/conversation/conversation-session'; export { initializeRuntimeConfiguration } from './src/main/llm/runtime/runtime-config'; export { initializeToolRegistryConfiguration } from './src/main/llm/registry/tool-registry'; export { flushChatOperations, registerChatStopper, trackChatOperation } from './src/renderer/src/features/chat/chat-shutdown';`, 'conversation', {
+  const loadConversation = name => loadPiFixture(`export { readTurnChanges } from './src/main/project/turn-change-store'; export { getProjectVfs } from './src/main/project/project-vfs'; export { initPromptLoader } from './src/main/llm/prompt-loader'; export { chat, abortChat, hasRunningChats } from './src/main/llm/conversation/chat-run'; export { ConversationSession } from './src/main/llm/conversation/conversation-session'; export { initializeRuntimeConfiguration } from './src/main/llm/runtime/runtime-config'; export { initializeToolRegistryConfiguration } from './src/main/llm/registry/tool-registry'; export { setProjectName } from './src/main/project/project-ui-state-store';`, name, {
     '../models/model-resolver': 'export const resolveClientConfig = async () => globalThis.__qingsFixtureModel;',
   })
-  runtime.initPromptLoader(path.resolve(__dirname, '..'))
-  runtime.initializeRuntimeConfiguration(path.resolve(__dirname, '../resources/ai'))
-  runtime.initializeToolRegistryConfiguration(path.resolve(__dirname, '../resources/ai'))
+  const initialize = runtime => {
+    runtime.initPromptLoader(path.resolve(__dirname, '..'))
+    runtime.initializeRuntimeConfiguration(path.resolve(__dirname, '../resources/ai'))
+    runtime.initializeToolRegistryConfiguration(path.resolve(__dirname, '../resources/ai'))
+    return runtime
+  }
+  const runtime = initialize(await loadConversation('conversation'))
 
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'qings-pi-conversation-'))
   try {
@@ -159,7 +163,53 @@ async function main() {
     const stoppedChanges = runtime.readTurnChanges(root, 'stop-write')
     assert.equal(stoppedChanges.status, 'stopped')
     assert.deepEqual(stoppedChanges.files, [{ path: '/fiction/stop.md', before: '\uFEFF伤口在左手。\r\n', after: '\uFEFF伤口在右手。\r\n' }])
-    console.log('Verified the real chat → Agent → Pi journal path: host history, stable caching, terminal projection, usage, errors and awaited cancellation.')
+
+    mode = 'completed'
+    const send = (host, sessionId, requestId, content = requestId, systemPromptName = 'main-agent') => host.chat(root, {
+      sessionId, userMessageId: requestId, requestId, model: 'fixture', provider: 'fixture',
+      systemPromptName, stream: false, input: { content },
+    }, () => {})
+    const updateContext = async stage => {
+      runtime.setProjectName(root, 'Project ' + stage)
+      await pool.mutate('/memory/memory.md', tx => tx.content('/memory/memory.md', 'Memory ' + stage))
+      const skillPath = '/skill/snapshot-skill/SKILL.md'
+      await pool.mutate('/skill', async tx => {
+        if (!await tx.exist(skillPath)) {
+          await tx.declare('/skill/snapshot-skill', 'directory')
+          await tx.declare(skillPath, 'file')
+        }
+        await tx.edit(skillPath, '---\nname: snapshot-skill\ndescription: Catalog ' + stage + '\n---\nBody ' + stage)
+      })
+    }
+    const lastPrompt = () => pi.getCurrentSystemPrompt(calls.at(-1).context.messages)
+    await updateContext('first')
+    const snapshotId = 'prompt-snapshot'
+    assert.ok((await send(runtime, snapshotId, 'bad-template', 'hello', 'missing-fixture-template')).error)
+    const selected = '<SelectedText path="/fiction/first.md" offset="2" limit="1">\n正文\n</SelectedText>'
+    assert.equal((await send(runtime, snapshotId, 'first-prompt', selected)).error, undefined)
+    const initial = lastPrompt()
+    for (const value of ['Project first', 'Memory first', 'Catalog first']) assert.ok(initial.includes(value), value)
+    assert.doesNotMatch(initial, /active_file_path|\/fiction\/first\.md/)
+    const modelSelection = calls.at(-1).context.messages.findLast(message => message.role === 'user')
+    assert.ok(modelSelection.content.some(block => block.type === 'text' && block.text === selected))
+    await updateContext('updated')
+    assert.equal((await send(runtime, snapshotId, 'second-prompt', '/skill:snapshot-skill')).error, undefined)
+    assert.equal(lastPrompt(), initial, 'The model received a different system prompt in the same session')
+    assert.ok(calls.at(-1).context.messages.some(message => message.role === 'user' && JSON.stringify(message.content).includes('Body updated')))
+
+    const original = await runtime.ConversationSession.open(root, snapshotId)
+    original.releaseRuntime()
+    const reopenedHost = initialize(await loadConversation('conversation-reopened'))
+    const reopened = await reopenedHost.ConversationSession.open(root, snapshotId)
+    const firstUser = (await reopened.load()).messages.find(message => message.role === 'user')
+    await reopened.fork(firstUser.id)
+    assert.equal((await send(reopenedHost, snapshotId, 'fork-prompt')).error, undefined)
+    assert.equal(lastPrompt(), initial, 'The prompt snapshot did not survive reopen and fork')
+    reopened.releaseRuntime()
+    assert.equal((await send(runtime, 'prompt-snapshot-new', 'new-prompt')).error, undefined)
+    for (const value of ['Project updated', 'Memory updated', 'Catalog updated']) assert.ok(lastPrompt().includes(value), value)
+    ;(await runtime.ConversationSession.open(root, 'prompt-snapshot-new')).releaseRuntime()
+    console.log('Verified the real chat → Agent → Pi journal path: host history, persisted prompt reuse, stable caching, terminal projection, usage, errors and awaited cancellation.')
   } finally {
     ;(await runtime.ConversationSession.open(root, 'conversation')).releaseRuntime()
     fs.rmSync(root, { recursive: true, force: true })

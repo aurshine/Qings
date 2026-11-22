@@ -14,7 +14,7 @@ function Fixture() {
   const [context, setContext] = useState<SelectedTextContext | null>(null)
   window.setReadingContent = setContent
   return <><button id="outside">焦点移出</button><div style={{ width: 660, height: 350, display: 'flex', position: 'relative', margin: 24 }}>
-    <MarkdownReading content={content} preferences={{ ...DEFAULT_WRITING_PREFERENCES, fontSize: 24, lineHeight: 1.8 }} filePath="chapter.md" selectedTextContext={context} onSelectedTextChange={next => { window.readingContext = next; setContext(next) }} onSelectionCount={count => { window.readingCount = count }} />
+    <MarkdownReading content={content} preferences={{ ...DEFAULT_WRITING_PREFERENCES, fontSize: 24, lineHeight: 1.8 }} filePath="/fiction/chapter.md" selectedTextContext={context} onSelectedTextChange={next => { window.readingContext = next; setContext(next) }} onSelectionCount={count => { window.readingCount = count }} />
   </div></>
 }
 window.setReadingTheme('nord-night')

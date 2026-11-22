@@ -18,7 +18,7 @@
 
 ## 会话装配和权限
 
-`src/main/llm/conversation/conversation-turn.ts` 在装配主会话时调用 `readMemoryForPrompt`，将原文交给提示组装器。缺少常驻简报声明时，事务在同一位置重新建立声明，可读取保留的实际内容或为缺失文件创建空文档。主提示约定已注入常驻简报，主题按需读取。包含记忆权限的 `search` 可直接查询常驻简报及主题正文。
+`src/main/llm/conversation/conversation-turn.ts` 在首次组装会话提示词时调用 `readMemoryForPrompt`，将原文交给提示组装器。缺少常驻简报声明时，事务在同一位置重新建立声明，可读取保留的实际内容或为缺失文件创建空文档。会话继续使用初始简报快照，需要确认后来更新的约定时可读取当前简报。包含记忆权限的 `search` 可直接查询常驻简报及主题正文。
 
 当前内置子任务角色按 Markdown 的 `access` 声明由宿主绑定权限，当前四个角色的记忆访问均为 `none`。主会话根据作者明确的跨会话记忆请求管理主题和索引的保存、更新或删除，并决定何时把资料交给子任务作上下文。工具权限、角色发现与执行见 [Agent 架构](agent-architecture.md)。
 

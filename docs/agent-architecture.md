@@ -6,7 +6,7 @@
 | --- | --- |
 | `prompts/main-agent.md` | 主会话身份、创作与执笔决策、证据定位、作者确认、委派时机 |
 | `prompts/chat-title.md` | 标题生成模板。由 `model-requests.ts` 将转义的输入填入单条用户消息并限定输入、输出和期限 |
-| `src/main/llm/prompt-composer.ts` | 填入当前项目名称、正文虚拟路径和记忆简报 |
+| `src/main/llm/prompt-composer.ts` | 填入会话初始项目名称和记忆简报 |
 | `resources/ai/runtime.yaml`、`resources/ai/tools.yaml` | 工具目录的定位、名称、启用状态、分类和分区范围 |
 | `resources/ai/tool-descriptions/`、`src/main/llm/tools/` | 调用说明、参数 schema、执行授权、结果投影与提交 |
 | `resources/ai/skills/` | 内置任务方法、按需加载的资料与模型输入格式 |
@@ -21,7 +21,7 @@
 
 首次初始化项目 VFS 时提交应用模板，项目当前版本以 `/skill` 的已声明资源为准。在 Skills 页点击刷新并确认后，应用通过 `src/main/project/skill-service.ts` 更新项目中的同名内置 Skill 并补齐缺项。定义位于 `/skill/<name>/SKILL.md`，目录名与定义的 `name` 一致，`description` 和正文需要有效内容。`src/main/project/project-vfs.ts` 管理定义和候选校验，容量来自 `src/shared/resource-limits.ts`。当前单 Skill 文件上限为 5 MB，整个 Skill 分区为 25 MB。
 
-`src/main/llm/registry/skill-registry.ts` 根据当前项目已声明的有效定义构建原生 Skill 目录。开关保存为定义顶层的布尔字段 `disable-model-invocation`，为 true 时从自动发现目录隐藏。用户可用 `/skill:<name>` 显式展开有效定义，包括自动目录中隐藏的项目 Skill。展开读取当前 VFS 内容，失效定义有明确诊断，原任务文字仍随请求传递。资料路径相对于定义所在虚拟目录，工具继承当前轮次授权。
+`src/main/llm/registry/skill-registry.ts` 根据当前项目已声明的有效定义构建原生 Skill 目录。主会话在首次准备系统提示词时确定自动发现目录，后续轮次沿用该快照。开关保存为定义顶层的布尔字段 `disable-model-invocation`，为 true 时从新会话的自动发现目录隐藏。用户可用 `/skill:<name>` 显式展开有效定义，包括自动目录中隐藏的项目 Skill。展开读取当前 VFS 内容，失效定义有明确诊断，原任务文字仍随请求传递。资料路径相对于定义所在虚拟目录，工具继承当前轮次授权。
 
 内置入口包括 `custom-skill-creator`、`media-design` 和 `media-translator`。Skill 提供方法与参考资料，授权以宿主为准。 [视听设计与转译](media-production-design.md)
 

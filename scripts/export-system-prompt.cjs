@@ -11,18 +11,13 @@ async function main() {
   const { values } = parseArgs({ options: {
     out: { type: 'string', default: 'out/prompt-export' },
     'project-name': { type: 'string', default: 'Mock writing project' },
-    'active-file': { type: 'string', default: '' },
     'memory-file': { type: 'string' },
     input: { type: 'string', default: 'hello' },
     help: { type: 'boolean', default: false },
   } })
   if (values.help) {
-    console.log('node scripts/export-system-prompt.cjs [--out DIR] [--project-name NAME] [--active-file RELATIVE_PATH] [--memory-file FILE] [--input TEXT]\nExports an offline mock request; defaults to empty project memory and bundled Skills. Sizes are characters/bytes, not token counts.')
+    console.log('node scripts/export-system-prompt.cjs [--out DIR] [--project-name NAME] [--memory-file FILE] [--input TEXT]\nExports an offline mock request; defaults to empty project memory and bundled Skills. Sizes are characters/bytes, not token counts.')
     return
-  }
-  const activeFile = values['active-file']
-  if (activeFile && (path.isAbsolute(activeFile) || activeFile.includes('\\') || activeFile.includes(':') || activeFile.split('/').some(part => !part || part === '.' || part === '..'))) {
-    throw new Error('--active-file must be a project-relative path using / without traversal')
   }
   const memory = values['memory-file'] ? fs.readFileSync(path.resolve(values['memory-file']), 'utf8') : ''
   const pi = await import('@earendil-works/pi-ai')
@@ -69,7 +64,6 @@ async function main() {
       sessionId: 'prompt-export', userMessageId: 'mock-user', requestId: 'mock-export',
       model: 'fixture', provider: 'fixture', systemPromptName: 'main-agent', stream: false,
       input: { content: values.input },
-      ...(activeFile ? { activeFilePath: `/fiction/${activeFile}` } : {}),
     }, () => {})
     assert.equal(result.error, undefined, JSON.stringify(result.error))
     assert.equal(calls, 1, 'Mock export must capture exactly one model request')
@@ -89,7 +83,7 @@ async function main() {
     fs.writeFileSync(path.join(output, 'request-context.json'), `${JSON.stringify(captured, null, 2)}\n`, 'utf8')
     const summary = {
       mode: 'offline-mock', appVersion: require('../package.json').appVersion,
-      projectName: values['project-name'], activeFile, memorySource: values['memory-file'] ?? null,
+      projectName: values['project-name'], memorySource: values['memory-file'] ?? null,
       projectSkills: 'Bundled Skills only; no real project or previous conversation is loaded.',
       modelCalls: calls, actualTokenUsage: 0,
       sizesAreNotTokenCounts: true, systemPrompt: size(systemPrompt), tools: size(toolsText),

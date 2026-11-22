@@ -35,7 +35,8 @@ export function createMentionResolver(
   return { async resolve(name) {
     if (name === 'selectedText') {
       if (!selection?.text) throw new Error('当前没有选中文本，请先选择要引用的内容');
-      return { type: 'text', content: `<SelectedText path="${escapeXml(selection.sourcePath ?? '')}" offset="${selection.offset}" limit="${selection.limit}">\n${escapeXml(selection.text)}\n</SelectedText>` };
+      if (!selection.sourcePath?.startsWith('/')) throw new Error('无法确定选区的来源路径，请从项目资源重新选择');
+      return { type: 'text', content: `<SelectedText path="${escapeXml(selection.sourcePath)}" offset="${selection.offset}" limit="${selection.limit}">\n${escapeXml(selection.text)}\n</SelectedText>` };
     }
     if (name.startsWith('image:')) {
       const label = name.slice('image:'.length);

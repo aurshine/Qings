@@ -12,13 +12,12 @@ export const chatFailureMessage = (message?: string) => isChatGPTUsageLimit(mess
 
 type ModelSelection = Pick<AiChatParams, 'provider' | 'model'>
 
-export function buildChatRequest({ projectPath, model, settings, session, requestId, activeFilePath }: {
+export function buildChatRequest({ projectPath, model, settings, session, requestId }: {
   projectPath: string
   model: ModelSelection & { thinkingLevels: ReasoningEffort[] }
   settings: AppSettingsState
   session: ChatSession
   requestId: string
-  activeFilePath?: string
 }): AiChatParams {
   const isOllama = model.provider === 'ollama'
   const reasoningSetting = getModelReasoningSetting(settings, model.provider, model.model, model.thinkingLevels)
@@ -39,7 +38,6 @@ export function buildChatRequest({ projectPath, model, settings, session, reques
     timeout: isOllama ? 300_000 : 180_000,
     stream: true,
     systemPromptName: 'main-agent',
-    activeFilePath,
     input: { content: buildUserAiContent(session.messages.findLast(message => message.role === 'user')!) },
   }
 }

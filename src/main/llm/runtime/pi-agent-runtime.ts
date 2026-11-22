@@ -1,7 +1,7 @@
 import type { TObject } from 'typebox'
 import {
   createAgentSession, DefaultResourceLoader, SessionManager, SettingsManager,
-  type AgentSession, type ToolDefinition, type AgentSessionEvent,
+  type AgentSession, type ToolDefinition, type AgentSessionEvent, type Skill,
 } from '@earendil-works/pi-coding-agent'
 import type { UserMessage } from '@earendil-works/pi-ai'
 import type { AgentMessage, AgentToolResult } from '@earendil-works/pi-agent-core'
@@ -27,6 +27,7 @@ interface PiSessionOptions {
   sessionManager?: SessionManager
   cwd?: string
   extraTools?: ToolDefinition<TObject>[]
+  promptSkills?: Skill[]
   onSession?: (session: AgentSession) => void
 }
 
@@ -35,6 +36,9 @@ export async function runPiSession(
   chatModel: ProjectModel, systemPrompt: string, input: UserMessage, tools: ToolDefinition<TObject>[],
   onEvent?: (event: AgentSessionEvent) => void, signal?: AbortSignal, options: PiSessionOptions = {},
 ): Promise<{ messages: AgentMessage[]; usage?: UsageReport; toolCallsExecuted: number }> {
+  if (input?.role !== 'user') throw new Error('Pi 会话需要本轮用户输入')
+  const content = typeof input.content === 'string' ? input.content : input.content.filter(block => block.type === 'text').map(block => block.text).join('\n')
+  const images = typeof input.content === 'string' ? [] : input.content.filter(block => block.type === 'image')
   const manager = options.sessionManager ?? SessionManager.inMemory(options.cwd)
   const cwd = options.cwd ?? manager.getCwd()
   const { runtime: modelRuntime, model } = chatModel
@@ -62,7 +66,9 @@ export async function runPiSession(
     retry: { enabled: true, maxRetries: PI_MAX_RETRIES, baseDelayMs: PI_RETRY_BASE_DELAY_MS, maxAgentDelayMs: PI_MAX_AGENT_DELAY_MS },
     cacheWarming: 'off',
   })
-  const resources = await ProjectSkillResources.load(options.cwd ?? null, tools.some(tool => tool.name === 'read'))
+  const resources = options.promptSkills === undefined || content.startsWith('/skill:')
+    ? await ProjectSkillResources.load(options.cwd ?? null, tools.some(tool => tool.name === 'read'))
+    : undefined
   const loader = new DefaultResourceLoader({
     cwd, agentDir: cwd, settingsManager: settings,
     extensionFactories: [pi => { pi.on('before_agent_start', event => { event.systemPromptOptions.cwd = '/' }) }],
@@ -70,7 +76,10 @@ export async function runPiSession(
     // Pi treats an empty custom prompt as a request for its default coding assistant.
     systemPrompt: systemPrompt.trim() ? systemPrompt : '你是 Qings，作者面向轻小说、动漫风格小说与剧本创作的辅助写作伙伴。理解人物与剧情后续写或优化，专项任务按 Skill 目录读取方法，遵守作者指定的范围和保存限制。记忆仅在作者明确要求时写入，已有记忆按任务需要读取。',
     // Disable ambient discovery, then supply only approved project/bundled resources.
-    skillsOverride: () => ({ skills: resources.getSessionSkills(), diagnostics: resources.getSkillDiagnostics() }),
+    skillsOverride: () => ({
+      skills: options.promptSkills ?? resources?.getSessionSkills() ?? [],
+      diagnostics: resources?.getSkillDiagnostics() ?? [],
+    }),
   })
   await loader.reload()
   const { session } = await createAgentSession({
@@ -120,11 +129,8 @@ export async function runPiSession(
   signal?.addEventListener('abort', abort, { once: true })
   try {
     signal?.throwIfAborted()
-    const last = input
-    if (!last || last.role !== 'user') throw new Error('Pi 会话需要本轮用户输入')
-    const content = typeof last.content === 'string' ? last.content : last.content.filter(block => block.type === 'text').map(block => block.text).join('\n')
-    const images = typeof last.content === 'string' ? [] : last.content.filter(block => block.type === 'image')
-    await session.prompt(await resources.expandSkillCommand(content), { images, expandPromptTemplates: true, source: 'rpc' })
+    const expanded = resources ? await resources.expandSkillCommand(content) : content
+    await session.prompt(expanded, { images, expandPromptTemplates: true, source: 'rpc' })
     await session.waitForIdle()
     await Promise.all(pendingUsage)
     const lastAssistant = session.messages.findLast(message => message.role === 'assistant')

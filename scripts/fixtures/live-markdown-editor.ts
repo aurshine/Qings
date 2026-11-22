@@ -23,7 +23,7 @@ export async function verifyReferenceAppearance() {
   for (const theme of ['ia-light', 'velvet-plum']) for (const width of [800, 360]) {
     setPreviewTheme(theme)
     Object.assign(host.style, { width: `${width}px`, height: '800px', fontSize: '24px', lineHeight: '40px' })
-    const adapter = new CodeMirrorAdapter(host, { content, rootPath: null, preferences: DEFAULT_WRITING_PREFERENCES, onChange: () => {} }, () => {})
+    const adapter = new CodeMirrorAdapter(host, { content, rootPath: null, filePath: '/fiction/引用.md', preferences: DEFAULT_WRITING_PREFERENCES, onChange: () => {} }, () => {})
     referencePreview = adapter
     adapter.view.dispatch({ selection: { anchor: 0, head: content.length } })
     adapter.setReference(adapter.selectSourceLines())
@@ -64,6 +64,7 @@ export async function verifyLiveReferences() {
       const first = header ? 5 : 2
       view.dispatch({ selection: { anchor: view.state.doc.line(first).from + 1 } })
       context = adapter.selectSourceLines()!
+      check(context.sourcePath === props.filePath, 'Editor selection lost its source resource path')
       props = { ...props, selectedTextContext: context }
       adapter.update(props)
       const sequence = context.sequence
@@ -339,7 +340,7 @@ export async function verifyPastedLines() {
     const source = prefix + '原有前文。' + separator + '原有后文。' + separator
     const firstBodyLine = metadata ? 4 : 1
     let changed = ''
-    const props: MarkdownEditorProps = { content: source, rootPath: null, preferences, onChange: value => { changed = value } }
+    const props: MarkdownEditorProps = { content: source, rootPath: null, filePath: '/fiction/粘贴.md', preferences, onChange: value => { changed = value } }
     const adapter = new CodeMirrorAdapter(host, props, () => {})
     const insertion = adapter.view.state.doc.line(firstBodyLine + 1).from
     adapter.view.dispatch({ selection: { anchor: insertion } })
@@ -398,7 +399,7 @@ export async function prepareNativeIME(source: string, cursor?: number) {
   host.className = 'markdown-editor markdown-editor-host'
   imeChanges = []
   imeAdapter = new CodeMirrorAdapter(host, {
-    content: source, rootPath: null, preferences: DEFAULT_WRITING_PREFERENCES,
+    content: source, rootPath: null, filePath: '/fiction/输入.md', preferences: DEFAULT_WRITING_PREFERENCES,
     onChange: value => imeChanges.push(value),
     onSelectedTextChange: value => { imeReference = value },
   }, () => {})

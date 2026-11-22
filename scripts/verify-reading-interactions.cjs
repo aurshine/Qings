@@ -41,7 +41,7 @@ app.whenReady().then(async () => {
     await menu(); await click('复制'); await settle()
     assert.equal(await evaluate('window.copiedReadingText'), '十月过半，秋风已经带上了些许凉意。'.slice(0,8))
     await select(0, 0, 4, true); await settle(); await menu(); await click('交给写作助手'); await settle()
-    assert.deepEqual(await evaluate('window.readingContext'), {text:'十月过半', sourcePath:'chapter.md', startOffset:0, endOffset:4, offset:1, limit:1, sequence:1})
+    assert.deepEqual(await evaluate('window.readingContext'), {text:'十月过半', sourcePath:'/fiction/chapter.md', startOffset:0, endOffset:4, offset:1, limit:1, sequence:1})
     assert.equal(await evaluate(`document.querySelector('.selected-text-highlight').textContent`), '十月过半')
     await menu(); await click('取消引用'); await settle()
     assert.equal(await evaluate('window.readingContext'), null)

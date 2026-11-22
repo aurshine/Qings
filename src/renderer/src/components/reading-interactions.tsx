@@ -134,10 +134,11 @@ export function useReadingInteractions(articleRef: RefObject<HTMLElement | null>
       if (!range || !text) { setBoxes([]); selected.current = null; latest.current.onSelectionCount?.(0); return }
       const startOffset = sourceOffset(range.startContainer, range.startOffset, 'start')
       const endOffset = sourceOffset(range.endContainer, range.endOffset)
-      const context = startOffset !== null && endOffset !== null && endOffset > startOffset ? {
+      const sourcePath = latest.current.filePath
+      const context = sourcePath && startOffset !== null && endOffset !== null && endOffset > startOffset ? {
         text: content.slice(startOffset, endOffset), startOffset, endOffset,
         ...selectedTextLines(content, startOffset, endOffset),
-        sourcePath: latest.current.filePath ?? undefined,
+        sourcePath,
         sequence: (latest.current.selectedTextContext?.sequence ?? 0) + 1,
       } : null
       selected.current = { text, context }

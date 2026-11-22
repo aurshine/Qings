@@ -40,11 +40,13 @@ global.window = { electronAPI: new Proxy({}, { get: () => () => { throw new Erro
   assert.deepEqual(selectedTextLines(source, 4, 10), { offset: 2, limit: 1 }, 'end at next line start must exclude that line')
   assert.deepEqual(selectedTextLines(source, 5, 13), { offset: 2, limit: 2 })
   const selection = { sourcePath: '/fiction/第一章.md', text: '<片段> & @selectedText', startOffset: 4, endOffset: 10, offset: 2, limit: 1, sequence: 1 }
+  await assert.rejects(createMentionResolver({ ...selection, sourcePath: '' }, []).resolve('selectedText'), /来源路径/)
   const selectedResolver = createMentionResolver(selection, [])
   const pendingSnapshot = prepareChatTurnContext(['selectedText'], [], [], selection)
   selection.text = '发送后编辑'
   selection.offset = 99
-  assert.match((await pendingSnapshot).mentionContext, /offset="2" limit="1">\n&lt;片段&gt;/, 'in-flight submission must retain its original snapshot')
+  selection.sourcePath = '/fiction/下一章.md'
+  assert.match((await pendingSnapshot).mentionContext, /path="\/fiction\/第一章\.md" offset="2" limit="1">\n&lt;片段&gt;/, 'in-flight submission must retain its source path, range and text')
   const snapshot = await resolveMentionsToContext(['selectedText'], selectedResolver)
   assert.equal(snapshot.context, '<SelectedText path="/fiction/第一章.md" offset="2" limit="1">\n&lt;片段&gt; &amp; @selectedText\n</SelectedText>')
   const { prepareUserTurn, createEmptySession, buildUserAiContent } = require('../src/renderer/src/features/chat/chat-state.ts')

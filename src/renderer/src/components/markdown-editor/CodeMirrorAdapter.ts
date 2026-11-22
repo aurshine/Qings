@@ -214,6 +214,8 @@ export class CodeMirrorAdapter {
   }
 
   selectSourceLines(): SelectedTextContext | null {
+    const sourcePath = this.props.filePath
+    if (!sourcePath) return null
     const { doc, selection } = this.view.state
     const range = selection.main
     const first = doc.lineAt(range.from).number
@@ -221,7 +223,7 @@ export class CodeMirrorAdapter {
     const source = this.view.state.sliceDoc()
     const result = sourceLineRange(source, first, last)
     if (!result?.text.trim()) return null
-    return { ...result, sourcePath: this.props.filePath ?? undefined, sequence: (this.reference?.sequence ?? 0) + 1 }
+    return { ...result, sourcePath, sequence: (this.reference?.sequence ?? 0) + 1 }
   }
 
   run(command: EditorCommand) {

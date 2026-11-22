@@ -250,7 +250,7 @@ function App() {
         </Suspense>
       </main>
       <WorkbenchCompanion value={visibleView} onChange={handleCompanionChange} visible={companionVisible} fullPage={fullPageView} collapsed={manuscriptView && !isCompanionOpen} onCollapse={() => setIsCompanionOpen(false)} panels={[
-        { id: 'chat', label: '写作助手', icon: <MessageSquare size={15} />, content: <Suspense fallback={<div role="status" className="p-4">正在加载助手…</div>}><ChatDialog key={rootPath} variant={fullPageView ? 'full' : 'sidebar'} rootPath={rootPath} appSettings={appSettings} onSettingsPatch={handleSettingsPatch} selectedTextContext={selectedTextContext} activeFilePath={activeFilePath || undefined} {...chat.dialog} /></Suspense> },
+        { id: 'chat', label: '写作助手', icon: <MessageSquare size={15} />, content: <Suspense fallback={<div role="status" className="p-4">正在加载助手…</div>}><ChatDialog key={rootPath} variant={fullPageView ? 'full' : 'sidebar'} rootPath={rootPath} appSettings={appSettings} onSettingsPatch={handleSettingsPatch} selectedTextContext={selectedTextContext} {...chat.dialog} /></Suspense> },
         { id: 'plot', label: '剧情草图', icon: <GitBranch size={15} />, content: <>
           <div className={`companion-plot-reader h-full min-h-0 ${fullPageView ? 'hidden' : ''}`}>{plotLoaded && <PlotSketchReader key={rootPath} {...plot.reader} active={manuscriptView && isCompanionOpen && visibleView === 'plot'} />}</div>
           {plotLoaded && fullPageView && visibleView === 'plot' && <PlotSketchWorkspace key={rootPath} bgImage={bgImage} {...plot.workspace} />}

@@ -28,7 +28,8 @@ export interface ChatTurnInput { content: string | Array<ChatTextContent | ChatI
 
 export interface SelectedTextMeta {
   text: string
-  sourcePath?: string
+  /** Absolute virtual path of the source resource. */
+  sourcePath: string
   startOffset: number
   endOffset: number
   /** One-based starting line and covered line count in the selection-time source. */
@@ -79,7 +80,6 @@ export interface AiChatParams {
   timeout?: number
   stream: boolean
   requestId?: string
-  activeFilePath?: string
   systemPromptName?: string
 }
 

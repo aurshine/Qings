@@ -19,7 +19,8 @@ async function main() {
       content: [{ type: 'text', text, textSignature: 'native-signature' }],
       usage: { ...fixture.usage, cost: { input: 0.1, output: 0.2, cacheRead: 0.3, cacheWrite: 0.4, total: 1 } },
     })))
-    await session.runTurn({ model, systemPrompt: 'Novel system', input, tools: [] })
+    const prompt = await session.resolvePrompt(async () => ({ text: 'Novel system', skills: [] }))
+    await session.runTurn({ model, prompt, input, tools: [] })
     await session.finish('completed')
   }
   try {
