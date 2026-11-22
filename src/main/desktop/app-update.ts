@@ -49,6 +49,7 @@ async function latestRelease(repo: GithubRepository): Promise<GithubRelease | nu
 export class AppUpdateService {
   private candidate: { manager: UpdateManager; update: UpdateInfo } | null = null
   private ready = false
+  private downloadProgress: number | null = null
   private checked = false
   private busy = false
   private dismissedVersion: string | null = null
@@ -63,7 +64,8 @@ export class AppUpdateService {
       try { supported = !new UpdateManager(new HttpSource('https://github.com')).isPortable() } catch { /* Unpacked build. */ }
     }
     const version = this.candidate?.update.TargetFullRelease.Version ?? null
-    return { supported, checked: this.checked, availableVersion: version, readyVersion: this.ready ? version : null,
+    return { supported, checked: this.checked, availableVersion: version, downloadProgress: this.downloadProgress,
+      readyVersion: this.ready ? version : null,
       noticeVersion: version !== this.dismissedVersion ? version : null }
   }
 
@@ -140,13 +142,24 @@ export class AppUpdateService {
     if (!this.candidate) throw new Error('请先检查更新')
     if (this.ready) return this.state()
     this.busy = true
+    this.downloadProgress = 0
+    let downloading = true
     try {
-      await this.candidate.manager.downloadUpdateAsync(this.candidate.update)
+      this.notify?.(this.state())
+      await this.candidate.manager.downloadUpdateAsync(this.candidate.update, progress => {
+        if (!downloading || !Number.isInteger(progress) || progress < 0 || progress > 100
+          || progress === this.downloadProgress) return
+        this.downloadProgress = progress
+        this.notify?.(this.state())
+      })
       this.ready = true
-      const state = this.state()
-      this.notify?.(state)
-      return state
-    } finally { this.busy = false }
+    } finally {
+      downloading = false
+      this.downloadProgress = null
+      this.busy = false
+      this.notify?.(this.state())
+    }
+    return this.state()
   }
 
   apply(): void {

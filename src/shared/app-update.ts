@@ -4,6 +4,7 @@ export interface AppUpdateState {
   supported: boolean
   checked: boolean
   availableVersion: string | null
+  downloadProgress: number | null
   readyVersion: string | null
   noticeVersion: string | null
 }

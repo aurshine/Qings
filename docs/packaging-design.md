@@ -31,8 +31,10 @@
 
 `src/main/desktop/app-update.ts` 拥有候选、已验证文件、更新状态及提醒版本。查询最新公开 Release 后将下载源固定到选中 tag，验证应用身份、版本和清单，再按大小及摘要校验完整包。仓库不存在或暂无发布时显示暂无新版。手动更新失败时通过统一弹出通知提示。最新 Release 查询使用匿名 GitHub REST API，GitHub 按出口 IP 计算主额度并定期重置。429、带有额度耗尽或重试响应头的 403，以及响应明确说明限流的 403 会显示限流提示。其他 403 显示一般检查失败提示。手动确认下载后才有可重启的候选。[GitHub REST API 额度规则](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)
 
+下载期间，主进程通过更新状态同步 Velopack 回调提供的百分比，设置重新打开时可读取当前进度。下载操作结束时清除进度。只有下载并校验成功后才允许保存并重启更新。[Velopack JavaScript 下载接口](https://docs.velopack.io/reference/js/UpdateManager#downloadupdateasyncupdate-progress)
+
 窗口启动后安排一次延迟检查，手动检查可替代该次自动检查。发现新版时发送非模态提醒，同版本的查看或忽略状态持久化。更新安装经过工作台的保存和任务退出流程。[关闭流程](desktop-security-design.md)
 
 ## 验证
 
-`verify:packaged-dependencies` 和 `verify:fuses` 检查实际应用包和 Electron 开关。 `verify:windows-installer`、`verify:installer-paths` 和 `verify:velopack-engine` 检查安装入口、目录、安装更新和卸载边界。 `verify:github-release` 检查推送版本判定、预检、完整资产、草稿发布顺序和 Latest 选择。 `verify:app-update` 与 `verify:app-update-ui` 检查候选校验、错误、提醒及用户操作。线上发布和应用包双版本安装需各自的实际环境验证。
+`verify:packaged-dependencies` 和 `verify:fuses` 检查实际应用包和 Electron 开关。 `verify:windows-installer`、`verify:installer-paths` 和 `verify:velopack-engine` 检查安装入口、目录、安装更新和卸载边界。 `verify:github-release` 检查推送版本判定、预检、完整资产、草稿发布顺序和 Latest 选择。 `verify:app-update` 与 `verify:app-update-ui` 检查候选校验、错误、提醒、下载进度和重试。线上发布和应用包双版本安装需各自的实际环境验证。

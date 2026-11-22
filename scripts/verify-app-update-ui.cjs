@@ -20,7 +20,7 @@ import { AppUpdateNotice } from './src/renderer/src/features/settings/AppUpdateN
 window.requests = 0
 window.opens = 0
 window.mode = 'missing'
-window.updateState = { supported: true, checked: false, availableVersion: null, readyVersion: null, noticeVersion: null }
+window.updateState = { supported: true, checked: false, availableVersion: null, downloadProgress: null, readyVersion: null, noticeVersion: null }
 window.listeners = new Set()
 window.emitUpdate = value => { window.updateState = value; window.listeners.forEach(listener => listener(value)); return value }
 window.loggedErrors = []
@@ -46,8 +46,11 @@ window.electronAPI = {
       noticeVersion: window.mode === 'missing' ? null : '0.0.999' })
   },
   downloadAppUpdate: async () => {
-    await new Promise(resolve => { window.finishCopy = resolve })
-    return window.emitUpdate({ ...window.updateState, readyVersion: '0.0.999' })
+    window.emitUpdate({ ...window.updateState, downloadProgress: 0 })
+    const error = await new Promise(resolve => { window.finishCopy = resolve })
+    const result = window.emitUpdate({ ...window.updateState, downloadProgress: null, readyVersion: error ? null : window.updateState.availableVersion })
+    if (error) throw new Error(error)
+    return result
   },
   requestAppUpdate: async () => { window.requests++ },
   dismissAppUpdateNotice: async () => window.emitUpdate({ ...window.updateState, noticeVersion: null }),
@@ -56,8 +59,10 @@ function Fixture() {
   const { toasts, dismissToast } = useToast()
   useAppTheme('ia-dark')
   const [project, setProject] = React.useState(null)
+  const [showAbout, setShowAbout] = React.useState(true)
   window.setProject = setProject
-  return <main style={{ padding: 28 }}><AboutSection settings={{}} onPatch={() => {}} rootPath={project} /><textarea id="writing" aria-label="Writing fixture" /><AppUpdateNotice onOpen={() => { window.opens++ }} /><ToastContainer toasts={toasts} onDismiss={dismissToast} /></main>
+  window.setShowAbout = setShowAbout
+  return <main style={{ padding: 28 }}>{showAbout && <AboutSection settings={{}} onPatch={() => {}} rootPath={project} />}<textarea id="writing" aria-label="Writing fixture" /><AppUpdateNotice onOpen={() => { window.opens++ }} /><ToastContainer toasts={toasts} onDismiss={dismissToast} /></main>
 }
 createRoot(document.getElementById('root')).render(<ToastProvider><Fixture /></ToastProvider>)
 ` }, bundle: true, jsx: 'automatic', format: 'iife', outfile: path.join(directory, 'fixture.js'), define: { 'process.env.NODE_ENV': '"production"', __APP_VERSION__: JSON.stringify(require('../package.json').appVersion) } })
@@ -97,12 +102,35 @@ app.whenReady().then(async () => {
     await evaluate('document.querySelector("[aria-label=忽略此版本]").click()')
     await settle()
     assert.equal(await evaluate('document.querySelector("[data-testid=app-update-notice]")'), null)
-    await evaluate('[...document.querySelectorAll("button")].find(button => button.textContent.startsWith("下载")).click()')
+    const startDownload = () => evaluate('[...document.querySelectorAll("button")].find(button => button.textContent.startsWith("下载")).click()')
+    const progress = 'document.querySelector("progress[aria-label=更新下载进度]")'
+    await startDownload()
     await settle()
+    assert.equal(await evaluate(progress + '.value'), 0)
+    await evaluate('window.emitUpdate({ ...window.updateState, downloadProgress: 37 })')
+    await settle()
+    assert.equal(await evaluate(progress + '.value'), 37)
+    assert.equal(await evaluate(progress + '.nextElementSibling.textContent'), '37%')
+    await evaluate('document.querySelectorAll(".aw-toast button").forEach(button => button.click()); window.scrollTo(0, 0)')
+    await settle()
+    fs.writeFileSync(path.join(root, 'out/verification/app-update-progress.png'), (await window.webContents.capturePage()).toPNG())
+    await evaluate('window.finishCopy("checksum mismatch")')
+    await settle()
+    assert.equal(await evaluate(progress), null)
+    assert.match(await evaluate('document.querySelector(".aw-toast[role=alert]").textContent'), /下载更新失败/)
+    await startDownload()
+    await settle()
+    assert.equal(await evaluate(progress + '.value'), 0)
+    await evaluate('window.setShowAbout(false); window.emitUpdate({ ...window.updateState, downloadProgress: 100 })')
+    await settle()
+    await evaluate('window.setShowAbout(true)')
+    await settle()
+    assert.equal(await evaluate(progress + '.value'), 100)
     assert.equal(await evaluate('document.querySelector("button").disabled'), true)
     assert.equal(await evaluate('[...document.querySelectorAll("button")].some(button => button.textContent.includes("重启"))'), false)
     await evaluate('window.finishCopy()')
     await settle()
+    assert.equal(await evaluate(progress), null)
     await evaluate('[...document.querySelectorAll("button")].find(button => button.textContent.includes("重启")).click()')
     await settle()
     assert.equal(await evaluate('window.requests'), 1)
@@ -163,7 +191,7 @@ app.whenReady().then(async () => {
       assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true)
       fs.writeFileSync(path.join(root, `out/verification/app-update-${width}.png`), (await window.webContents.capturePage()).toPNG())
     }
-    console.log('Verified update UI and snapshot cleanup: project targeting, busy/empty/success/error states, project switch isolation and narrow layout. Screenshots: out/verification/app-update-*.png')
+    console.log('Verified update UI and snapshot cleanup: download progress, reopening settings, retry, project targeting and narrow layout. Screenshots: out/verification/app-update-*.png')
     window.destroy()
     app.quit()
   } catch (error) { console.error(error); window.destroy(); app.exit(1) }

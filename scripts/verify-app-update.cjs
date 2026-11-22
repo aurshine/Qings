@@ -8,6 +8,7 @@ fs.mkdirSync('out/verification', { recursive: true })
 const profile = fs.mkdtempSync(path.resolve('out/verification/github-update-'))
 let installed = true, portable = false, copying, copyError = false, applied = 0, requests = 0, downloads = 0
 let status = 200, networkError = false, headers = new Headers(), responseError, metadata, checkSource, downloadSource
+let reportProgress
 let candidate = release('0.0.999')
 function release(version) {
   return { TargetFullRelease: { PackageId: 'com.qings.app', Version: version,
@@ -40,7 +41,14 @@ try {
         isPortable() { return portable }
         getAppId() { return 'com.qings.app' }
         async checkForUpdatesAsync() { checkSource = this.source.url; assert.equal(this.options.AllowVersionDowngrade, false); return candidate }
-        async downloadUpdateAsync() { downloads++; downloadSource = this.source.url; await copying; if (copyError) throw new Error('checksum mismatch') }
+        async downloadUpdateAsync(update, progress) {
+          assert.equal(update, candidate)
+          downloads++
+          downloadSource = this.source.url
+          reportProgress = progress
+          await copying
+          if (copyError) throw new Error('checksum mismatch')
+        }
         waitExitThenApplyUpdate(update, silent, restart) { assert.equal(update, candidate); assert.equal(silent, false); assert.equal(restart, true); applied++ }
       },
     }
@@ -108,19 +116,33 @@ async function main() {
   await service.check()
   assert.equal(checkSource, 'https://github.com/example/qings/releases/download/v0.0.999/')
   assert.equal(service.state().readyVersion, null)
+  const downloadStates = []
+  service.scheduleStartupCheck(state => downloadStates.push(state))
   copyError = true
-  await assert.rejects(service.download(), /checksum/)
+  const failed = service.download()
+  reportProgress(40)
+  await assert.rejects(failed, /checksum/)
+  assert.deepEqual(downloadStates.map(state => state.downloadProgress), [0, 40, null])
   assert.equal(service.state().readyVersion, null)
   assert.throws(() => service.apply(), /先下载/)
   copyError = false
+  downloadStates.length = 0
+  const reportFailedProgress = reportProgress
   let finish
   copying = new Promise(resolve => { finish = resolve })
   const pending = service.download()
-  await new Promise(resolve => setImmediate(resolve))
+  reportFailedProgress(90)
+  reportProgress(65)
+  assert.equal(service.state().downloadProgress, 65)
+  reportProgress(100)
+  assert.equal(service.state().readyVersion, null)
   await assert.rejects(service.check(), /正在处理/)
   await assert.rejects(service.download(), /正在处理/)
   metadata.tag_name = 'v0.0.1000'
-  finish(); await pending
+  finish()
+  assert.equal((await pending).downloadProgress, null)
+  reportProgress(100)
+  assert.deepEqual(downloadStates.map(state => state.downloadProgress), [0, 65, 100, null])
   assert.equal(downloadSource, checkSource, 'Check and download must stay on the selected tag')
   assert.equal(service.state().readyVersion, '0.0.999')
   service.apply(); assert.equal(applied, 1)
