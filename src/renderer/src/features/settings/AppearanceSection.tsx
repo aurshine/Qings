@@ -55,34 +55,6 @@ const AppearanceSection: React.FC<AppearanceSectionProps> = ({
     <div className="aw-settings-page">
       <header className="aw-page-heading"><h2>外观设置</h2></header>
 
-      {/* 主题选择区域 */}
-      <section className="aw-theme-section" aria-labelledby="appearance-theme-heading">
-        <h3 id="appearance-theme-heading" className="aw-appearance-section-heading">
-          <Palette size={15} aria-hidden="true" />
-          <span>界面主题</span>
-        </h3>
-        <div className="aw-theme-groups">
-          <div className="aw-theme-group" role="group" aria-labelledby="appearance-theme-light-heading">
-            <h4 id="appearance-theme-light-heading" className="aw-theme-group-heading">
-              <Sun size={14} aria-hidden="true" />
-              <span>浅色</span>
-            </h4>
-            <div className="aw-theme-grid">
-              {lightThemes.map(renderThemeCard)}
-            </div>
-          </div>
-          <div className="aw-theme-group" role="group" aria-labelledby="appearance-theme-dark-heading">
-            <h4 id="appearance-theme-dark-heading" className="aw-theme-group-heading">
-              <Moon size={14} aria-hidden="true" />
-              <span>深色</span>
-            </h4>
-            <div className="aw-theme-grid">
-              {darkThemes.map(renderThemeCard)}
-            </div>
-          </div>
-        </div>
-      </section>
-
       {/* 背景图片区域 */}
       <section className="aw-background-section" aria-labelledby="appearance-background-heading">
         <div className="aw-settings-card-head">
@@ -156,6 +128,34 @@ const AppearanceSection: React.FC<AppearanceSectionProps> = ({
             </div>
           </div>
         )}
+      </section>
+
+      {/* 主题选择区域 */}
+      <section className="aw-theme-section" aria-labelledby="appearance-theme-heading">
+        <h3 id="appearance-theme-heading" className="aw-appearance-section-heading">
+          <Palette size={15} aria-hidden="true" />
+          <span>界面主题</span>
+        </h3>
+        <div className="aw-theme-groups">
+          <div className="aw-theme-group" role="group" aria-labelledby="appearance-theme-light-heading">
+            <h4 id="appearance-theme-light-heading" className="aw-theme-group-heading">
+              <Sun size={14} aria-hidden="true" />
+              <span>浅色</span>
+            </h4>
+            <div className="aw-theme-grid">
+              {lightThemes.map(renderThemeCard)}
+            </div>
+          </div>
+          <div className="aw-theme-group" role="group" aria-labelledby="appearance-theme-dark-heading">
+            <h4 id="appearance-theme-dark-heading" className="aw-theme-group-heading">
+              <Moon size={14} aria-hidden="true" />
+              <span>深色</span>
+            </h4>
+            <div className="aw-theme-grid">
+              {darkThemes.map(renderThemeCard)}
+            </div>
+          </div>
+        </div>
       </section>
     </div>
   )

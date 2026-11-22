@@ -468,7 +468,7 @@ input[type='range'] { height: 20px; }
   line-height: 24px;
 }
 .aw-appearance-section-heading > svg { flex-shrink: 0; color: var(--aw-secondary-fg); }
-.aw-theme-section { padding: 0; margin-bottom: 30px; background: transparent !important; }
+.aw-theme-section { padding: 0; background: transparent !important; }
 
 /* Settings cards: AI and appearance must keep identical surfaces. */
 .aw-settings-card {
@@ -550,7 +550,7 @@ input[type='range'] { height: 20px; }
 /* Background customization */
 .aw-background-section {
   padding: 20px;
-  margin-bottom: 0;
+  margin-bottom: 30px;
   border: 1px solid var(--aw-border) !important;
   border-radius: var(--aw-radius-panel);
   background-color: var(--aw-panel-bg) !important;

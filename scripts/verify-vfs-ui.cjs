@@ -86,6 +86,12 @@ async function main() {
   await until(`!${expandCompanion}`)
   await run(`${button('外观')}?.click()`)
   await until("document.querySelectorAll('.aw-theme-card').length === 26")
+  assert.equal(await run(`(() => {
+    const background = document.querySelector('.aw-background-section')
+    const themes = document.querySelector('.aw-theme-section')
+    return background.nextElementSibling === themes &&
+      background.getBoundingClientRect().bottom < themes.getBoundingClientRect().top
+  })()`), true, '背景自定义 should appear above the theme picker with a gap')
   assert.equal(await run(`Array.from(document.querySelectorAll('.aw-theme-card')).every(card => {
     const preview = card.querySelector('.aw-theme-preview')
     return preview.textContent.trim() === '' && preview.querySelectorAll('.aw-theme-preview-page i').length === 3
