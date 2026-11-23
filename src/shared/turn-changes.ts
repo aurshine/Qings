@@ -9,5 +9,5 @@ export interface TurnFileChange {
 export interface TurnChangeSummary {
   id: string
   status: TurnChangeStatus
-  files: Array<{ path: string; kind: 'created' | 'modified' | 'deleted' }>
+  files: Array<{ path: string; displayPath: string; kind: 'created' | 'modified' | 'deleted' }>
 }

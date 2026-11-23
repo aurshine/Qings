@@ -5,6 +5,7 @@ import { parseSchema, StringEnum } from '../../shared/pi-schema'
 import type { TurnChangeStatus, TurnChangeSummary, TurnFileChange } from '../../shared/turn-changes'
 import { writeTextFileAtomicSync } from '../desktop/atomic-write'
 import { resolveProjectPath } from './project-path-guard'
+import { DIRECTORY_FILE, parentPath } from './vfs'
 
 const TURN_ID = /^[a-zA-Z0-9_-]{1,160}$/
 const directory = '.Qings/turn-changes'
@@ -58,7 +59,9 @@ export function getTurnChangeSummary(root: string, id: string): TurnChangeSummar
     id,
     status: record.status,
     files: record.files.map(({ path, before, after }) => ({
-      path, kind: before === null ? 'created' : after === null ? 'deleted' : 'modified',
+      path,
+      displayPath: path.endsWith(`/${DIRECTORY_FILE}`) ? parentPath(path) : path,
+      kind: before === null ? 'created' : after === null ? 'deleted' : 'modified',
     })),
   }
 }

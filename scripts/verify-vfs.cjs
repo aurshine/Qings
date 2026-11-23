@@ -259,9 +259,9 @@ async function verifyProject() {
   secondTurn.finish('stopped')
   turn.finish('completed')
   assert.deepEqual(getTurnChangeSummary(root, 'turn1').files, [
-    { path: '/fiction/.directory.md', kind: 'modified' },
-    { path: chapter, kind: 'deleted' },
-    { path: moved, kind: 'created' },
+    { path: '/fiction/.directory.md', displayPath: '/fiction', kind: 'modified' },
+    { path: chapter, displayPath: chapter, kind: 'deleted' },
+    { path: moved, displayPath: moved, kind: 'created' },
   ])
   assert.deepEqual(readTurnChangeFile(root, 'turn1', chapter), { path: chapter, before: original, after: null })
   assert.deepEqual(readTurnChangeFile(root, 'turn1', moved), { path: moved, before: null, after: movedRaw })
@@ -369,6 +369,8 @@ async function verifyMovePublication() {
   const reviewed = getTurnChangeSummary(root, 'directory-move').files
   assert.equal(reviewed.find(file => file.path === to + '/.directory.md')?.kind, 'created')
   assert.equal(reviewed.find(file => file.path === from + '/.directory.md')?.kind, 'deleted')
+  assert.equal(reviewed.find(file => file.path === to + '/.directory.md')?.displayPath, to)
+  assert.equal(reviewed.find(file => file.path === from + '/.directory.md')?.displayPath, from)
   assert.equal(reviewed.find(file => file.path === guard)?.kind, 'modified')
   assert.deepEqual(readTurnChangeFile(root, 'directory-move', guard), { path: guard, before: 'original guard', after: 'updated sibling' })
   assert.deepEqual(readTurnChangeFile(root, 'directory-move', source), { path: source, before: 'new chapter', after: null })

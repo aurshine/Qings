@@ -9,12 +9,14 @@ import type { ElectronAPI } from '../../src/shared/electron-api'
 const original = Array.from({ length: 2000 }, (_, i) => `第${i + 1}段：雨在黄昏落下，旅人推开旧书店的门。`).join('\n')
 const after = original.replace('第2段：', '第2段：一封意外的来信。')
 const chapter = '/fiction/第一章.md'
+const directory = '/sketch/主题企划'
+const directorySnapshot = `${directory}/.directory.md`
 const data: Record<string, { before: string | null; after: string | null }> = { [chapter]: { before: original, after }, '/fiction/新建.md': { before: null, after: '新的故事。'.repeat(200) }, '/fiction/删除.md': { before: '被删除的段落。\n第二行。', after: null },
   '/sketch/第一链/草图.md': { before: '---\ntype: 剧情\n---\n原文', after: '---\ntype: 剧情\n---\n新正文' },
   '/skill/review/SKILL.md': { before: '---\nname: review\ndescription: Review scenes\n---\nRead the scene.', after: '---\nname: review\ndescription: Review scenes\n---\nRead the revised scene.' },
   '/skill/review/references/notes.md': { before: null, after: '# Reference\nA newly captured resource.' },
   '/memory/memory.md': { before: '保持原风格。', after: '保持原风格。\n新增人物约定。' },
-  '/fiction/.directory.md': { before: '---\nchildren: []\n---\n', after: '---\nchildren:\n  - name: 新建.md\n    kind: file\n---\n' } }
+  [directorySnapshot]: { before: '---\nchildren: []\n---\n', after: '---\nchildren:\n  - name: 新建.md\n    kind: file\n---\n' } }
 let reads = 0
 let finished = false
 let cleared = false
@@ -23,7 +25,11 @@ let resource: Parameters<ElectronAPI['onAiResourceChanged']>[0]
 window.electronAPI = {
   getTurnChangeSummary: async () => finished && !cleared ? {
     id: 'turn', status: 'stopped',
-    files: Object.entries(data).map(([path, file]) => ({ path, kind: file.before === null ? 'created' : file.after === null ? 'deleted' : 'modified' })),
+    files: Object.entries(data).map(([path, file]) => ({
+      path,
+      displayPath: path === directorySnapshot ? directory : path,
+      kind: file.before === null ? 'created' : file.after === null ? 'deleted' : 'modified',
+    })),
   } : null,
   readTurnChangeFile: async (_id, path) => { reads++; return { path, ...data[path] } },
   onAiChatStreamEnd: listener => { end = listener; return () => {} },
