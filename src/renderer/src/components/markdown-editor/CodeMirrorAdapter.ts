@@ -13,6 +13,7 @@ import { previewInteractions } from './preview-interactions'
 import { EditorSearchPanel, openEditorSearch } from './search-panel'
 import { externalDocumentChanges } from './external-changes'
 import { mapReference, references, setReference } from './reference-state'
+import { editorSource, sourceLineEndings } from './source-text'
 
 const externalChange = Annotation.define<boolean>()
 
@@ -121,12 +122,8 @@ export class CodeMirrorAdapter {
   }
 
   private createState(props: MarkdownEditorProps, guard: Extension): EditorState {
-    const lineSeparator = props.content.includes('\r\n') ? '\r\n' : props.content.includes('\r') && !props.content.includes('\n') ? '\r' : '\n'
     return EditorState.create({ doc: props.content, extensions: [
-      EditorState.lineSeparator.of(lineSeparator), markdown({ extensions: [GFM] }),
-      // A fixed separator preserves existing source, but incoming clipboard/drop
-      // text can use any platform's line endings. Normalize before CM splits it.
-      EditorView.clipboardInputFilter.of((text, state) => text.replace(/\r\n?|\n/g, state.lineBreak)),
+      sourceLineEndings(props.content), markdown({ extensions: [GFM] }),
       collapseOnSelectionFacet.of(true), mouseSelectingField, livePreviewPlugin, markdownStylePlugin,
       editorTheme, tableEditorPlugin(), linkPlugin({ openInNewTab: false }), codeBlockField({ copyButton: true }), previewInteractions,
       history(), drawSelection(), highlightActiveLine(), EditorView.lineWrapping,
@@ -135,7 +132,7 @@ export class CodeMirrorAdapter {
       EditorView.updateListener.of(update => {
         if (update.docChanged && update.startState.field(references).context !== update.state.field(references).context) this.props.onSelectedTextChange?.(update.state.field(references).context)
         if (update.docChanged && !update.transactions.some(transaction => transaction.annotation(externalChange))) {
-          const content = update.state.sliceDoc()
+          const content = editorSource(update.state)
           this.props.onChange(content)
           if (this.props.preferences.typewriterScroll && !this.composing && this.view.dom.contains(document.activeElement)) requestAnimationFrame(() => {
             if (!this.destroyed && this.view.dom.contains(document.activeElement)) this.view.dispatch({ effects: EditorView.scrollIntoView(this.view.state.selection.main.head, { y: 'center' }) })
@@ -161,7 +158,7 @@ export class CodeMirrorAdapter {
     if (this.destroyed) return
     if (this.tableEditing) return
     // CodeMirror processes the native final input before this task runs.
-    this.props.onChange(this.view.state.sliceDoc())
+    this.props.onChange(editorSource(this.view.state))
     this.composing = false
     this.props.onComposingChange?.(false)
     this.view.dispatch({ effects: this.configuration.reconfigure(this.options(this.props)) })
@@ -185,7 +182,7 @@ export class CodeMirrorAdapter {
       this.referenceProp = props.selectedTextContext
     }
     if (this.composing) return
-    const changed = this.view.state.sliceDoc() !== props.content
+    const changed = editorSource(this.view.state) !== props.content
     if (changed) {
       const next = this.createState(props, this.changeGuard())
       const oldState = this.view.state
@@ -209,7 +206,7 @@ export class CodeMirrorAdapter {
   }
 
   setReference(context: SelectedTextContext | null) {
-    if (context && !validSourceSelection(this.view.state.sliceDoc(), context)) { context = null; this.props.onSelectedTextChange?.(null) }
+    if (context && !validSourceSelection(editorSource(this.view.state), context)) { context = null; this.props.onSelectedTextChange?.(null) }
     this.view.dispatch({ effects: setReference.of(context) })
   }
 
@@ -220,7 +217,7 @@ export class CodeMirrorAdapter {
     const range = selection.main
     const first = doc.lineAt(range.from).number
     const last = Math.max(first, doc.lineAt(range.to > range.from ? range.to - 1 : range.to).number)
-    const source = this.view.state.sliceDoc()
+    const source = editorSource(this.view.state)
     const result = sourceLineRange(source, first, last)
     if (!result?.text.trim()) return null
     return { ...result, sourcePath, sequence: (this.reference?.sequence ?? 0) + 1 }

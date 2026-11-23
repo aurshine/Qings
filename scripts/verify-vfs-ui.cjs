@@ -427,6 +427,9 @@ async function main() {
   await until('window.innerWidth > 1000')
   await run(button('编辑') + '.click()')
   await until("Boolean((" + skillEditor + ")?.state.doc.length)")
+  const readSkill = () => run(`window.electronAPI.readSkillDocument(${JSON.stringify(skillAddress)}, ${input})`)
+  const originalSkill = await readSkill()
+  const originalSkillLineBreak = originalSkill.content.match(/\r\n|\n|\r/)?.[0] ?? '\n'
   const skillDescription = '用于验证 Skill 说明与正文一同保存'
   const skillTail = '\n\n| 名称 | 状态 |\n| --- | --- |\n| 示例 | 可用 |\n\n```text\n验证代码块\n```'
   await run(`(() => {
@@ -440,9 +443,9 @@ async function main() {
   await until("document.querySelector('.skill-description-content')?.textContent === " + JSON.stringify(skillDescription) +
     " && [...document.querySelectorAll('.skill-reading table')].some(table => table.textContent.includes('示例'))" +
     " && [...document.querySelectorAll('.skill-reading pre')].some(block => block.textContent.includes('验证代码块'))")
-  const savedSkill = await run(`window.electronAPI.readSkillDocument(${JSON.stringify(skillAddress)}, ${input})`)
+  const savedSkill = await readSkill()
   assert.equal(savedSkill.description, skillDescription)
-  assert.ok(savedSkill.content.trimEnd().endsWith(skillTail))
+  assert.equal(savedSkill.content.trimEnd(), originalSkill.content + skillTail.replaceAll('\n', originalSkillLineBreak), 'Skill edits must preserve existing text and use its line endings for new lines')
 
   const openAddReference = async () => {
     await run(button('Skill 管理操作') + '.click()')
@@ -500,7 +503,6 @@ async function main() {
     await run(skillRefresh + '.click()')
     await until("document.querySelector('[role=alertdialog] .aw-dialog-body')?.textContent.trim() === '重新加载并更新内置 Skill'")
   }
-  const readSkill = () => run(`window.electronAPI.readSkillDocument(${JSON.stringify(skillAddress)}, ${input})`)
   await openSkillRefresh()
   await run("Promise.all(document.querySelector('.aw-dialog-backdrop').getAnimations({ subtree: true }).map(animation => animation.finished))")
   await screenshot('vfs-skill-refresh.png')

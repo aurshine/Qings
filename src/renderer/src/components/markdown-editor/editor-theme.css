@@ -46,5 +46,7 @@
 .markdown-editor .cm-table-toolbar { display: flex; justify-content: flex-end; margin-bottom: 4px; }
 .markdown-editor .cm-list-preview::before { content: attr(data-list-marker); color: var(--aw-secondary-fg); margin-right: .6em; }
 .markdown-editor .cm-quote-preview { border-left: 3px solid var(--aw-border); padding-left: 12px; color: var(--aw-secondary-fg); }
+.markdown-editor .cm-divider-preview { position: relative; min-height: 1lh; }
+.markdown-editor .cm-divider-widget { position: absolute; inset-inline: 0; top: 50%; margin: 0; border: 0; border-top: 1px solid var(--aw-border); pointer-events: none; }
 .markdown-editor .cm-codeblock-widget { background: var(--aw-panel-bg); color: var(--aw-fg); }
 .markdown-editor { --md-heading: var(--aw-fg); --md-bold: var(--aw-fg); --md-italic: var(--aw-fg); --md-link: var(--aw-active-fg); --md-code-bg: color-mix(in srgb, var(--aw-bg) 96%, var(--aw-fg)); }

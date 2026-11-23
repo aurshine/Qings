@@ -2,6 +2,7 @@ import '../../src/renderer/src/styles/index.css'
 import '../../src/renderer/src/components/markdown-editor/editor-theme.css'
 import { CodeMirrorAdapter } from '../../src/renderer/src/components/markdown-editor/CodeMirrorAdapter'
 import { sourceLineRange } from '../../src/renderer/src/components/markdown-editor/editor-contract'
+import { editorSource } from '../../src/renderer/src/components/markdown-editor/source-text'
 import { DEFAULT_WRITING_PREFERENCES } from '../../src/shared/manuscript'
 import { undo, redo } from '@codemirror/commands'
 import { EditorState } from '@codemirror/state'
@@ -352,19 +353,19 @@ export async function verifyPastedLines() {
     check(lines[2].getBoundingClientRect().height === lines[4].getBoundingClientRect().height, 'Consecutive pasted blank lines have different heights')
     check(adapter.view.state.doc.lines === firstBodyLine + 10, 'Pasted blank or trailing lines were lost')
     const expected = prefix + '原有前文。' + separator + body.replaceAll('\n', separator) + '原有后文。' + separator
-    check(changed === expected && adapter.view.state.sliceDoc() === expected, 'Paste changed surrounding source, metadata, spaces or document line endings')
+    check(changed === expected && editorSource(adapter.view.state) === expected, 'Paste changed surrounding source, metadata, spaces or document line endings')
     adapter.view.dispatch({ selection: { anchor: adapter.view.state.doc.line(firstBodyLine + 3).from } })
     check(adapter.selectSourceLines()?.offset === firstBodyLine + 3 && adapter.selectSourceLines()?.text === '依旧没等他回答，便转过身，沿着人行道继续往前走。', 'Pasted lines changed assistant source coordinates')
-    check(undo(adapter.view) && adapter.view.state.sliceDoc() === source, 'Paste undo failed to restore the complete source')
-    check(redo(adapter.view) && adapter.view.state.sliceDoc() === expected, 'Paste redo lost blank lines or source')
+    check(undo(adapter.view) && editorSource(adapter.view.state) === source, 'Paste undo failed to restore the complete source')
+    check(redo(adapter.view) && editorSource(adapter.view.state) === expected, 'Paste redo lost blank lines or source')
     adapter.update({ ...props, content: expected, readOnly: true })
     paste(adapter, text)
-    check(adapter.view.state.sliceDoc() === expected, 'Read-only editor accepted pasted content')
+    check(editorSource(adapter.view.state) === expected, 'Read-only editor accepted pasted content')
     adapter.destroy()
     // Reopening the saved callback value must retain both source and layout.
     const reopened = new CodeMirrorAdapter(host, { ...props, content: expected }, () => {})
     await measure(reopened)
-    check(reopened.view.state.sliceDoc() === expected, 'Reopening pasted text changed source')
+    check(editorSource(reopened.view.state) === expected, 'Reopening pasted text changed source')
     checkLayout(reopened, firstBodyLine)
     reopened.destroy()
     lastProps = { ...props, content: expected }
@@ -377,7 +378,7 @@ export async function verifyPastedLines() {
   dataTransfer.setData('Text', '第一段\n\n第二段\n')
   dropped.view.contentDOM.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer, clientX: coords.left, clientY: (coords.top + coords.bottom) / 2 }))
   await measure(dropped)
-  check(dropped.view.state.sliceDoc() === '第一段\r\n\r\n第二段\r\n前文\r\n后文', 'Dropped text did not retain blank lines in document line endings')
+  check(editorSource(dropped.view.state) === '第一段\r\n\r\n第二段\r\n前文\r\n后文', 'Dropped text did not retain blank lines in document line endings')
   checkLayout(dropped, 1)
   dropped.destroy()
   // Keep a representative paste result for the runner's screenshot.
@@ -412,7 +413,7 @@ export async function prepareNativeIME(source: string, cursor?: number) {
 }
 export async function inspectNativeIME() {
   await tick()
-  const source = imeAdapter!.view.state.sliceDoc()
+  const source = editorSource(imeAdapter!.view.state)
   if (imeReferenceTracked) {
     check(!!imeReference && source.slice(imeReference.startOffset, imeReference.endOffset) === imeReference.text, 'Native IME left stale reference text')
     check(imeAdapter!.view.dom.querySelectorAll('.selected-text-highlight').length === imeReference!.limit, 'Native IME reference highlights disappeared')
@@ -420,8 +421,8 @@ export async function inspectNativeIME() {
   return { source, changes: imeChanges, visible: imeAdapter!.view.contentDOM.textContent }
 }
 export function verifyNativeIMEHistory(before: string, after: string) {
-  check(undo(imeAdapter!.view) && imeAdapter!.view.state.sliceDoc() === before, 'Native IME undo corrupted source or metadata')
-  check(redo(imeAdapter!.view) && imeAdapter!.view.state.sliceDoc() === after, 'Native IME redo lost committed text')
+  check(undo(imeAdapter!.view) && editorSource(imeAdapter!.view.state) === before, 'Native IME undo corrupted source or metadata')
+  check(redo(imeAdapter!.view) && editorSource(imeAdapter!.view.state) === after, 'Native IME redo lost committed text')
 }
 export function finishNativeIME() { imeAdapter?.destroy(); imeAdapter = null }
 export function setPreviewTheme(id: string) {
@@ -460,7 +461,7 @@ export async function verifyLiveMarkdownEditor() {
   for (const source of samples) {
     const adapter = new CodeMirrorAdapter(host, props(source), () => {})
     await tick()
-    check(adapter.view.state.sliceDoc() === source, 'Opening changed original Markdown')
+    check(editorSource(adapter.view.state) === source, 'Opening changed original Markdown')
     check(changes.length === 0, 'Opening became a user edit')
     if (source.includes('name: sample')) check(host.textContent?.includes('name: sample'), 'YAML-like body text was hidden')
     adapter.view.dispatch({ changes: { from: adapter.view.state.doc.length, insert: '编辑' } })
@@ -477,26 +478,63 @@ export async function verifyLiveMarkdownEditor() {
   check(bodyAdapter.view.state.sliceDoc() === '正文' + yamlLikeBody, 'YAML-like body text cannot be edited at the first position')
   check(undo(bodyAdapter.view) && bodyAdapter.view.state.sliceDoc() === yamlLikeBody, 'Undo did not restore the body')
   bodyAdapter.destroy(); changes = []
-  const tableSource = '# 标题\n\n| 一 | 二 |\n| --- | --- |\n| 原文 | **强调** |\n'
+  const blocks = '正文\r\n\r\n---\r\n\r\n> 第一行引用\n> 第二行引用\n引用续行\n\n\\---\r\n\\> 字面标记\r\n\r\n    > 代码\r\n\r\n标题\r\n---'
+  const blockProps = { ...props(blocks), preferences: { ...DEFAULT_WRITING_PREFERENCES, showLineNumbers: true } }
+  const blockAdapter = new CodeMirrorAdapter(host, blockProps, () => {})
+  try {
+    await tick()
+    const { view } = blockAdapter
+    check(view.state.doc.lines === 15, 'Mixed CRLF and LF collapsed logical source lines')
+    const gutters = Array.from(host.querySelectorAll<HTMLElement>('.cm-lineNumbers .cm-gutterElement')).filter(element => !element.style.visibility)
+    check(gutters.map(element => element.textContent).join(',') === Array.from({ length: 15 }, (_, index) => index + 1).join(','), 'Mixed CRLF and LF changed visible source line numbers')
+    const lines = Array.from(host.querySelectorAll<HTMLElement>('.cm-content > .cm-line'))
+    const divider = lines[2].querySelector('hr')
+    const dividerWidth = divider?.getBoundingClientRect().width ?? 0
+    check(divider && dividerWidth > 0 && Math.abs(dividerWidth - lines[2].clientWidth) < 1 && getComputedStyle(divider).borderTopStyle === 'solid', 'Inactive Markdown divider did not span its source line')
+    check(lines.slice(4, 7).every(line => line.classList.contains('cm-quote-preview') && getComputedStyle(line).borderLeftStyle === 'solid' && !line.textContent?.includes('>')), 'Inactive block quote did not hide its markers and style every source line')
+    check(host.querySelectorAll('hr').length === 1 && host.querySelectorAll('.cm-quote-preview').length === 3, 'Escaped markers, code or a Setext underline were rendered as Markdown blocks')
+    blockAdapter.view.dispatch({ selection: { anchor: blockAdapter.view.state.doc.line(3).from } })
+    check(!lines[2].querySelector('hr') && lines[2].textContent === '---', 'Active divider did not reveal its source')
+    blockAdapter.view.dispatch({ selection: { anchor: blockAdapter.view.state.doc.line(5).from } })
+    check(lines[2].querySelector('hr') && lines[4].textContent?.startsWith('> ') && !lines[5].textContent?.includes('>'), 'Moving the caret did not reveal only the active quote marker and restore the divider')
+    check(editorSource(view.state) === blocks && changes.length === 0, 'Markdown preview changed the original source')
+    view.dispatch({ selection: { anchor: view.state.doc.line(5).from, head: view.state.doc.line(6).to } })
+    const reference = blockAdapter.selectSourceLines()
+    check(reference?.text === '> 第一行引用\n> 第二行引用' && blocks.slice(reference.startOffset, reference.endOffset) === reference.text, 'Mixed line endings changed reference text or source offsets')
+    blockAdapter.setReference(reference)
+    const newline = view.state.doc.line(7).to
+    const edited = blocks.replace('引用续行\n\n', '引用续行\n')
+    view.dispatch({ changes: { from: newline, to: newline + 1 } })
+    check(changes.at(-1) === edited, 'Deleting a line rewrote unrelated separators')
+    blockAdapter.update({ ...blockProps, content: edited })
+    check(undo(view) && changes.at(-1) === blocks, 'Undo did not restore the deleted LF in a CRLF document')
+    check(redo(view) && changes.at(-1) === edited, 'Redo did not preserve mixed line endings')
+    const external = '外部新行\r\n' + blocks
+    blockAdapter.update({ ...blockProps, content: external })
+    const refreshed = blockAdapter.selectSourceLines()
+    check(editorSource(view.state) === external && view.state.doc.lines === 16 && refreshed?.offset === 6, 'External refresh did not preserve mixed lines and map the source selection')
+  } finally {
+    blockAdapter.destroy(); changes = []; contexts = []
+  }
+  const tableSource = '# 标题\r\n\r\n| 一 | 二 |\r\n| --- | --- |\r\n| 原文 | **强调** |\r\n'
   let adapter = new CodeMirrorAdapter(host, props(tableSource, true), () => {})
   await tick()
   check(host.querySelectorAll('[contenteditable=true]').length === 0, 'Read-only table exposes editable cells')
   adapter.view.dispatch({ changes: { from: 0, insert: '非法输入' } })
   const lockedCell = host.querySelector('td')!
   lockedCell.textContent = '非法修改'; lockedCell.dispatchEvent(new FocusEvent('blur'))
-  check(adapter.view.state.sliceDoc() === tableSource && changes.length === 0, 'Read-only keyboard or table edits changed source')
+  check(editorSource(adapter.view.state) === tableSource && changes.length === 0, 'Read-only keyboard or table edits changed source')
   adapter.update(props(tableSource))
   await tick()
   check(host.querySelector('td')?.getAttribute('contenteditable') === 'true', 'Unlock did not update table editability')
-  const prefix = '新增的前文。\n\n'
+  const prefix = '新增的前文。\r\n\r\n'
   adapter.view.dispatch({ changes: { from: 0, insert: prefix } }); await tick()
   const cell = host.querySelector('td')!
   cell.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
   check(composing, 'Table editing did not pause external updates and saves')
   check(adapter.selectSourceLines()?.text === '| 原文 | **强调** |', 'A table cell did not locate its exact source row for the assistant')
   cell.textContent = '修改'; cell.dispatchEvent(new FocusEvent('blur')); await tick()
-  check(adapter.view.state.sliceDoc().startsWith(prefix + '# 标题\n\n'), 'Table edit overwrote preceding text after position changed')
-  check(adapter.view.state.sliceDoc().includes('| 修改 | **强调** |'), 'Table edit did not update the intended row')
+  check(editorSource(adapter.view.state) === prefix + tableSource.replace('原文', '修改'), 'Table edit changed surrounding text or CRLF line endings')
   check(!composing, 'Table blur did not release the pending input transaction')
   adapter.destroy(); changes = []
 
@@ -532,9 +570,9 @@ export async function verifyLiveMarkdownEditor() {
   adapter.setReference(range)
   adapter.view.dispatch({ changes: { from: third.from, insert: '变化' } })
   check((contexts.at(-1) as SelectedTextContext)?.text === '变化' + range.text, 'Changed source did not update the assistant reference')
-  const current = adapter.view.state.sliceDoc()
-  check(undo(adapter.view) && adapter.view.state.sliceDoc() === selectionSource, 'Undo lost the original source')
-  check(redo(adapter.view) && adapter.view.state.sliceDoc() === current, 'Redo lost the edited source')
+  const current = editorSource(adapter.view.state)
+  check(undo(adapter.view) && editorSource(adapter.view.state) === selectionSource, 'Undo lost the original source')
+  check(redo(adapter.view) && editorSource(adapter.view.state) === current, 'Redo lost the edited source')
   adapter.update(props('外部完整版本'))
   check(!undo(adapter.view) && adapter.view.state.sliceDoc() === '外部完整版本', 'Undo crossed the external-version history boundary')
   check(sourceLineRange('单行', 2, 2) === null, 'An unterminated final line created a phantom source line')
@@ -585,12 +623,12 @@ export async function verifyLiveMarkdownEditor() {
   host.classList.remove('has-bg')
   host.removeAttribute('style')
   // Keep a representative preview for screenshot verification.
-  const preview = props('# 雨夜来信\n\n他把信放在桌上。**没有署名。**\n\n读取 `/skill/media-design/references/video-direction.md`。\n\n> “你终于回来了。”\n\n' + tableSource.slice(tableSource.indexOf('|')))
+  const preview = props('# 雨夜来信\n\n他把信放在桌上。**没有署名。**\n\n读取 `/skill/media-design/references/video-direction.md`。\n\n---\n\n> “你终于回来了。”\n> “信还在桌上。”\n\n' + tableSource.slice(tableSource.indexOf('|')))
   previewAdapter = new CodeMirrorAdapter(host, preview, () => {})
   await tick()
   check(!document.querySelector('img[src], iframe'), 'Editor introduced remote media loading')
   check(EditorState.create({ doc: '原文' }).doc.toString() === '原文', 'Unexpected CodeMirror state')
-  return 'Verified exact source roundtrips, YAML repair, NBSP and CRLF, readonly table enforcement, shifted-table regression, whole-line references, source positions, history boundaries, search, jump, composition events, teardown and preview contrast in all themes with and without image backgrounds.'
+  return 'Verified mixed-line-ending divider and quote previews, gutter and source offsets, exact source roundtrips and undo, YAML repair, NBSP, read-only and shifted CRLF table editing, whole-line references, source positions, history boundaries, search, jump, composition events, teardown and preview contrast in all themes with and without image backgrounds.'
 }
 
 let searchAdapter: CodeMirrorAdapter | null = null

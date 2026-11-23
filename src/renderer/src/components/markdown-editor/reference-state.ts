@@ -2,12 +2,13 @@ import { StateEffect, StateField, type ChangeDesc, type EditorState } from '@cod
 import { Decoration, EditorView, type DecorationSet } from '@codemirror/view'
 import type { SelectedTextContext } from '../../global'
 import { sourceLineRange, validSourceSelection } from './editor-contract'
+import { editorSource } from './source-text'
 
 export const setReference = StateEffect.define<SelectedTextContext | null>()
 
 /** Map source lines through edits, never search for possibly repeated text. */
 export function mapReference(context: SelectedTextContext | null, before: EditorState, after: EditorState, changes: ChangeDesc): SelectedTextContext | null {
-  if (!context || !validSourceSelection(before.sliceDoc(), context)) return null
+  if (!context || !validSourceSelection(editorSource(before), context)) return null
   const start = before.doc.line(context.offset).from
   const end = before.doc.line(context.offset + context.limit - 1).to
   let lost = false
@@ -22,7 +23,7 @@ export function mapReference(context: SelectedTextContext | null, before: Editor
   if (from >= to) return null
   const first = after.doc.lineAt(from).number
   const last = after.doc.lineAt(to - 1).number
-  const source = after.sliceDoc()
+  const source = editorSource(after)
   const range = sourceLineRange(source, first, last)
   if (!range?.text.trim()) return null
   if (range.text === context.text && range.startOffset === context.startOffset && range.endOffset === context.endOffset && range.offset === context.offset && range.limit === context.limit) return context
