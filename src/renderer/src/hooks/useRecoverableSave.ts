@@ -97,6 +97,28 @@ export async function releaseProjectDocuments(root: string, stillInactive = () =
   }
 }
 
+export function attachRecoverableEditor<T>(document: DocumentSession<T>, redraw: () => void) {
+  const unsubscribe = observeDocument(document, redraw)
+  activeSaves.add(document as DocumentSession<unknown>)
+  return async () => {
+    unsubscribe()
+    // A StrictMode cleanup and reattach happen in the same effect cycle.
+    await Promise.resolve()
+    if (document.observed) return
+    try { await document.flush() }
+    catch (error) {
+      try { await document.persist(); showError('保存失败，修改已保留为恢复草稿', error) }
+      catch (recoveryError) { showError(document.loaded ? '保存恢复草稿失败' : '读取恢复草稿失败', recoveryError) }
+    } finally {
+      if (!document.observed && !document.dirty) {
+        activeSaves.delete(document as DocumentSession<unknown>)
+        const identity = JSON.stringify([document.root, document.key])
+        if (documents.get(identity) === document) documents.delete(identity)
+      }
+    }
+  }
+}
+
 export function useRecoverableSave<T>(root: string | null, key: string, initial: SavedValue<T> | null, write: Writer<T>, delay: number, paused = false, validate?: (value: unknown) => boolean, recoveryOnly = false) {
   const [, redraw] = useState(0)
   const document = useMemo(() => {
@@ -106,20 +128,8 @@ export function useRecoverableSave<T>(root: string | null, key: string, initial:
   if (document) document.write = write
   useEffect(() => {
     if (!document) return
-    const unsubscribe = observeDocument(document, () => redraw(value => value + 1))
-    activeSaves.add(document as DocumentSession<unknown>)
-    return () => {
-      unsubscribe()
-      void document.flush().catch(async error => {
-        try { await document.persist(); showError('保存失败，修改已保留为恢复草稿', error) }
-        catch (recoveryError) { showError(document.loaded ? '保存恢复草稿失败' : '读取恢复草稿失败', recoveryError) }
-      }).finally(() => {
-        if (!document.observed && !document.dirty) {
-          activeSaves.delete(document as DocumentSession<unknown>)
-          documents.delete(JSON.stringify([document.root, document.key]))
-        }
-      })
-    }
+    const detach = attachRecoverableEditor(document, () => redraw(value => value + 1))
+    return () => { void detach() }
   }, [document])
   const incoming = JSON.stringify(initial)
   useEffect(() => { if (initial && document) document.reconcile(initial) }, [document, incoming])

@@ -53,6 +53,7 @@ present('node_modules/jiti/lib/jiti.mjs')
 present('node_modules/jiti/dist/jiti.cjs')
 present('node_modules/jiti/dist/babel.cjs')
 present('node_modules/velopack/lib/native/velopack_nodeffi_win_x64_msvc.node', true)
+present('node_modules/@koromix/koffi-win32-x64/win32_x64/koffi.node', true)
 assert(fs.statSync(path.join(directory, 'resources/licenses/velopack.txt')).size > 0)
 assert.equal(fs.existsSync(path.join(directory, 'resources/models')), false, 'Removed search models must not ship')
 

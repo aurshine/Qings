@@ -7,7 +7,7 @@ function loadFixture() {
   const compiled = esbuild.buildSync({
     stdin: { contents: [
       "export { DocumentSession } from './src/renderer/src/hooks/document-session'",
-      "export { acquireDocumentSession, registerEditorSave } from './src/renderer/src/hooks/useRecoverableSave'",
+      "export { acquireDocumentSession, attachRecoverableEditor, registerEditorSave } from './src/renderer/src/hooks/useRecoverableSave'",
       "export { activateProject, releaseInactiveProject } from './src/renderer/src/workbench/project-lifecycle'",
       "export { queueProjectUIState } from './src/renderer/src/hooks/project-ui-state'",
     ].join('\n'), resolveDir: process.cwd(), sourcefile: 'project-lifecycle-fixture.ts' },
@@ -33,7 +33,23 @@ async function main() {
     releaseProject: async root => { released.push(root) },
     reportError: async () => {},
   } }
-  const { DocumentSession, acquireDocumentSession, registerEditorSave, activateProject, releaseInactiveProject, queueProjectUIState } = loadFixture()
+  const { DocumentSession, acquireDocumentSession, attachRecoverableEditor, registerEditorSave, activateProject, releaseInactiveProject, queueProjectUIState } = loadFixture()
+
+  const baseline = { value: 'disk', version: 'v1' }
+  const writes = []
+  const recovered = new DocumentSession('recovery', 'sketch', baseline, async value => {
+    writes.push(value)
+    return { value, version: 'v2' }
+  }, undefined, { read: async () => JSON.stringify({ value: 'draft', baseline }), write: async () => {} })
+  // StrictMode runs setup, cleanup and setup again before the IPC read settles.
+  attachRecoverableEditor(recovered, () => {})()
+  const leave = attachRecoverableEditor(recovered, () => {})
+  await recovered.whenReady()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(writes, [], 'Opening a recovered draft attempted a formal write')
+  assert.equal(recovered.value, 'draft')
+  await leave()
+  assert.deepEqual(writes, ['draft'], 'Leaving the editor must flush the recovered draft')
 
   let releaseDraft
   const draftGate = new Promise(resolve => { releaseDraft = resolve })

@@ -2,6 +2,7 @@ import fs from 'fs'
 import path from 'path'
 import { randomUUID } from 'crypto'
 import writeFileAtomic from 'write-file-atomic'
+import { replaceResourceFileSync } from '../desktop/replace-resource-file'
 import { sha256Hex } from '../desktop/content-hash'
 import { Type } from 'typebox'
 import { parseSchema } from '../../shared/pi-schema'
@@ -58,7 +59,7 @@ function write(root: string, relative: string, text: string | null, operationId:
   const file = target(root, relative)
   if (text === null) { if (fs.existsSync(file)) fs.unlinkSync(file); return }
   fs.mkdirSync(path.dirname(file), { recursive: true })
-  if (fs.existsSync(file)) writeFileAtomic.sync(file, text, { encoding: 'utf8', fsync: true })
+  if (fs.existsSync(file)) replaceResourceFileSync(file, text)
   else {
     // An exclusive publication must never replace a concurrently created author file.
     const temporary = file + '.qings-' + operationId + '.tmp'

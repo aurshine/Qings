@@ -12,7 +12,7 @@
 
 `src/main/project/plot-service.ts` 提供 `listPlotSketches`、`readPlotSketch`、`searchPlotSketches`。列表返回链与草图摘要，详情加载正文。搜索可选限定链，返回文件命中与读取失败列表。结构操作通过 `createPlotSketchChain`、`renamePlotSketchChain`、`deletePlotSketchChain`、`configurePlotChains` 和 `setPlotSketchChainOrder` 维护。草图新增、复制、编辑和删除通过 `createPlotSketch`、`updatePlotSketch`、`deletePlotSketch` 完成。详情写入比对原文摘要，重排接受完整成员序列，改名和编辑可共同提交。
 
-`src/main/ipc/sketches.ts` 注册 `plotSketch:*` 并附加项目引用与 revision。变更返回 `PlotCommitReply`，提交成功时带草图库增量和目录顺序。全页 `PlotSketchWorkspace` 用草图库编辑，`PlotSketchReader` 提供侧栏只读导航，`plot-library-store.ts` 负责项目隔离的缓存与增量刷新。工作台通过剧情功能的 `index.ts` 组装界面。
+`src/main/ipc/sketches.ts` 注册 `plotSketch:*` 并附加项目引用与 revision。变更返回 `PlotCommitReply`，提交成功时带草图库增量和目录顺序。全页 `PlotSketchWorkspace` 用草图库编辑，`PlotSketchReader` 提供侧栏只读导航，`plot-library-store.ts` 负责项目隔离的缓存与增量刷新。工作台通过剧情功能的 `index.ts` 组装界面。打开恢复草稿时显示恢复的正文，同一轮内重新订阅会话会取消离开编辑器触发的保存。继续编辑、手动保存或实际离开编辑器都会按会话规则提交。
 
 全页列表和只读侧栏的草图卡片在标题右侧显示类型标签。两处共用 `plot-sketch-workspace.css` 的分类配色：剧情用玫瑰粉，设定用青绿，灵感用琥珀黄，其他使用主题的次要文字色。圆点与文字同色，标签颜色由全局主题提供，并随配色调整对比度，标签底色由文字色与主题底色混合。
 
@@ -22,4 +22,4 @@ Agent 根据文稿中的人物、事件、物件或台词，在 `/sketch` 用 `s
 
 Agent 经授权的查询和变更工具操作同一项目草图库。AI 提交由 [资源审阅](resource-changes-design.md) 记录。
 
-`verify:vfs` 检查目录、草图检索和资源格式。`verify:vfs-ui` 检查草图编辑与检索。`verify:atomic-write` 覆盖草图版本冲突，`verify:display-performance` 验证大列表下的连续阅读。
+`verify:vfs` 检查目录、草图检索和资源格式。`verify:vfs-ui` 检查草图编辑与检索。`verify:atomic-write` 覆盖 Windows 共享读取下的草图替换、拒绝共享删除以及草图版本冲突，`verify:display-performance` 验证大列表下的连续阅读。

@@ -10,7 +10,7 @@ const vfsConsumers = new Set([
   'manuscript-service', 'file-tree-service', 'memory-service', 'plot-service', 'skill-service', 'vfs-statistics', 'resource-mutation',
   'resource-validation', 'search/project-search-service',
 ].map(name => `src/main/project/${name}.ts`).concat('src/main/llm/registry/skill-registry.ts'))
-const desktopUtilities = new Set(['atomic-write', 'content-hash', 'debug-log', 'path-containment']
+const desktopUtilities = new Set(['atomic-write', 'replace-resource-file', 'content-hash', 'debug-log', 'path-containment']
   .map(name => `src/main/desktop/${name}`))
 const rendererFeature = /^(src\/renderer\/src\/features\/[^/]+)(?:\/|$)/
 
@@ -41,7 +41,7 @@ for (const file of files('src')) {
     }
     if (vfsConsumers.has(file) || resourceAdapters.has(file) || file.startsWith('src/main/llm/tools/')) {
       assert(!/^(?:node:)?fs(?:\/promises)?$/.test(specifier) && specifier !== 'write-file-atomic'
-        && !target.endsWith('/project-path-guard') && !target.endsWith('/desktop/atomic-write'),
+        && !target.endsWith('/project-path-guard') && !target.endsWith('/desktop/atomic-write') && !target.endsWith('/desktop/replace-resource-file'),
       'Resource consumer bypasses VFS storage: ' + file + ' -> ' + target)
     }
     if (resourceAdapters.has(file)) {

@@ -396,6 +396,14 @@ async function main() {
   await verifyContextMenu(window, '.plot-card-content', '.plot-sketch-list')
   await run("document.querySelector('.plot-card-content').click()")
   await until('(' + sketchEditor + ')?.state.sliceDoc() === "草图正文"')
+  const sketchFile = path.join(project, '.Qings', 'vfs', sketch.ids[0])
+  const reader = fs.openSync(sketchFile, 'r')
+  try {
+    await run('(' + sketchEditor + ').dispatch({changes:{from:4,insert:"已保存"}})')
+    await until('window.electronAPI.plotSketchSearch(' + input + ', {query:"草图正文已保存"}).then(result => result.ids.length === 1)')
+    assert.ok(fs.readFileSync(sketchFile, 'utf8').includes('草图正文已保存'))
+    assert.ok(!fs.readFileSync(reader, 'utf8').includes('已保存'))
+  } finally { fs.closeSync(reader) }
   await setCaret(sketchEditor, 2)
   await run(button('作品长期记忆') + '.click()')
   await until('(' + memoryEditor + ')?.state.sliceDoc() === "记忆正文"')

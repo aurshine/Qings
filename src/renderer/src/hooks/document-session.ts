@@ -79,7 +79,12 @@ export class DocumentSession<T> {
   private notify() {
     for (const listener of this.listeners) listener()
   }
-  configure(delay: number, paused: boolean) { this.delay = delay; this.paused = paused; this.schedule() }
+  configure(delay: number, paused: boolean) {
+    if (this.delay === delay && this.paused === paused) return
+    this.delay = delay
+    this.paused = paused
+    this.schedule()
+  }
   setComposing(composing: boolean) {
     this.composing = composing
     if (!composing && this.deferredIncoming) {
