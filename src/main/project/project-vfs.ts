@@ -10,7 +10,7 @@ import { childPath, formatAttribute, formatContent, parseResourceText, segments,
 
 export const PARTITIONS = ['fiction', 'sketch', 'skill', 'memory'] as const
 export const MEMORY_ENTRY = '/memory/memory.md'
-const bundledSkills = ['custom-skill-creator', 'media-design', 'media-translator']
+const bundledSkills = ['custom-skill-creator', 'fiction-style-analysis', 'media-design', 'media-translator']
 const projects = new Map<string, Promise<Vfs>>()
 let templates = path.resolve('resources/ai')
 

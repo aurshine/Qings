@@ -23,7 +23,9 @@
 
 `src/main/llm/registry/skill-registry.ts` 根据当前项目已声明的有效定义构建原生 Skill 目录。主会话在首次准备系统提示词时确定自动发现目录，后续轮次沿用该快照。开关保存为定义顶层的布尔字段 `disable-model-invocation`，为 true 时从新会话的自动发现目录隐藏。用户可用 `/skill:<name>` 显式展开有效定义，包括自动目录中隐藏的项目 Skill。展开读取当前 VFS 内容，失效定义有明确诊断，原任务文字仍随请求传递。资料路径相对于定义所在虚拟目录，工具继承当前轮次授权。
 
-内置入口包括 `custom-skill-creator`、`media-design` 和 `media-translator`。Skill 提供方法与参考资料，授权以宿主为准。 [视听设计与转译](media-production-design.md)
+内置入口包括 `custom-skill-creator`、`fiction-style-analysis`、`media-design` 和 `media-translator`。Skill 提供方法与参考资料，授权以宿主为准。 [视听设计与转译](media-production-design.md)
+
+[小说写作风格分析](../resources/ai/skills/fiction-style-analysis/SKILL.md) 从已读正文提取文风、写作习惯、叙事方式与故事风格，以跨场景证据、反例和适用范围解释审美机制。按请求把经过验证的结论整理成供续写或审稿参考的条件性规则。默认在对话中交付分析，保存由作者明确要求。内置定义默认关闭自动调用，可用 `/skill:fiction-style-analysis` 显式调用，或在 Skill 管理中开启后于新会话自动选用。
 
 工作台的 `SkillWorkspace` 默认展示用途与渲染后的 `SKILL.md`，阅读区与文件栏等宽。有附带资料时可以按相对路径切换文件。进入编辑后，定义的用途和正文共用一个恢复草稿及版本校验。页头菜单可添加资料或删除整个 Skill。添加时输入 Markdown 文件名，文件创建在该 Skill 的 `references/` 目录。删除单份资料从对应文件栏进入，删除前确认范围。
 
@@ -46,6 +48,6 @@
 
 `verify:system-messages` 核对装配与转义，`verify:tool-descriptions` 验证工具目录和 schema，`verify:skills`、`verify:pi-skills` 验证定义、链接、发现和展开。`verify:subagent-config`、`verify:pi-subagents`、`verify:subagent-output` 覆盖角色动态发现、工具交集、进程隔离、报告和停止。真实模型的证据质量需要同模型、同材料的行为评测。
 
-`npm run evaluate:skill-routing` 复用本机回环评测链路，在合成项目中记录实际工具调用、回答及资源 Diff。用例覆盖视听设计、锁定方案转译、局部修订、缺失参考、选区润色与 Skill 编写。评审分别检查 Skill 选用和产物，支持用改动前快照对照。 [用例与评分方式](../scripts/fixtures/skill-routing/rubric.md)
+`npm run evaluate:skill-routing` 复用本机回环评测链路，在合成项目中记录实际工具调用、回答及资源 Diff。用例覆盖视听设计、锁定方案转译、局部修订、缺失参考、选区润色、小说风格分析与 Skill 编写。评审分别检查 Skill 选用和产物，支持用改动前快照对照。 [用例与评分方式](../scripts/fixtures/skill-routing/rubric.md)
 
 独立角色采用派生的 Pi 分派示例，来源与许可随代码保存。 [派生实现与许可](../src/main/llm/subagents/upstream/)

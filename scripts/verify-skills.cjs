@@ -4,7 +4,7 @@ const os = require('node:os')
 const path = require('node:path')
 require('./register-typescript.cjs')
 const { getProjectVfs } = require('../src/main/project/project-vfs.ts')
-const { listVfsSkills } = require('../src/main/project/skill-service.ts')
+const { listVfsSkills, refreshBundledSkills, setVfsSkillEnabled } = require('../src/main/project/skill-service.ts')
 const { ProjectSkillResources } = require('../src/main/llm/registry/skill-registry.ts')
 
 async function main() {
@@ -19,8 +19,16 @@ async function main() {
     const resources = await ProjectSkillResources.load(root)
     const { formatSkillsForPrompt } = await import('@earendil-works/pi-coding-agent')
     const catalog = formatSkillsForPrompt(resources.getSessionSkills())
+    const styleSkill = 'fiction-style-analysis'
+    const styleCatalogEntry = /<name>fiction-style-analysis<\/name>/
+    assert.equal(skills.find(skill => skill.name === styleSkill)?.enabled, false)
+    assert.doesNotMatch(catalog, styleCatalogEntry)
+    const task = '分析这一章的写作风格'
+    const expanded = await resources.expandSkillCommand('/skill:' + styleSkill + ' ' + task)
+    assert(expanded.includes('<skill name="' + styleSkill + '"'))
+    assert(expanded.endsWith(task))
     for (const skill of skills) {
-      assert.match(catalog, new RegExp('<name>' + skill.name + '</name>'))
+      assert.equal(catalog.includes('<name>' + skill.name + '</name>'), skill.enabled)
       const body = await resources.expandSkillCommand('/skill:' + skill.name)
       const referencePaths = new Set(skill.references.filter(item => item.kind === 'file' && item.path !== skill.path).map(item => item.path))
       for (const [, target] of body.matchAll(/\]\((references\/[^)]+)\)/g)) {
@@ -35,6 +43,12 @@ async function main() {
         }
       }
     }
+    await setVfsSkillEnabled(root, styleSkill, true)
+    const enabledResources = await ProjectSkillResources.load(root)
+    assert.match(formatSkillsForPrompt(enabledResources.getSessionSkills()), styleCatalogEntry)
+    await refreshBundledSkills(root)
+    const refreshedResources = await ProjectSkillResources.load(root)
+    assert.doesNotMatch(formatSkillsForPrompt(refreshedResources.getSessionSkills()), styleCatalogEntry)
     const cases = JSON.parse(fs.readFileSync('scripts/fixtures/memory/inputs.json', 'utf8'))
     const rubric = fs.readFileSync('scripts/fixtures/memory/rubric.md', 'utf8')
     assert.equal(new Set(cases.map(item => item.id)).size, cases.length)

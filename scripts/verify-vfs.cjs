@@ -134,7 +134,8 @@ async function verifyProject() {
   assert.equal(await pool.exist('/fiction/unlisted.md'), false)
   assert.equal(await getProjectVfs(root), pool)
   assert.notEqual(await getProjectVfs(second), pool)
-  assert.equal((await listVfsSkills(root)).skills.filter(item => item.valid).length, 3)
+  assert.deepEqual((await listVfsSkills(root)).skills.filter(item => item.valid).map(item => item.name).sort(),
+    ['custom-skill-creator', 'fiction-style-analysis', 'media-design', 'media-translator'])
   const notifications = []
   const context = { rootPath: root, resourceAccess: { workspace: 'write', skills: 'write', plot: 'write' }, memoryAccess: 'write', sendResourceChanged: value => notifications.push(value) }
   const tools = new Map(createProjectTools(context).map(tool => [tool.name, tool]))
