@@ -7,9 +7,9 @@ const { Vfs, isWithinMount } = require('../src/main/project/vfs/index.ts')
 const { Resource } = require('../src/main/project/vfs/resource.ts')
 const { changeResources, configureProjectVfs, getProjectVfs, releaseProjectVfs, updateBundledSkills } = require('../src/main/project/project-vfs.ts')
 const { readManuscript, saveManuscript } = require('../src/main/project/manuscript-service.ts')
-const { projectTree } = require('../src/main/project/file-tree-service.ts')
+const { createTreeEntry, moveTreeEntry, projectTree, renameTreeEntry, reorderFiles } = require('../src/main/project/file-tree-service.ts')
 const { listMemoryDocuments, readCreativeMemory, readMemoryForPrompt, saveCreativeMemory } = require('../src/main/project/memory-service.ts')
-const { listPlotSketches, createPlotSketchChain, createPlotSketch } = require('../src/main/project/plot-service.ts')
+const { listPlotSketches, createPlotSketchChain, createPlotSketch, updatePlotSketch } = require('../src/main/project/plot-service.ts')
 const { setVfsSkillEnabled, listVfsSkills } = require('../src/main/project/skill-service.ts')
 const { beginTurnChanges, clearTurnChanges, getTurnChangeSummary, readTurnChangeFile } = require('../src/main/project/turn-change-store.ts')
 const { ProjectSkillResources } = require('../src/main/llm/registry/skill-registry.ts')
@@ -315,6 +315,43 @@ async function verifyRecovery() {
   await releaseProjectVfs(root)
 }
 
+async function verifyRenameOrder() {
+  const root = folder('rename-order')
+  for (const name of ['a.md', 'b.md', 'c.md']) {
+    assert.equal((await createTreeEntry(root, '/fiction', name, 'file')).value.success, true)
+  }
+  const customOrder = ['/fiction/c.md', '/fiction/b.md', '/fiction/a.md']
+  assert.equal((await reorderFiles(root, '/fiction', customOrder)).value.success, true)
+  assert.equal((await renameTreeEntry(root, '/fiction/b.md', 'a.md')).value.success, false)
+  assert.deepEqual((await projectTree(root, '/fiction')).map(item => item.path), customOrder)
+  assert.equal((await renameTreeEntry(root, '/fiction/b.md', 'chapter.md')).value.success, true)
+
+  const chain = (await createPlotSketchChain(root, { title: '主线' })).value.chain
+  const sketches = []
+  for (const title of ['开端', '转折', '结局']) {
+    sketches.push((await createPlotSketch(root, { chainId: chain.id, title, content: title })).value.sketch)
+  }
+  const [, middle] = sketches
+  const renamed = await updatePlotSketch(root, { path: middle.path, expectedDigest: middle.digest, title: '新转折' })
+  const sketchOrder = [sketches[0].id, `${chain.id}/新转折.md`, sketches[2].id]
+
+  await releaseProjectVfs(root)
+  assert.deepEqual({
+    chapters: (await projectTree(root, '/fiction')).map(item => item.path),
+    sketches: (await listPlotSketches(root)).chains[0].sketchIds,
+  }, {
+    chapters: ['/fiction/c.md', '/fiction/chapter.md', '/fiction/a.md'],
+    sketches: sketchOrder,
+  })
+  assert.deepEqual(renamed.value.delta.chains[0].sketchIds, sketchOrder)
+
+  assert.equal((await createTreeEntry(root, '/fiction', 'volume', 'directory')).value.success, true)
+  assert.equal((await createTreeEntry(root, '/fiction/volume', 'opening.md', 'file')).value.success, true)
+  assert.equal((await moveTreeEntry(root, '/fiction/chapter.md', '/fiction/volume')).value.success, true)
+  assert.deepEqual((await projectTree(root, '/fiction/volume')).map(item => item.name), ['opening.md', 'chapter.md'])
+  await releaseProjectVfs(root)
+}
+
 async function verifyMovePublication() {
   const root = folder('move-publication')
   const pool = await getProjectVfs(root)
@@ -378,6 +415,7 @@ async function verifyMovePublication() {
   assert.equal((await pool.read(destination)).text, 'new chapter')
   assert.equal(await pool.exist(from), false)
   assert.equal(await pool.exist(to + '/extra.md'), false)
+  assert.deepEqual((await projectTree(root, '/fiction')).map(item => item.path), [to, guard])
   assert.equal(raw(root, 'to/extra.md'), 'unlisted extra')
   await releaseProjectVfs(root)
 }
@@ -389,6 +427,7 @@ async function main() {
   initializeToolRegistryConfiguration(ai)
   verifyMountPaths()
   await verifyCore()
+  await verifyRenameOrder()
   await verifyProject()
   await verifyRecovery()
   await verifyMovePublication()

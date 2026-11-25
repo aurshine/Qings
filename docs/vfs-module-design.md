@@ -43,7 +43,7 @@ children:
 
 `Vfs.read(path, offset?, limit?)` 返回 `{ path, kind, text, pagination, diagnostics }`。文件从第 1 行开始，默认每页 2000 行，负 `limit` 读取剩余行。目录返回原始目录描述和 `pagination: null`。需要遍历或操作多个资源时，`query` 提供 `exist`、`snapshot`、`peek`、`walk`，`transaction` 提供候选视图上的读取和变更。资源表示使用 `Snapshot`，业务模块按需投影到各自 DTO。`Vfs.listDirectory(path)` 按声明顺序列出直接子项，缺失路径或文件路径返回空列表。聊天补全经可信 `fs:listResourceDirectory` 获取名称、种类和虚拟路径，列表读取无需加载文件正文或创建缺失资源。
 
-单次 `edit`、`attribute`、`removeAttribute`、`copy`、`move` 和 `delete` 可直接调用。事务内的 `declare` 通过父目录插入成员，位置使用从 0 开始的索引。`order` 接受完整直接成员序列。删除撤销父目录声明，实际文件保留。复制要求同分区且源目标不重叠，目标需可声明。移动在同一事务中复制到目标并撤销源声明。重新声明可重新访问保留的磁盘内容，复制会根据目标实际文件的基线建立或替换文件。
+单次 `edit`、`attribute`、`removeAttribute`、`copy`、`move` 和 `delete` 可直接调用。事务内的 `declare` 通过父目录插入成员，位置使用从 0 开始的索引。`order` 接受完整直接成员序列。删除撤销父目录声明，实际文件保留。复制要求同分区且源目标不重叠，目标需可声明。移动在同一事务中复制到目标并撤销源声明。同目录改名保留原目录位置，跨目录移动追加到目标目录末尾。重新声明可重新访问保留的磁盘内容，复制会根据目标实际文件的基线建立或替换文件。
 
 ## 提交、初始化和通知
 

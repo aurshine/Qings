@@ -468,7 +468,15 @@ class Session implements ResourceTransaction {
     await this.attribute(parent, 'children', directory.children.filter(child => childPath(parent, child.name) !== path).map(child => ({ ...child })))
   }
 
-  async copy(from: string, to: string, transform?: CopyTransform): Promise<void> {
+  copy(from: string, to: string, transform?: CopyTransform): Promise<void> {
+    return this.copyOrMove(from, to, 'copy', transform)
+  }
+
+  move(from: string, to: string, transform?: CopyTransform): Promise<void> {
+    return this.copyOrMove(from, to, 'move', transform)
+  }
+
+  private async copyOrMove(from: string, to: string, operation: 'copy' | 'move', transform?: CopyTransform): Promise<void> {
     const sourceParts = segments(from)
     const targetParts = segments(to)
     if (sourceParts.length < 2 || targetParts.length < 2 || sourceParts[0] !== targetParts[0]
@@ -477,8 +485,13 @@ class Session implements ResourceTransaction {
     }
     if (await this.exist(to)) throw new VfsError('CONFLICT', '目标已声明', to)
     const source = await this.snapshot(from)
-    await this.declare(to, source.kind)
+    const parent = parentPath(from)
+    const index = operation === 'move' && parent === parentPath(to)
+      ? (await this.listDirectory(parent)).findIndex(child => child.name === sourceParts.at(-1))
+      : undefined
+    await this.declare(to, source.kind, index)
     await this.copySnapshot(source, to, transform)
+    if (operation === 'move') await this.delete(from)
   }
 
   private async copySnapshot(source: Snapshot, to: string, transform?: CopyTransform): Promise<void> {
@@ -486,11 +499,6 @@ class Session implements ResourceTransaction {
     for (const child of source.children) {
       await this.copySnapshot(await this.snapshot(childPath(source.path, child.name)), childPath(to, child.name), transform)
     }
-  }
-
-  async move(from: string, to: string, transform?: CopyTransform): Promise<void> {
-    await this.copy(from, to, transform)
-    await this.delete(from)
   }
 
   async order(path: string, names: readonly string[]): Promise<void> {
