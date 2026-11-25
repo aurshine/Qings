@@ -36,7 +36,7 @@ export function loadPlotSketch(root: string, id: string, summary?: PlotSketchSum
   pending.set(key, request)
   return request
 }
-export function usePlotSketch(root: string, summary: PlotSketchSummary | undefined, enabled = true) {
+export function usePlotSketch(root: string, summary: PlotSketchSummary | undefined, enabled = true, keepPrevious = false) {
   const [detail, setDetail] = useState<ProjectResourceSnapshot<PlotSketch> | null>(null)
   const [failed, setFailed] = useState(false)
   useEffect(() => {
@@ -47,7 +47,7 @@ export function usePlotSketch(root: string, summary: PlotSketchSummary | undefin
     }).catch(reason => { if (active) { setFailed(true); showError('读取剧情草图失败', reason) } })
     return () => { active = false }
   }, [root, summary?.id, summary?.digest, summary?.contentRevision, enabled])
-  return { detail: detail?.projectRef === root && detail.id === summary?.id ? detail : null, failed }
+  return { detail: detail?.projectRef === root && (detail.id === summary?.id || keepPrevious) ? detail : null, failed }
 }
 export function usePlotSearch(root: string, query: string, revision: number | undefined, enabled = true) {
   const [result, setResult] = useState<{ root: string; query: string; revision: number | undefined; ids: Set<string> } | null>(null)

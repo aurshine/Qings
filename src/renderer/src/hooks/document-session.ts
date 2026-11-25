@@ -1,10 +1,10 @@
 import { characterCount } from '../../../shared/character-count'
 
 export interface SavedValue<T> { value: T; version: string }
-export type Writer<T> = (value: T, version: string) => Promise<SavedValue<T>>
+export type Writer<T> = (value: T, version: string, session: DocumentSession<T>) => Promise<SavedValue<T>>
 interface DraftPersistence<T = unknown> {
   read: () => Promise<string | null>
-  write: (raw: string | null) => Promise<void>
+  write: (raw: string | null, key: string) => Promise<void>
   encode?: (value: T, baseline: SavedValue<T>, editRevision: number) => string
   decode?: (raw: string) => { value: T; baseline: SavedValue<T>; editRevision?: number }
 }
@@ -12,7 +12,7 @@ type DocumentStatus = 'loading' | 'clean' | 'dirty' | 'saving' | 'conflict' | 'e
 export class DocumentConflict extends Error {}
 const equal = (left: unknown, right: unknown) => typeof left === 'string' ? left === right : JSON.stringify(left) === JSON.stringify(right)
 const countBody = (value: unknown) => typeof value === 'string' ? characterCount(value) : 0
-// One immutable identity owns the working value, baseline, recovery snapshot and save task.
+// A session owns the working value and save task even when its recovery address changes.
 export class DocumentSession<T> {
   private countedValue: T | undefined
   private countedCharacters = 0
@@ -44,10 +44,11 @@ export class DocumentSession<T> {
   private recoveryTimer: ReturnType<typeof setTimeout> | null = null
   private ready: Promise<void>
   private ended = false
+  private obsoleteDraftKeys = new Set<string>()
 
-  constructor(readonly root: string, readonly key: string, initial: SavedValue<T>, public write: Writer<T>, validate: (value: unknown) => boolean = value => typeof value === typeof initial.value, private drafts: DraftPersistence<T> = {
-    read: () => window.electronAPI.readEditorDraft(root, key),
-    write: raw => window.electronAPI.saveEditorDraft(root, key, raw),
+  constructor(readonly root: string, private draftKey: string, initial: SavedValue<T>, public write: Writer<T>, validate: (value: unknown) => boolean = value => typeof value === typeof initial.value, private drafts: DraftPersistence<T> = {
+    read: () => window.electronAPI.readEditorDraft(root, draftKey),
+    write: (raw, key) => window.electronAPI.saveEditorDraft(root, key, raw),
   }, private delay = 800, readonly recoveryOnly = false) {
     this.value = initial.value
     this.baseline = initial
@@ -68,6 +69,15 @@ export class DocumentSession<T> {
       this.notify()
     }).catch(error => { this.error = String(error); this.notify(); throw error })
     void this.ready.catch(() => {})
+  }
+
+  get key() { return this.draftKey }
+  relocateDraft(key: string) {
+    if (key === this.draftKey) return
+    this.obsoleteDraftKeys.add(this.draftKey)
+    this.obsoleteDraftKeys.delete(key)
+    this.draftKey = key
+    this.snapshotRevision++
   }
 
   get dirty() { return !equal(this.value, this.baseline.value) }
@@ -118,8 +128,15 @@ export class DocumentSession<T> {
         await this.ready
         while (this.persistedRevision !== this.snapshotRevision) {
           const revision = this.snapshotRevision
+          const key = this.key
           const raw = this.dirty ? this.drafts.encode?.(this.value, this.baseline, this.editRevision) ?? JSON.stringify({ value: this.value, baseline: this.baseline, editRevision: this.editRevision }) : null
-          await this.drafts.write(raw)
+          await this.drafts.write(raw, key)
+          // Keep the previous recovery copy until the new address has been written.
+          for (const obsolete of this.obsoleteDraftKeys) {
+            if (key !== this.key) break
+            await this.drafts.write(null, obsolete)
+            this.obsoleteDraftKeys.delete(obsolete)
+          }
           this.persistedRevision = revision
         }
         this.recoveryError = ''
@@ -170,7 +187,7 @@ export class DocumentSession<T> {
         if (this.recoveryOnly) return
         while (this.dirty && !this.paused && !this.composing) {
           const revision = this.editRevision
-          const result = await this.write(this.value, this.baseline.version)
+          const result = await this.write(this.value, this.baseline.version, this)
           this.baseline = result
           this.countBaseline()
           if (this.editRevision === revision) this.value = result.value
@@ -194,7 +211,11 @@ export class DocumentSession<T> {
     if (this.recoveryTimer) clearTimeout(this.recoveryTimer)
     this.recoveryTimer = null
     if (this.persistence) await this.persistence
-    await this.drafts.write(null)
+    await this.drafts.write(null, this.key)
+    for (const key of this.obsoleteDraftKeys) {
+      await this.drafts.write(null, key)
+      this.obsoleteDraftKeys.delete(key)
+    }
     this.ended = true
     this.baseline = { value: this.value, version: this.baseline.version }
     this.countBaseline(); this.conflict = null; this.error = ''; this.notify()

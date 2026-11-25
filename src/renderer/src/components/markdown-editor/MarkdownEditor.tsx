@@ -13,27 +13,35 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
   const host = useRef<HTMLDivElement>(null)
   const editor = useRef<CodeMirrorAdapter | null>(null)
   const latest = useRef(props); latest.current = props
+  const updatePositionPath = useRef<(path: string | null) => void>(() => {})
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
   const { rootPath, filePath } = props
-  const identity = JSON.stringify([rootPath, filePath ?? props.sessionId])
+  const identity = JSON.stringify([rootPath, props.sessionId ?? filePath])
 
   useLayoutEffect(() => {
     let active = true
     let loaded = false
+    let positionPath = filePath
     let timer: ReturnType<typeof setTimeout> | undefined
     const save = () => {
-      if (loaded && rootPath && filePath) queueProjectEditorViewState(rootPath, filePath, { state: instance.savePosition(), updatedAt: Date.now() })
+      if (loaded && rootPath && positionPath) queueProjectEditorViewState(rootPath, positionPath, { state: instance.savePosition(), updatedAt: Date.now() })
     }
     const instance = new CodeMirrorAdapter(host.current!, latest.current, () => {
       if (timer) clearTimeout(timer)
       timer = setTimeout(save, 200)
     })
     editor.current = instance
+    updatePositionPath.current = path => {
+      if (path === positionPath) return
+      positionPath = path
+      save()
+    }
     const unregister = registerEditorInput(() => instance.settleInput())
     if (rootPath && filePath) void loadProjectUIState(rootPath).then(state => {
       if (!active) return
-      instance.restorePosition(state.editorViewStates?.[filePath]?.state)
       loaded = true
+      if (positionPath === filePath) instance.restorePosition(state.editorViewStates?.[filePath]?.state)
+      else save()
     }).catch(error => { loaded = true; console.warn('读取文档位置失败', error) })
     return () => {
       active = false
@@ -45,6 +53,7 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
     }
   }, [identity])
 
+  useLayoutEffect(() => { updatePositionPath.current(filePath) }, [identity, filePath])
   useLayoutEffect(() => { editor.current?.update(props) })
   useEffect(() => { if (props.command) editor.current?.run(props.command) }, [props.command, identity])
 

@@ -22,6 +22,7 @@ import { showError, showToast } from '../../utils/toastManager'
 import ConfirmDialog from '../../components/ConfirmDialog'
 import { useWritingPreferences } from '../../hooks/useWritingPreferences'
 import type { PlotSketchScope } from './PlotSketchExplorer'
+import type { PlotSketchSelection } from './usePlotNavigation'
 import './plot-sketch-workspace.css'
 
 interface PlotSketchWorkspaceProps {
@@ -29,8 +30,9 @@ interface PlotSketchWorkspaceProps {
   bgImage?: string | null
   library: ProjectResourceSnapshot<PlotSketchLibrary> | null
   scope: PlotSketchScope
-  selectedSketchId: string | null
+  selection: PlotSketchSelection | null
   onSketchSelect: (sketchId: string | null) => void
+  onSketchRename: (previous: string, id: string) => void
 }
 
 
@@ -43,9 +45,12 @@ export const PlotSketchWorkspace: React.FC<PlotSketchWorkspaceProps> = ({
   bgImage = null,
   library,
   scope,
-  selectedSketchId,
+  selection,
   onSketchSelect: navigateToSketch,
+  onSketchRename,
 }) => {
+  const selectedSketchId = selection?.id ?? null
+  const [savingSketch, setSavingSketch] = useState<{ editorId: number; sketch: PlotSketchSummary } | null>(null)
   const { preferences } = useWritingPreferences(rootPath)
   const [query, setQuery] = useState('')
   const search = usePlotSearch(rootPath, query, library?.revision)
@@ -98,7 +103,9 @@ export const PlotSketchWorkspace: React.FC<PlotSketchWorkspaceProps> = ({
   }
 
   const scopedSketches = getScopedSketches(library, scope)
+  // The IPC notification can replace the old address before the save reply arrives.
   const selectedSketch = library.sketches.find(sketch => sketch.id === selectedSketchId)
+    ?? (savingSketch?.editorId === selection?.editorId ? savingSketch?.sketch : undefined)
 
   const normalizedQuery = query.trim().toLocaleLowerCase()
   const visibleSketches = scopedSketches.filter(sketch => {
@@ -168,9 +175,11 @@ export const PlotSketchWorkspace: React.FC<PlotSketchWorkspaceProps> = ({
 
   return (
     <div className="flex h-full min-h-0 w-full flex-col">
-      {selectedSketch && <SelectedPlotSketchEditor key={rootPath + selectedSketch.id} rootPath={rootPath} bgImage={bgImage}
+      {selection && selectedSketch && <SelectedPlotSketchEditor key={selection.editorId} editorId={String(selection.editorId)} rootPath={rootPath} bgImage={bgImage}
         preferences={preferences} sketch={selectedSketch} library={library} sequence={getScopedSketches(library, { kind: 'chain', chainId: selectedSketch.chainId })}
-        onSelect={onSketchSelect} />}
+        onSelect={onSketchSelect} onRename={onSketchRename}
+        onSaving={sketch => setSavingSketch(current => sketch ? { editorId: selection.editorId, sketch }
+          : current?.editorId === selection.editorId ? null : current)} />}
       {listWasShown.current && <div className="flex h-full min-h-0 w-full flex-col" style={{ display: selectedSketch ? 'none' : undefined }} inert={Boolean(selectedSketch)}>
       <header className="plot-sketch-toolbar flex min-h-[52px] flex-wrap items-center justify-between gap-3 border-b px-6" style={{ borderColor: 'var(--aw-border-soft)' }}>
         <div className="flex min-w-0 flex-wrap items-center gap-3">

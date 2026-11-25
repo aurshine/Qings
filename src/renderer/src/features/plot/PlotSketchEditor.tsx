@@ -3,10 +3,12 @@ import { acceptPlotCommit } from './plot-library-store'
 import { loadPlotSketch, usePlotSketch } from './plot-resources'
 import { Button, Input, SaveStatus, IconButton } from '../../components/ui/controls'
 import React, { useEffect, useRef, useState } from 'react'
-import { useRecoverableSave } from '../../hooks/useRecoverableSave'
+import { relocateDocumentSession, useRecoverableSave } from '../../hooks/useRecoverableSave'
+import type { SavedValue } from '../../hooks/document-session'
 import { TITLE_MAX_LENGTH, validateTitleLength } from '../../../../shared/title-constants'
 import { ArrowLeft, ArrowRight, FilePlus2, Trash2 } from 'lucide-react'
 import type { PlotSketch, PlotSketchSummary, PlotSketchLibrary } from '../../global'
+import type { ProjectResourceSnapshot } from '../../../../shared/project-ref'
 import { showError, showToast } from '../../utils/toastManager'
 import ConfirmDialog from '../../components/ConfirmDialog'
 import { MarkdownEditor } from '../../components/markdown-editor/MarkdownEditor'
@@ -17,28 +19,37 @@ import { displayTitle, nextSketchTitle, sketchTypeIcon } from './plot-view-model
 
 interface PlotSketchEditorProps {
   rootPath: string
+  editorId: string
   bgImage?: string | null
   preferences: WritingPreferences
   sketch: PlotSketch
-  library: PlotSketchLibrary
+  library: ProjectResourceSnapshot<PlotSketchLibrary>
   sequence: PlotSketchSummary[]
   onSelect: (id: string | null) => void
+  onRename: (previous: string, id: string) => void
+  onSaving: (sketch: PlotSketchSummary | null) => void
 }
+
+type SketchValue = Pick<PlotSketch, 'title' | 'content' | 'type'>
 
 export function SelectedPlotSketchEditor(props: Omit<PlotSketchEditorProps, 'sketch'> & { sketch: PlotSketchSummary }) {
-  const { detail, failed } = usePlotSketch(props.rootPath, props.sketch)
+  const { detail, failed } = usePlotSketch(props.rootPath, props.sketch, true, true)
   if (!detail) return failed ? null : <div className="plot-reader-empty" role="status">正在加载草图…</div>
-  return <PlotSketchEditor {...props} sketch={detail} />
+  return <PlotSketchEditor {...props} summary={props.sketch} sketch={detail} />
 }
 
-const PlotSketchEditor: React.FC<PlotSketchEditorProps> = ({
+const PlotSketchEditor: React.FC<PlotSketchEditorProps & { summary: PlotSketchSummary }> = ({
   rootPath,
+  editorId,
   bgImage = null,
   preferences,
   sketch,
+  summary,
   library,
   sequence,
   onSelect,
+  onRename,
+  onSaving,
 }) => {
   const [creatingNext, setCreatingNext] = useState(false)
   const [pendingDelete, setPendingDelete] = useState(false)
@@ -46,21 +57,38 @@ const PlotSketchEditor: React.FC<PlotSketchEditorProps> = ({
   const titleComposingRef = useRef(false)
   const mountedRef = useRef(true)
   const [remote, setRemote] = useState<PlotSketch | null>(null)
-  const initial = { value: { title: sketch.title, content: sketch.content, type: sketch.type }, version: sketch.digest }
-  const document = useRecoverableSave(rootPath, sketch.path, initial, async (value, version) => {
+  const [openingPath] = useState(sketch.path)
+  const [lastSave, setLastSave] = useState<{ revision: number; saved: SavedValue<SketchValue> } | null>(null)
+  const initial = lastSave && (library.revision <= lastSave.revision || sketch.id !== summary.id || sketch.digest !== summary.digest)
+    ? lastSave.saved : { value: { title: sketch.title, content: sketch.content, type: sketch.type }, version: sketch.digest }
+  const document = useRecoverableSave<SketchValue>(rootPath, openingPath, initial, async (value, version, session) => {
     validateTitleLength(value.title.trim(), '草图标题')
-    const result = acceptPlotCommit(await window.electronAPI.plotSketchUpdate(rootPath, {
-      path: sketch.path, title: value.title, expectedDigest: version,
-      ...(value.content !== sketch.content ? { content: value.content } : {}),
-      ...(value.type !== sketch.type ? { type: value.type } : {}),
-    }), rootPath)
-    if (!result.sketch) throw new Error('草图保存响应无效')
-    if (mountedRef.current && result.sketch.id !== sketch.id) onSelect(result.sketch.id)
-    return { value: { title: result.sketch.title, content: value.content, type: result.sketch.type }, version: result.sketch.digest }
+    const path = session.key
+    const baseline = session.baseline.value
+    const renaming = value.title.trim() !== baseline.title
+    if (renaming) onSaving(summary)
+    try {
+      const result = acceptPlotCommit(await window.electronAPI.plotSketchUpdate(rootPath, {
+        path, title: value.title, expectedDigest: version,
+        ...(value.content !== baseline.content ? { content: value.content } : {}),
+        ...(value.type !== baseline.type ? { type: value.type } : {}),
+      }), rootPath)
+      if (!result.sketch) throw new Error('草图保存响应无效')
+      const saved = { value: { title: result.sketch.title, content: value.content, type: result.sketch.type }, version: result.sketch.digest }
+      if (mountedRef.current) setLastSave({ revision: result.delta.revision, saved })
+      if (result.sketch.path !== path) {
+        relocateDocumentSession(session, result.sketch.path)
+        onRename(path, result.sketch.id)
+      }
+      return saved
+    } finally {
+      if (renaming) onSaving(null)
+    }
   }, 800, titleComposing, value => {
     const draft = value as { title?: unknown; content?: unknown; type?: unknown } | null
     return !!draft && typeof draft.title === 'string' && typeof draft.content === 'string' && typeof draft.type === 'string'
   })
+  const path = document?.key ?? sketch.path
   const { title, content, type } = document?.value ?? initial.value
   const saving = !!document?.saving
   const saveError = Boolean(document?.error || document?.conflict || document?.recoveryError)
@@ -74,7 +102,7 @@ const PlotSketchEditor: React.FC<PlotSketchEditorProps> = ({
   saveRef.current = async () => { if (!titleComposingRef.current) await document?.flush().catch(() => {}) }
   const inspectConflict = async () => {
     try {
-      const current = await loadPlotSketch(rootPath, sketch.id)
+      const current = await loadPlotSketch(rootPath, path)
       if (mountedRef.current) setRemote(current)
     } catch (error) { showError('读取磁盘版本失败', error) }
   }
@@ -95,7 +123,7 @@ const PlotSketchEditor: React.FC<PlotSketchEditorProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [])
 
-  const currentIndex = sequence.findIndex(item => item.id === sketch.id)
+  const currentIndex = sequence.findIndex(item => item.id === path)
   const previous = currentIndex > 0 ? sequence[currentIndex - 1] : null
   const next = currentIndex >= 0 && currentIndex < sequence.length - 1 ? sequence[currentIndex + 1] : null
 
@@ -103,7 +131,7 @@ const PlotSketchEditor: React.FC<PlotSketchEditorProps> = ({
     try {
       await document?.flush()
       acceptPlotCommit(await window.electronAPI.plotSketchDelete(rootPath, {
-        id: sketch.id,
+        id: document?.key ?? path,
         expectedDigest: document?.baseline.version ?? sketch.digest,
       }), rootPath)
       if (document) document.rebase({ value: document.value, version: document.baseline.version }, true)
@@ -125,7 +153,7 @@ const PlotSketchEditor: React.FC<PlotSketchEditorProps> = ({
     try {
       await saveRef.current()
       if (document?.dirty) throw new Error('当前草图尚未成功保存，请稍后重试')
-      const currentPosition = activeChain.sketchIds.indexOf(sketch.id)
+      const currentPosition = activeChain.sketchIds.indexOf(path)
       const result = acceptPlotCommit(await window.electronAPI.plotSketchCreate(rootPath, {
         chainId: activeChain.id,
         title: nextSketchTitle(library, activeChain.id), content: '', type: '剧情',
@@ -197,7 +225,7 @@ const PlotSketchEditor: React.FC<PlotSketchEditorProps> = ({
             {saveError && <div className="mt-2 flex flex-wrap gap-2"><Button onClick={() => void saveRef.current()}>重试</Button><Button onClick={() => void inspectConflict()}>查看磁盘版本</Button></div>}
             {remote && document && <details open><summary>磁盘版本（可对照编辑区合并）</summary><p>{remote.title} · {remote.type}</p><pre className="whitespace-pre-wrap">{remote.content}</pre><Button onClick={() => { document.rebase({ value: { title: remote.title, content: remote.content, type: remote.type }, version: remote.digest }); setRemote(null) }}>保留本地文本并合并</Button><Button onClick={() => { document.rebase({ value: { title: remote.title, content: remote.content, type: remote.type }, version: remote.digest }, true); setRemote(null) }}>使用磁盘版本</Button></details>}
           </div>
-          <MarkdownEditor key={sketch.id} editRevision={document?.editRevision} onComposingChange={composing => document?.setComposing(composing)} content={content} onChange={setContent} preferences={preferences} rootPath={rootPath} filePath={sketch.path} bgImage={bgImage} readOnly={!document?.loaded} editorLabel="草图 Markdown 正文" onBlur={() => { if (dirty) void saveRef.current() }} />
+          <MarkdownEditor sessionId={editorId} editRevision={document?.editRevision} onComposingChange={composing => document?.setComposing(composing)} content={content} onChange={setContent} preferences={preferences} rootPath={rootPath} filePath={path} bgImage={bgImage} readOnly={!document?.loaded} editorLabel="草图 Markdown 正文" onBlur={() => { if (dirty) void saveRef.current() }} />
 
           <footer className="plot-sketch-footer flex items-center justify-between border-t" style={{ borderColor: 'var(--aw-border)' }}>
             <Button

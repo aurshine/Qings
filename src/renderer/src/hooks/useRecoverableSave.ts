@@ -15,6 +15,14 @@ export function acquireDocumentSession<T>(root: string, key: string, create: () 
   return session
 }
 
+export function relocateDocumentSession<T>(document: DocumentSession<T>, key: string) {
+  if (document.key === key) return
+  const previous = JSON.stringify([document.root, document.key])
+  if (documents.get(previous) === document) documents.delete(previous)
+  document.relocateDraft(key)
+  documents.set(JSON.stringify([document.root, key]), document as DocumentSession<unknown>)
+}
+
 export function observeDocument<T>(document: DocumentSession<T>, redraw: () => void) {
   let previous = ''
   const update = () => {
@@ -90,9 +98,10 @@ export async function releaseProjectDocuments(root: string, stillInactive = () =
   // Commit teardown only after every session is durable. A failure or reactivation
   // must not leave some still-owned sessions with their autosave suspended.
   if (!stillInactive()) return
-  for (const [identity, document] of owned) {
+  for (const [, document] of owned) {
     document.suspend()
     activeSaves.delete(document)
+    const identity = JSON.stringify([document.root, document.key])
     if (documents.get(identity) === document) documents.delete(identity)
   }
 }

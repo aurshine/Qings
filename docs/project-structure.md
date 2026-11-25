@@ -46,7 +46,7 @@ flowchart LR
 | 功能入口 | 工作台使用的接口和功能边界 |
 | --- | --- |
 | `src/renderer/src/features/editor/index.ts` | FileExplorer、WritingWorkspace、WritingPreferencesPanel 和 useManuscript 提供文件导航、正文和排版。共享 DocumentSession 持有工作副本。[Markdown 编辑器](live-markdown-editor-design.md) |
-| `src/renderer/src/features/plot/index.ts` | PlotSketchExplorer、PlotSketchWorkspace、PlotSketchReader 和 usePlotNavigation 管理草图的导航、编辑与只读阅读 |
+| `src/renderer/src/features/plot/index.ts` | PlotSketchExplorer、PlotSketchWorkspace、PlotSketchReader 和 usePlotNavigation 管理草图的导航、编辑与只读阅读。导航保留编辑会话标识，草图改名后切换选中地址和文档会话的保存地址 |
 | `src/renderer/src/features/creative-rules/index.ts` | MemoryExplorer、CreativeRulesWorkspace 和 useCreativeMemory 提供记忆文档选择和编辑 |
 | `src/renderer/src/features/skills/index.ts` | SkillExplorer、SkillWorkspace 和 useSkillManagement 提供 Skill 列表、创建、默认正文阅读、资料切换、编辑及保存刷新。列表刷新按钮负责确认并触发内置 Skill 更新，资源变更事件驱动列表与文件重读 |
 | `src/renderer/src/features/chat/index.ts` | ChatExplorer、ChatDialog 和 useChatNavigation 提供会话选择与写作助手。聊天输入通过 `ElectronAPI.listResourceDirectory(path, projectRef)` 按当前目录补全虚拟路径。`mentionResolver.ts` 将工作台交接的选区及来源路径嵌入本轮输入。`src/renderer/src/features/chat/lifecycle.ts` 提供等待或停止该项目聊天的生命周期入口 |

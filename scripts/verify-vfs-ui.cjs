@@ -19,11 +19,19 @@ async function main() {
   fs.writeFileSync(path.join(profile, 'last-project.json'), JSON.stringify({ path: project }))
   let closeSender
   let rejectBundledSkillUpdate = false
+  let holdSketchUpdate = false
+  let releaseSketchUpdate
   globalThis.__vfsUI = {
     getPath: () => profile, getAppPath: () => process.cwd(),
     handle(channel, handler) {
-      ipcMain.handle(channel, (event, ...args) => {
+      ipcMain.handle(channel, async (event, ...args) => {
         if (channel === 'skill:updateBundled' && rejectBundledSkillUpdate) throw new Error('模拟 Skill 更新失败')
+        if (channel === 'plotSketch:update' && holdSketchUpdate) {
+          holdSketchUpdate = false
+          const reply = await handler(event, ...args)
+          await new Promise(resolve => { releaseSketchUpdate = resolve })
+          return reply
+        }
         return handler(event, ...args)
       })
     },
@@ -410,6 +418,50 @@ async function main() {
   await until(persistedColumn(sketch.ids[0]) + '.then(column => column === 2)')
   await run(button('剧情草图') + '.click()')
   await until('(' + sketchEditor + ')?.state.selection.main.head === 2')
+  const titleInput = "document.querySelector('input[aria-label=\"草图标题\"]')"
+  const renameSketch = title => run(`(() => {
+    const input = ${titleInput}
+    input.focus()
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(title)})
+    input.dispatchEvent(new InputEvent('input', { bubbles: true }))
+  })()`)
+  const readSketch = address => `window.electronAPI.plotSketchRead(${input}, ${JSON.stringify(address)})`
+  const readSketchDraft = address => `window.electronAPI.readEditorDraft(${input}, ${JSON.stringify(address)})`
+  const firstRename = '/sketch/主线/重逢.md'
+  const secondRename = '/sketch/主线/再会.md'
+  await run(`window.sketchBeforeRename = ${sketchEditor}; window.titleBeforeRename = ${titleInput}`)
+  holdSketchUpdate = true
+  await renameSketch('重逢')
+  await until(`window.electronAPI.plotSketchList(${input}).then(result => result.sketches.some(item => item.id === ${JSON.stringify(firstRename)}))`)
+  // Give the renderer a frame to apply the library notification while the reply is held.
+  await run('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))')
+  try {
+    assert.equal(await run(`(${sketchEditor}) === window.sketchBeforeRename && document.activeElement === window.titleBeforeRename`), true,
+      'The editor and title focus must survive a rename before its save reply arrives')
+    await renameSketch('再会')
+    await run(`(${sketchEditor}).dispatch({changes:{from:7,insert:"，继续写"}})`)
+  } finally {
+    releaseSketchUpdate?.()
+  }
+  await until(`${readSketch(secondRename)}.then(result => result.content === "草图正文已保存，继续写").catch(() => false)`)
+  await until(`${readSketchDraft(secondRename)}.then(draft => draft === null)`)
+  assert.equal(await run(`(${sketchEditor}) === window.sketchBeforeRename && (${sketchEditor}).state.selection.main.head === 2 && document.activeElement === window.titleBeforeRename`), true,
+    'Consecutive saves must preserve the editor instance, caret and title focus')
+  const listAfterRename = await run(`window.electronAPI.plotSketchList(${input})`)
+  assert.deepEqual(listAfterRename.chains.find(item => item.id === chain.id).sketchIds, [secondRename])
+  assert.equal(await run(readSketchDraft(sketch.ids[0])), null)
+  await until(persistedColumn(secondRename) + '.then(column => column === 2)')
+
+  await run(`window.electronAPI.plotSketchCreate(${input}, {chainId:${JSON.stringify(chain.id)}, title:"已占用", content:"另一张草图"})`)
+  await renameSketch('已占用')
+  await until(`${titleInput}?.getAttribute('aria-invalid') === 'true'`)
+  assert.equal(await run(`${readSketchDraft(secondRename)}.then(raw => JSON.parse(raw).value.title)`), '已占用')
+  assert.equal(await run(`${titleInput}.value === '已占用' && (${sketchEditor}) === window.sketchBeforeRename`), true)
+  await renameSketch('再会')
+  await until(`${titleInput}?.getAttribute('aria-invalid') === 'false'`)
+  await run(`(${sketchEditor}).contentDOM.dispatchEvent(new KeyboardEvent('keydown', {key:'z', ctrlKey:true, bubbles:true, cancelable:true}))`)
+  await until(`(${sketchEditor}).state.sliceDoc() === "草图正文已保存"`)
+  await until(`${readSketch(secondRename)}.then(result => result.content === "草图正文已保存")`)
   await run(button('作品长期记忆') + '.click()')
   await until('(' + memoryEditor + ')?.state.sliceDoc() === "记忆正文"')
   await setCaret(memoryEditor, 3)

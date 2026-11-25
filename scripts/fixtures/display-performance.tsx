@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { flushSync } from 'react-dom'
 import { PlotSketchReader } from '../../src/renderer/src/features/plot/PlotSketchReader'
 import { PlotSketchWorkspace } from '../../src/renderer/src/features/plot/PlotSketchWorkspace'
+import { usePlotNavigation } from '../../src/renderer/src/features/plot/usePlotNavigation'
 import { characterCount } from '../../src/shared/character-count'
 import { writingSourceLineCount } from '../../src/renderer/src/components/writing-layout'
 import type { ProjectResourceSnapshot } from '../../src/shared/project-ref'
@@ -44,12 +45,12 @@ function Fixture() {
   const [value, setValue] = useState(library)
   const [active, setActive] = useState(true)
   const [fullPage, changeFullPage] = useState(false)
-  const [selected, setSelected] = useState<string | null>(null)
+  const { workspace } = usePlotNavigation(root, false, () => true)
   setFullPage = changeFullPage
   setFixtureActive = setActive
   setFixtureLibrary = setValue
   return <div style={{ width: fullPage ? 900 : 380, height: 700, display: active ? 'flex' : 'none' }}>{fullPage
-    ? <PlotSketchWorkspace rootPath={root} library={value} scope={{ kind: 'chain', chainId: 'chain_long' }} selectedSketchId={selected} onSketchSelect={setSelected} />
+    ? <PlotSketchWorkspace {...workspace} library={value} scope={{ kind: 'chain', chainId: 'chain_long' }} />
     : <PlotSketchReader rootPath={root} library={value} active={active} />}</div>
 }
 window.verifyFullPagePerformance = async () => {
