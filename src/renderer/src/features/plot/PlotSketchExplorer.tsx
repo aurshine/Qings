@@ -175,7 +175,7 @@ export const PlotSketchExplorer: React.FC<PlotSketchExplorerProps> = ({
                 const after = event.clientY > event.currentTarget.getBoundingClientRect().top + event.currentTarget.getBoundingClientRect().height / 2
                 ids.splice(ids.indexOf(chain.id) + (after ? 1 : 0), 0, draggedChain)
                 if (ids.every((id, index) => id === library.chains[index].id)) return
-                void plotDigest(library!.chains)
+                void plotDigest(library.chains.map(item => item.id))
                   .then(expectedDigest => window.electronAPI.plotSketchConfigureChains(rootPath, { orderedChainIds: ids, expectedDigest }))
                   .then(reply => acceptPlotCommit(reply, rootPath))
                   .catch(error => showError('更新剧情草图标记失败', error))

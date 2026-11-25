@@ -56,7 +56,14 @@ async function refreshPlotLibrary(root: string, revision?: number): Promise<Proj
 }
 function acceptPlotDelta(delta: ProjectResourceSnapshot<PlotSketchDelta>): void {
   const state = entry(delta.projectRef)
-  if (delta.resourceId !== 'plot-library' || !state.plot || delta.revision < state.plot.revision) return
+  if (delta.resourceId !== 'plot-library' || delta.revision < (state.plot?.revision ?? -1)) return
+  if (!('sketches' in delta) && state.loading) {
+    // Preserve other changes from a full read already in progress before applying an order-only update.
+    const apply = () => { if (libraries.get(delta.projectRef) === state) acceptPlotDelta(delta) }
+    void state.loading.then(apply, apply)
+    return
+  }
+  if (!state.plot) return
   const next = { ...applyPlotDelta(state.plot, delta), projectRef: delta.projectRef, resourceId: 'plot-library', revision: delta.revision }
   if (JSON.stringify(next) === JSON.stringify(state.plot)) return
   state.generation++
@@ -82,7 +89,13 @@ export function usePlotLibrary(root: string | null, loadPlot: boolean) {
     const loaded = () => loadPlot || !!entry(root).plot || !!entry(root).loading
     const focus = () => { if (loaded()) refresh() }
     if (loadPlot) void loadPlotLibrary(root).catch(error => { if (active) showError('读取剧情草图列表失败', error) })
-    const dispose = window.electronAPI.onAiResourceChanged(event => { if (event.projectRef === root && event.scope === 'plot' && loaded()) refresh(event.revision) })
+    const dispose = window.electronAPI.onAiResourceChanged(event => {
+      if (event.projectRef !== root || event.scope !== 'plot' || !loaded()) return
+      const state = entry(root)
+      if (event.plotOrder && (state.plot || state.loading)) {
+        acceptPlotDelta({ ...event.plotOrder, projectRef: root, resourceId: 'plot-library', revision: event.revision })
+      } else refresh(event.revision)
+    })
     window.addEventListener('focus', focus)
     return () => { active = false; dispose(); window.removeEventListener('focus', focus) }
   }, [root, loadPlot])

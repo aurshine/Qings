@@ -21,15 +21,25 @@ async function main() {
   let rejectBundledSkillUpdate = false
   let holdSketchUpdate = false
   let releaseSketchUpdate
+  let holdPlotOrder = false
+  let releasePlotOrder
+  let plotListCalls = 0
   globalThis.__vfsUI = {
     getPath: () => profile, getAppPath: () => process.cwd(),
     handle(channel, handler) {
       ipcMain.handle(channel, async (event, ...args) => {
+        if (channel === 'plotSketch:list') plotListCalls++
         if (channel === 'skill:updateBundled' && rejectBundledSkillUpdate) throw new Error('模拟 Skill 更新失败')
         if (channel === 'plotSketch:update' && holdSketchUpdate) {
           holdSketchUpdate = false
           const reply = await handler(event, ...args)
           await new Promise(resolve => { releaseSketchUpdate = resolve })
+          return reply
+        }
+        if (holdPlotOrder && (channel === 'plotSketch:configureChains' || channel === 'plotSketch:setChainOrder')) {
+          holdPlotOrder = false
+          const reply = await handler(event, ...args)
+          await new Promise(resolve => { releasePlotOrder = resolve })
           return reply
         }
         return handler(event, ...args)
@@ -462,6 +472,32 @@ async function main() {
   await run(`(${sketchEditor}).contentDOM.dispatchEvent(new KeyboardEvent('keydown', {key:'z', ctrlKey:true, bubbles:true, cancelable:true}))`)
   await until(`(${sketchEditor}).state.sliceDoc() === "草图正文已保存"`)
   await until(`${readSketch(secondRename)}.then(result => result.content === "草图正文已保存")`)
+
+  await run(`window.electronAPI.plotSketchCreateChain(${input}, {title:'支线'})`)
+  const chainRows = "Array.from(document.querySelectorAll('.plot-chain-row'))"
+  const chainRow = title => `${chainRows}.find(row => row.querySelector('button span')?.textContent === ${JSON.stringify(title)})`
+  await until(`Boolean(${chainRow('支线')})`)
+  await run(`${chainRow('主线')}.querySelector('button').click()`)
+  const sketchCards = "Array.from(document.querySelectorAll('.plot-sketch-list .plot-card'))"
+  const sketchCard = title => `${sketchCards}.find(card => card.querySelector('.plot-card-title').textContent === ${JSON.stringify(title)})`
+  await until(`${sketchCards}.length === 2 && ${sketchCard('已占用')}.draggable`)
+  const dragBefore = async (source, target, ready) => {
+    const calls = plotListCalls
+    holdPlotOrder = true
+    await run(`${source}.dispatchEvent(new DragEvent('dragstart', {bubbles:true, cancelable:true, dataTransfer:new DataTransfer()}))`)
+    await run(`(() => {
+      const target = ${target}
+      target.dispatchEvent(new DragEvent('drop', {bubbles:true, cancelable:true, dataTransfer:new DataTransfer(), clientY:target.getBoundingClientRect().top + 1}))
+    })()`)
+    await until(ready)
+    assert.equal(plotListCalls, calls, 'Plot reordering must update the UI from its notification without reloading the library')
+    assert.equal(typeof releasePlotOrder, 'function', 'The renderer must show the new order before the commit reply is released')
+    releasePlotOrder()
+    releasePlotOrder = undefined
+  }
+  await dragBefore(chainRow('支线'), chainRow('主线'), `${chainRows}[0] === ${chainRow('支线')}`)
+  await dragBefore(sketchCard('已占用'), sketchCard('再会'), `${sketchCards}[0] === ${sketchCard('已占用')}`)
+
   await run(button('作品长期记忆') + '.click()')
   await until('(' + memoryEditor + ')?.state.sliceDoc() === "记忆正文"')
   await setCaret(memoryEditor, 3)

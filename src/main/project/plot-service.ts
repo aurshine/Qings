@@ -89,8 +89,8 @@ export async function searchPlotSketches(root: string, input: { query: string; c
   return { ids: [...new Set(response.hits.map(hit => hit.path))], incomplete: response.errors.map(error => error.path) }
 }
 
-async function mutate(root: string, action: (tx: ResourceTransaction) => Promise<PlotChange>): Promise<PlotMutation> {
-  const { value, changed } = await changeResources(root, [SKETCH_ROOT], async tx => {
+function mutate(root: string, action: (tx: ResourceTransaction) => Promise<PlotChange>): Promise<PlotMutation> {
+  return commitPlot(root, async tx => {
     const before = await library(tx)
     const result = await action(tx)
     const after = await library(tx)
@@ -104,13 +104,21 @@ async function mutate(root: string, action: (tx: ResourceTransaction) => Promise
         deletedIds: [...prior.keys()].filter(id => !current.has(id)), chainOrder: after.chains.map(item => item.id) },
     }
   })
+}
+
+async function commitPlot(root: string, action: (tx: ResourceTransaction) => Promise<PlotChange & { delta: PlotSketchDelta }>): Promise<PlotMutation> {
+  const { value, changed } = await changeResources(root, [SKETCH_ROOT], action)
   const { kind, resourceId, ...result } = value
+  const { delta } = result
+  const libraryDelta = 'sketches' in delta ? delta : undefined
   return {
     value: { ...result, status: changed ? 'committed' : 'unchanged' },
     change: changed ? {
       scope: 'plot', kind, resourceId: result.sketch?.id ?? result.chain?.id ?? resourceId ?? PLOT_LIBRARY_RESOURCE_ID,
-      resourceIds: [...result.delta.sketches.map(item => item.id), ...result.delta.chains.map(item => item.id), ...result.delta.deletedIds],
+      resourceIds: libraryDelta ? [...libraryDelta.sketches.map(item => item.id), ...libraryDelta.chains.map(item => item.id), ...libraryDelta.deletedIds]
+        : result.chain ? [result.chain.id] : [],
       path: result.sketch?.path ?? SKETCH_ROOT,
+      ...('sketches' in delta ? {} : { plotOrder: delta }),
     } : undefined,
   }
 }
@@ -194,24 +202,29 @@ export function deletePlotSketchChain(root: string, input: { id: string; expecte
 
 export function setPlotSketchChainOrder(root: string, input: { chainId: string; orderedSketchIds: string[]; expectedDigest: string }) {
   const address = sketchAddress(input.chainId, 'directory')
-  return mutate(root, async tx => {
+  if (!Array.isArray(input.orderedSketchIds)) throw new VfsError('INVALID_FORMAT', '草图顺序无效')
+  const ids = input.orderedSketchIds.map(id => sketchAddress(id, 'file'))
+  const moved = ids.filter(id => parentPath(id) !== address)
+  const reorder = async (tx: ResourceTransaction) => {
     checkDigest(await tx.snapshot(address), input.expectedDigest)
-    if (!Array.isArray(input.orderedSketchIds)) throw new VfsError('INVALID_FORMAT', '草图顺序无效')
-    for (const from of input.orderedSketchIds) {
-      sketchAddress(from, 'file')
-      if (parentPath(from) !== address) await tx.move(from, childPath(address, basename(from)))
-    }
-    await tx.order(address, input.orderedSketchIds.map(basename))
-    return { kind: 'structure', chain: await chain(tx, address) }
+    for (const from of moved) await tx.move(from, childPath(address, basename(from)))
+    await tx.order(address, ids.map(basename))
+    return chain(tx, address)
+  }
+  if (moved.length) return mutate(root, async tx => ({ kind: 'structure', chain: await reorder(tx) }))
+  return commitPlot(root, async tx => {
+    const updated = await reorder(tx)
+    return { kind: 'structure', chain: updated, delta: { chain: updated } }
   })
 }
 
 export function configurePlotChains(root: string, input: { orderedChainIds?: string[]; expectedDigest: string }) {
-  return mutate(root, async tx => {
-    const current = (await library(tx)).chains
+  return commitPlot(root, async tx => {
+    const current = (await tx.snapshot(SKETCH_ROOT)).children.map(item => childPath(SKETCH_ROOT, item.name))
     if (sha256Hex(JSON.stringify(current)) !== input.expectedDigest) throw new VfsError('CONFLICT', '剧情链列表已变化')
     if (!Array.isArray(input.orderedChainIds)) throw new VfsError('INVALID_FORMAT', '剧情链顺序无效')
-    await tx.order(SKETCH_ROOT, input.orderedChainIds.map(id => basename(sketchAddress(id, 'directory'))))
-    return { kind: 'structure' }
+    const chainOrder = input.orderedChainIds.map(id => sketchAddress(id, 'directory'))
+    await tx.order(SKETCH_ROOT, chainOrder.map(basename))
+    return { kind: 'structure', delta: { chainOrder } }
   })
 }

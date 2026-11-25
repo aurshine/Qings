@@ -9,7 +9,8 @@ const { changeResources, configureProjectVfs, getProjectVfs, releaseProjectVfs, 
 const { readManuscript, saveManuscript } = require('../src/main/project/manuscript-service.ts')
 const { createTreeEntry, moveTreeEntry, projectTree, renameTreeEntry, reorderFiles } = require('../src/main/project/file-tree-service.ts')
 const { listMemoryDocuments, readCreativeMemory, readMemoryForPrompt, saveCreativeMemory } = require('../src/main/project/memory-service.ts')
-const { listPlotSketches, createPlotSketchChain, createPlotSketch, updatePlotSketch } = require('../src/main/project/plot-service.ts')
+const { listPlotSketches, createPlotSketchChain, createPlotSketch, updatePlotSketch, configurePlotChains, setPlotSketchChainOrder } = require('../src/main/project/plot-service.ts')
+const { sha256Hex } = require('../src/main/desktop/content-hash.ts')
 const { setVfsSkillEnabled, listVfsSkills } = require('../src/main/project/skill-service.ts')
 const { beginTurnChanges, clearTurnChanges, getTurnChangeSummary, readTurnChangeFile } = require('../src/main/project/turn-change-store.ts')
 const { ProjectSkillResources } = require('../src/main/llm/registry/skill-registry.ts')
@@ -124,6 +125,47 @@ async function verifyCore() {
   assert.equal(raw(root, 'mounted/renamed.md'), before, 'Explicit store must recreate a missing resident file')
   await pool.close()
   await reject(() => pool.read('/nested/renamed.md'), 'CONFLICT')
+}
+
+async function verifyPlotOrder() {
+  const root = folder('plot-order')
+  const pool = await getProjectVfs(root)
+  const { chain: main } = (await createPlotSketchChain(root, { title: '主线' })).value
+  const { chain: side } = (await createPlotSketchChain(root, { title: '支线' })).value
+  const { sketch: first } = (await createPlotSketch(root, { chainId: main.id, title: '开始', content: '第一段' })).value
+  const { sketch: second } = (await createPlotSketch(root, { chainId: main.id, title: '结束', content: '第二段' })).value
+  const { sketch: extra } = (await createPlotSketch(root, { chainId: side.id, title: '插曲', content: '第三段' })).value
+  const { chains } = await listPlotSketches(root)
+  const reads = []
+  pool.mount('/sketch', '.Qings/vfs/sketch').prepare_read_hook = address => { reads.push(address) }
+  const order = { chainId: main.id, orderedSketchIds: [second.id, first.id], expectedDigest: chains[0].digest }
+  const reordered = await setPlotSketchChainOrder(root, order)
+  assert(reads.every(address => address === '/sketch' || address === main.id), `Within-chain reorder read unrelated resources: ${reads.join(', ')}`)
+  assert.equal(reordered.value.status, 'committed')
+  assert.deepEqual(reordered.value.chain.sketchIds, order.orderedSketchIds)
+  assert.deepEqual(reordered.change.plotOrder, { chain: reordered.value.chain })
+  await reject(() => setPlotSketchChainOrder(root, order), 'CONFLICT')
+  const currentOrder = { ...order, expectedDigest: reordered.value.chain.digest }
+  await reject(() => setPlotSketchChainOrder(root, { ...currentOrder, orderedSketchIds: [second.id, second.id] }), 'INVALID_FORMAT')
+  assert.equal((await setPlotSketchChainOrder(root, currentOrder)).value.status, 'unchanged')
+
+  reads.length = 0
+  const configure = { orderedChainIds: [side.id, main.id], expectedDigest: sha256Hex(JSON.stringify([main.id, side.id])) }
+  const configured = await configurePlotChains(root, configure)
+  assert(reads.every(address => address === '/sketch'), `Chain reorder read unrelated resources: ${reads.join(', ')}`)
+  assert.equal(configured.value.status, 'committed')
+  assert.deepEqual(configured.change.plotOrder, { chainOrder: configure.orderedChainIds })
+  await reject(() => configurePlotChains(root, configure), 'CONFLICT')
+  await releaseProjectVfs(root)
+
+  const persisted = await listPlotSketches(root)
+  assert.deepEqual(persisted.chains.map(chain => chain.id), configure.orderedChainIds)
+  assert.deepEqual(persisted.chains[1].sketchIds, order.orderedSketchIds)
+  const moved = await setPlotSketchChainOrder(root, { ...currentOrder, orderedSketchIds: [second.id, extra.id, first.id] })
+  assert.deepEqual(moved.value.chain.sketchIds, [second.id, '/sketch/主线/插曲.md', first.id])
+  assert.deepEqual(moved.value.delta.deletedIds, [extra.id])
+  assert.equal((await (await getProjectVfs(root)).read('/sketch/主线/插曲.md')).text, '第三段')
+  await releaseProjectVfs(root)
 }
 
 async function verifyProject() {
@@ -428,6 +470,7 @@ async function main() {
   verifyMountPaths()
   await verifyCore()
   await verifyRenameOrder()
+  await verifyPlotOrder()
   await verifyProject()
   await verifyRecovery()
   await verifyMovePublication()

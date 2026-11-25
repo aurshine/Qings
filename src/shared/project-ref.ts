@@ -1,3 +1,5 @@
+import type { PlotSketchOrder } from './app-contracts'
+
 /** Opaque mount identity issued by project:setCurrentPath, authorized for this app run.
  * Paths selected by a dialog are candidates until the main process opens them.
  */
@@ -22,6 +24,7 @@ export interface ResourceChange {
   path?: string
   previousPath?: string
   resourceIds?: string[]
+  plotOrder?: PlotSketchOrder
 }
 
 export type ProjectResourceChange = ResourceChange & ProjectResourceIdentity

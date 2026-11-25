@@ -43,7 +43,9 @@ export interface PlotSketchLibrary {
   chains: PlotSketchChain[]
 }
 
-export interface PlotSketchDelta {
+export type PlotSketchOrder = { chainOrder: string[] } | { chain: PlotSketchChain }
+
+export type PlotSketchDelta = PlotSketchOrder | {
   sketches: PlotSketchSummary[]
   chains: PlotSketchChain[]
   deletedIds: string[]

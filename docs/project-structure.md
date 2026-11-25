@@ -29,7 +29,7 @@ flowchart LR
 | IPC 与桥 | `src/shared/electron-api.ts` 定义 renderer 可调用的 `ElectronAPI`。`src/preload/index.ts` 发送具名请求并提供可独立解除的订阅。`src/main/ipc/` 转发授权后的操作并包装结果 | 资源写入由 `src/main/ipc/publish-resource-mutation.ts` 消费服务的变更结果。[桌面安全与生命周期](desktop-security-design.md) |
 | VFS 与资源提交 | `src/main/project/vfs/index.ts` 提供挂载、资源查询与事务。`src/main/project/project-vfs.ts` 按项目装配四区、容量和领域规则。`src/main/project/project-commit.ts` 持有磁盘提交队列和恢复，已有文件的覆盖由 `src/main/desktop/replace-resource-file.ts` 执行 | 领域服务与获准的 Agent 工具统一消费。`ResourceMutation<T>` 描述业务结果及可选变更。[VFS 设计](vfs-module-design.md) |
 | 文件树与文稿 | `src/main/project/file-tree-service.ts` 提供文件树、全 VFS 的直接目录成员、创建、移动、复制、删除、排序和定位。`src/main/project/manuscript-service.ts` 提供正文读写、签名查询、字面量搜索和另存 | `src/main/ipc/files.ts` 与 `src/main/ipc/manuscripts.ts` 对接文件面板和文稿页。useManuscript 通过签名查询识别已删除文稿并结束当前会话，也接收文件右键菜单的另存请求。[界面功能与协作接口](#界面功能与协作接口) |
-| 草图与剧情链 | `src/main/project/plot-service.ts` 提供库列表、详情、搜索、链和草图的操作，写入结果带提交状态和增量 | `src/main/ipc/sketches.ts` 和 plot 功能消费。Agent 用项目资源工具检索和读取草图。[剧情草图](plot-design.md) |
+| 草图与剧情链 | `src/main/project/plot-service.ts` 提供库列表、详情、搜索、链和草图的操作，写入结果带提交状态和增量 | `src/main/ipc/sketches.ts` 和 plot 功能消费。纯重排的顺序增量随资源通知更新界面缓存。Agent 用项目资源工具检索和读取草图。[剧情草图](plot-design.md) |
 | 长期记忆 | `src/main/project/memory-service.ts` 提供主题列表、读写、批量变更和本轮简报读取 | 记忆工作区读写主题，`conversation-turn.ts` 读取完整简报。[作品长期记忆](memory-design.md) |
 | Skill 管理 | `src/main/project/skill-service.ts` 提供定义、参考资料、结构版本、调用开关和内置更新 | `src/main/ipc/skills.ts` 对接 UI，`src/main/llm/registry/skill-registry.ts` 对接本轮 Agent。[Agent、Skills 与子任务](agent-architecture.md) |
 | 搜索和计数 | `src/main/project/search/project-search-service.ts` 提供有范围约束的正则搜索及字面量入口。`src/main/project/vfs-statistics.ts` 提供正文统计 | 侧栏、草图和工具复用查询，搜索与统计从 VFS 正文快照读取。[资源检索与统计](resource-search-design.md) |

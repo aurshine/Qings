@@ -1,6 +1,11 @@
 import type { PlotSketchDelta, PlotSketchLibrary } from './app-contracts'
 
 export function applyPlotDelta(library: PlotSketchLibrary, delta: PlotSketchDelta): PlotSketchLibrary {
+  if ('chain' in delta) return { ...library, chains: library.chains.map(chain => chain.id === delta.chain.id ? delta.chain : chain) }
+  if (!('sketches' in delta)) {
+    const chains = new Map(library.chains.map(chain => [chain.id, chain]))
+    return { ...library, chains: delta.chainOrder.map(id => chains.get(id)!).filter(Boolean) }
+  }
   const deleted = new Set(delta.deletedIds)
   const existingIds = new Set(library.sketches.map(item => item.id))
   const sketches = new Map(library.sketches.filter(item => !deleted.has(item.id)).map(item => [item.id, item]))
