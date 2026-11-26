@@ -68,9 +68,6 @@ function resolvePalette(definition: AppThemeDefinition) {
   const action = ensureWhiteContrast(accent)
 
   const status = (color: string) => readableAccent(color, textSurface, foreground)
-  const categories = isDark
-    ? { plot: '#FF9FBA', setting: '#76DFCD', idea: '#F6CF78' }
-    : { plot: '#932650', setting: '#145F56', idea: '#764500' }
 
   return {
     border: `color-mix(in srgb, ${foreground} ${isDark ? 18 : 22}%, transparent)`,
@@ -87,9 +84,6 @@ function resolvePalette(definition: AppThemeDefinition) {
     success: status(definition.overrides?.success ?? (isDark ? '#8FB996' : '#52745A')),
     warning: status(definition.overrides?.warning ?? (isDark ? '#D6A45E' : '#9A6A32')),
     danger: status(definition.overrides?.danger ?? (isDark ? '#D98782' : '#A14F4B')),
-    plot: status(categories.plot),
-    setting: status(categories.setting),
-    idea: status(categories.idea),
     secondary: definition.overrides?.secondary ? readableAccent(definition.overrides.secondary, textSurface, foreground) : mutedText(foreground, textSurface, 0.72),
     tertiary: definition.overrides?.tertiary ? readableAccent(definition.overrides.tertiary, textSurface, foreground) : mutedText(foreground, textSurface, 0.62),
     accent,
@@ -145,9 +139,6 @@ export function themeVariables(theme: AppTheme) {
     '--aw-success': palette.success,
     '--aw-warning': palette.warning,
     '--aw-danger': palette.danger,
-    '--aw-category-plot': palette.plot,
-    '--aw-category-setting': palette.setting,
-    '--aw-category-idea': palette.idea,
   }
 }
 

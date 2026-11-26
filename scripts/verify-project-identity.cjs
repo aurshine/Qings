@@ -19,9 +19,8 @@ async function main() {
       "import { registerProjectHandlers } from './src/main/ipc/project'",
       "import { registerFileHandlers } from './src/main/ipc/files'",
       "import { registerManuscriptHandlers } from './src/main/ipc/manuscripts'",
-      "import { registerSketchHandlers } from './src/main/ipc/sketches'",
       "import { registerSkillHandlers } from './src/main/ipc/skills'",
-      "registerProjectHandlers(); registerChatHandlers(); registerFileHandlers(); registerManuscriptHandlers(); registerSketchHandlers(); registerSkillHandlers()",
+      "registerProjectHandlers(); registerChatHandlers(); registerFileHandlers(); registerManuscriptHandlers(); registerSkillHandlers()",
     ].join('\n'), 'project-identity', {
       electron: [
         'export const app = { getPath: () => globalThis.identityVerification.sandbox, getAppPath: () => process.cwd() };',
@@ -34,7 +33,7 @@ async function main() {
     const first = path.join(sandbox, 'book-a'), second = path.join(sandbox, 'book-b'), external = path.join(sandbox, 'external')
     for (const root of [first, second, external]) fs.mkdirSync(root)
     for (const [channel, args] of [
-      ['fs:getDirectoryTree', [first, '/fiction']], ['fs:listResourceDirectory', [first, '/']], ['plotSketch:list', [first]], ['skill:listManaged', [first]],
+      ['fs:getDirectoryTree', [first, '/fiction']], ['fs:listResourceDirectory', [first, '/']], ['fs:getDirectoryTree', [first, '/backstage']], ['skill:listManaged', [first]],
       ['manuscript:read', ['/fiction/chapter.md', first]], ['project:editMemory', [first, []]], ['skill:updateBundled', [first]],
       ['ai:turnChangeSummary', [first, 'turn-a']], ['ai:turnChangeFile', [first, 'turn-a', '/fiction/chapter.md']],
     ]) await assert.rejects(invoke(channel, ...args), /项目尚未打开/)
@@ -44,7 +43,7 @@ async function main() {
     assert.match(a, /^project_[a-f0-9-]{36}$/)
     assert.deepEqual(await invoke('fs:getDirectoryTree', a, '/fiction'), [])
     const roots = await invoke('fs:listResourceDirectory', a, '/')
-    assert.deepEqual(roots.map(entry => entry.path).sort(), ['/fiction', '/memory', '/sketch', '/skill'])
+    assert.deepEqual(roots.map(entry => entry.path).sort(), ['/backstage', '/fiction', '/memory', '/skill'])
     assert(roots.every(entry => entry.kind === 'directory' && entry.path === '/' + entry.name))
     await assert.rejects(invoke('fs:listResourceDirectory', a, '/fiction/../'), /虚拟路径/)
     const image = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aNXsAAAAASUVORK5CYII='
@@ -75,7 +74,7 @@ async function main() {
     assert.equal(fs.existsSync(path.join(first, 'Volume One', '.directory.md')), false)
     assert.equal(fs.existsSync(path.join(first, 'chapter.md')), false)
     const pool = await production.getProjectVfs(production.requireOpenedProjectPath(a))
-    const prefix = '---\n# author comment\nrelated: /sketch/主线\n---\n'
+    const prefix = '---\n# author comment\nrelated: /backstage/主线\n---\n'
     await pool.edit(address, prefix + 'A')
     const initial = await invoke('manuscript:read', address, a)
     assert.equal(initial.resourceId, address)
@@ -128,7 +127,7 @@ async function main() {
     review.record([captured])
     review.finish('completed')
     assert.deepEqual(await invoke('ai:turnChangeSummary', a, 'turn-a'), {
-      id: 'turn-a', status: 'completed', files: [{ path: address, kind: 'modified' }],
+      id: 'turn-a', status: 'completed', files: [{ path: address, displayPath: address, kind: 'modified' }],
     })
     const b = await invoke('project:setCurrentPath', second)
     assert.notEqual(a, b)

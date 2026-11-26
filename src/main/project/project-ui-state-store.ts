@@ -58,6 +58,8 @@ function validState(value: unknown): value is StoredProjectUIState {
     }),
     editorViewStates: value => isRecord(value) && Object.keys(value).length <= 100
       && Object.entries(value).every(([address, entry]) => isDocumentAddress(address) && validEditorViewState(entry)),
+    lastBackstageFile: value => value === '' || (isDocumentAddress(value) && partitionOf(value) === 'backstage'),
+    lastMemoryFile: value => value === '' || (isDocumentAddress(value) && partitionOf(value) === 'memory'),
     lastActiveFile: value => value === '' || (isDocumentAddress(value) && partitionOf(value) === 'fiction'),
     chatModel: value => fields(value, { model: text, provider: text }),
   })

@@ -12,7 +12,7 @@ const cases = [
     { path: '/fiction/不存在.md', error: '资源访问失败：ENOENT' },
   ] } },
   { name: 'read', title: '列出目录', data: { summary: '资源读取结束：1 项成功，0 项失败', items: [{ kind: 'directory', path: '/memory', pagination: null, text: '---\nchildren:\n  - name: 资料甲.md\n    kind: file\n---\n' }] } },
-  { name: 'search', title: '搜索正文与草图', data: { summary: '已搜索授权资源', path: '/', query: '雨夜', hits: [{ path: '/fiction/第一章.md', line: 12, text: '雨夜，他听见门外的脚步声。'.repeat(30) }, { path: '/fiction/第一章.md', line: 19, text: '另一处命中' }, { path: '/fiction/第二章.md', line: 8, text: '第二章的命中' }], errors: [{ path: '/sketch', message: '草图分区暂时无法读取' }], pagination: { offset: 1, limit: 3, total: 8, reached_end: false } } },
+  { name: 'search', title: '搜索正文与草图', data: { summary: '已搜索授权资源', path: '/', query: '雨夜', hits: [{ path: '/fiction/第一章.md', line: 12, text: '雨夜，他听见门外的脚步声。'.repeat(30) }, { path: '/fiction/第一章.md', line: 19, text: '另一处命中' }, { path: '/fiction/第二章.md', line: 8, text: '第二章的命中' }], errors: [{ path: '/backstage', message: '草图分区暂时无法读取' }], pagination: { offset: 1, limit: 3, total: 8, reached_end: false } } },
   { name: 'edit', title: '修改失败', error: true, data: { summary: '工具调用失败', error: '修改失败：old_text 未在当前文件中找到。请重新读取目标片段后修改。\n目标：/fiction/第一章.md' } },
   { name: 'move', title: '移动正文', data: { summary: '已移动资源：/fiction/第一卷/第一章.md', path: '/fiction/第一章.md', completed_changes: [{ path: '/fiction/第一卷/第一章.md', previousPath: '/fiction/第一章.md', kind: 'structure' }] } },
   { name: 'subagent', title: '连续性核查', data: { agent: 'continuity-reviewer', report: '第二章与第四章对伤口位置的描述不一致，建议核对原文。\n'.repeat(80) } },

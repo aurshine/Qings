@@ -27,7 +27,7 @@
 
 [小说写作风格分析](../resources/ai/skills/fiction-style-analysis/SKILL.md) 从已读正文提取文风、写作习惯、叙事方式与故事风格，以跨场景证据、反例和适用范围解释审美机制。按请求把经过验证的结论整理成供续写或审稿参考的条件性规则。默认在对话中交付分析，保存由作者明确要求。内置定义默认关闭自动调用，可用 `/skill:fiction-style-analysis` 显式调用，或在 Skill 管理中开启后于新会话自动选用。
 
-工作台的 `SkillWorkspace` 默认展示用途与渲染后的 `SKILL.md`，阅读区与文件栏等宽。有附带资料时可以按相对路径切换文件。进入编辑后，定义的用途和正文共用一个恢复草稿及版本校验。页头菜单可添加资料或删除整个 Skill。添加时输入 Markdown 文件名，文件创建在该 Skill 的 `references/` 目录。删除单份资料从对应文件栏进入，删除前确认范围。
+工作台的 `SkillWorkspace` 默认展示用途与渲染后的 `SKILL.md`。用途在页头菜单左侧的可用空间内换行，阅读区与文件栏等宽。有附带资料时可以按相对路径切换文件。进入编辑后，定义的用途和正文共用一个恢复草稿及版本校验。页头菜单可添加资料或删除整个 Skill。添加时输入 Markdown 文件名，文件创建在该 Skill 的 `references/` 目录。删除单份资料从对应文件栏进入，删除前确认范围。
 
 ## 子任务协作
 
@@ -40,7 +40,7 @@
 | `video-director` | 表演与视听分镜、动作时长和剪辑接点 |
 | `video-producer` | 素材职责、版本依赖、生产顺序和交接 |
 
-当前角色使用 `search` 与 `read`，正文、草图、Skill 为只读，记忆权限为 `none`。工具对外接收 `agent` 和 `task`，每次等待一个独立任务。主会话在 `task` 给出问题、范围、版本、原文摘录与虚拟地址，子任务使用这份显式交接。
+当前角色使用 `search` 与 `read`，正文、企划、Skill 为只读，记忆权限为 `none`。工具对外接收 `agent` 和 `task`，每次等待一个独立任务。主会话在 `task` 给出问题、范围、版本、原文摘录与虚拟地址，子任务使用这份显式交接。
 
 `tools/subagent.ts` 与 `subagents/upstream/` 分派，`subagents/agent-access.ts` 计算角色申请与父工具和逐分区权限的交集。 `desktop/pi-subagent-process.ts` 用 Electron utilityProcess 启动 Pi CLI，`subagent-runtime.ts` 绑定同项目、同模型的宿主模型和工具桥。凭据留在父进程，子进程只启用批准工具，父会话持有原生记录及用量。
 

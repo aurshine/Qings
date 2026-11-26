@@ -214,11 +214,11 @@ function SkillDetail({ root, skill, snapshot, onSaved, onDeleted }: {
   const removingSkill = removal?.path === skillDirectory
   return <>
     <header className="skill-detail-heading">
-      <div>
+      <div className="min-w-0 flex-1">
         <h1 className="text-xl font-semibold">{skill.name}</h1>
         {description && <p className="skill-description-content aw-text-muted">{description}</p>}
       </div>
-      <div className="relative">
+      <div className="relative shrink-0">
         <IconButton ref={menuTrigger} label="Skill 管理操作" aria-haspopup="menu" aria-expanded={menuOpen}
           disabled={busy} onClick={() => setMenuOpen(open => !open)}><Ellipsis size={18} aria-hidden="true" /></IconButton>
         {menuOpen && <MenuSurface label="Skill 管理操作" triggerRef={menuTrigger} className="skill-actions" onClose={() => setMenuOpen(false)}>

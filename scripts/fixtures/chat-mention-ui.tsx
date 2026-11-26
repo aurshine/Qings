@@ -15,11 +15,11 @@ export async function verifyChatMentionUi() {
     ...folders.map(name => ({ name, path: `${path === '/' ? '' : path}/${name}`, kind: 'directory' as const })),
     ...files.map(name => ({ name, path: `${path}/${name}`, kind: 'file' as const })),
   ])
-  directory('/', ['fiction', 'sketch', 'skill', 'memory'])
+  directory('/', ['fiction', 'backstage', 'skill', 'memory'])
   directory('/fiction', ['有 空格'], ['第一章.md', '有 空格.md', '章节1.md', '1号资料.md', ...Array.from({ length: 20 }, (_, i) => `章节${i}.md`).filter(name => name !== '章节1.md')])
   directory('/fiction/有 空格', [], ['第@一章.md'])
-  directory('/sketch', ['主线'])
-  directory('/sketch/主线', [], ['开场.md'])
+  directory('/backstage', ['主线'])
+  directory('/backstage/主线', [], ['开场.md'])
   directory('/skill', ['demo'])
   directory('/skill/demo', [], ['SKILL.md'])
   directory('/memory', [], ['资料.md'])
@@ -27,7 +27,7 @@ export async function verifyChatMentionUi() {
   let waitForSketch: Promise<void> | undefined
   Object.assign(window, { electronAPI: {
     listResourceDirectory: async (path: string) => {
-      if (path === '/sketch') await waitForSketch
+      if (path === '/backstage') await waitForSketch
       return directories.get(path) ?? []
     },
     onAiResourceChanged: (callback: typeof notify) => { notify = callback; return () => { notify = undefined } },
@@ -148,7 +148,7 @@ export async function verifyChatMentionUi() {
   document.execCommand('delete')
   let finishSketch!: () => void
   waitForSketch = new Promise<void>(resolve => { finishSketch = resolve })
-  await startQuery('@/sketch/')
+  await startQuery('@/backstage/')
   document.execCommand('selectAll')
   await startQuery('@/memory/')
   finishSketch()
@@ -157,15 +157,15 @@ export async function verifyChatMentionUi() {
   document.execCommand('selectAll')
   document.execCommand('delete')
   await startQuery('@')
-  assert([...document.querySelectorAll('.chat-mention-option .font-medium')].map(node => node.textContent).join(' ') === '@selectedText @/fiction @/sketch @/skill @/memory', 'Root must show only VFS mounts and special references')
+  assert([...document.querySelectorAll('.chat-mention-option .font-medium')].map(node => node.textContent).join(' ') === '@selectedText @/fiction @/backstage @/skill @/memory', 'Root must show only VFS mounts and special references')
   document.querySelector<HTMLButtonElement>('[aria-label="展开 /skill"]')!.click()
   await tick()
   assert(editor.textContent === '@/skill/', 'Mouse expansion did not append a slash')
   await press('Tab')
   await press('Enter')
-  await choose('@/sketch/主线/开', '@/sketch/主线/开场.md')
-  await choose('@/sketch/主线/开', '@/sketch/主线/开场.md')
-  await choose('@/sketch/主', '@/sketch/主线')
+  await choose('@/backstage/主线/开', '@/backstage/主线/开场.md')
+  await choose('@/backstage/主线/开', '@/backstage/主线/开场.md')
+  await choose('@/backstage/主', '@/backstage/主线')
   await choose('@"/fiction/有 空', '@/fiction/有 空格.md')
   await startQuery('@/memory/')
   directory('/memory', [], ['新资料.md'])
@@ -177,10 +177,10 @@ export async function verifyChatMentionUi() {
   flushSync(() => document.querySelector<HTMLButtonElement>('[aria-label="发送消息"]')!.click())
   assert(payload, 'Composer did not send')
   const sent = payload!
-  assert(sent.text.split('@/sketch/主线/开场.md').length === 3, 'Repeated path mentions were lost')
+  assert(sent.text.split('@/backstage/主线/开场.md').length === 3, 'Repeated path mentions were lost')
   assert(sent.text.includes('@"/fiction/有 空格.md"'), 'Space path did not retain quoted syntax')
-  assert(sent.text.includes('@/skill/demo/SKILL.md') && sent.text.includes('@/sketch/主线 ') && sent.text.includes('@/memory/新资料.md'), 'Sent text lost full directory or file paths')
-  assert(sent.mentions.filter(name => name === '/sketch/主线/开场.md').length === 1, 'Mention identities were not deduplicated')
+  assert(sent.text.includes('@/skill/demo/SKILL.md') && sent.text.includes('@/backstage/主线 ') && sent.text.includes('@/memory/新资料.md'), 'Sent text lost full directory or file paths')
+  assert(sent.mentions.filter(name => name === '/backstage/主线/开场.md').length === 1, 'Mention identities were not deduplicated')
   const resolved = await resolveMentionsToContext(sent.mentions, createMentionResolver(selection, []))
   const user = prepareUserTurn({ session: createEmptySession(), text: sent.text, images: [], context: resolved.context }).session.messages[0]
   const input = buildUserAiContent(user)

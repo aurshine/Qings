@@ -2,7 +2,12 @@
 .markdown-editor-host { flex: 1; min-width: 0; }
 .markdown-editor-host, .markdown-editor .cm-editor { height: 100%; min-height: 0; background: transparent; font-size: inherit; line-height: inherit; font-family: inherit; }
 .markdown-editor .cm-editor.cm-focused { outline: none; }
-.markdown-editor .cm-scroller { color: var(--aw-fg); line-height: inherit; scrollbar-width: thin; scrollbar-color: var(--aw-border) transparent; }
+.markdown-editor .cm-scroller { color: var(--aw-fg); line-height: inherit; }
+.markdown-editor .cm-scroller::-webkit-scrollbar:vertical { width: var(--writing-scrollbar-width); }
+.markdown-editor .cm-scroller::-webkit-scrollbar-track:vertical { margin-block: var(--writing-scrollbar-inset); }
+.markdown-editor .cm-scroller::-webkit-scrollbar-thumb:vertical { min-height: var(--writing-scrollbar-min-thumb); background-color: var(--aw-document-scroll-thumb); }
+.markdown-editor .cm-scroller::-webkit-scrollbar-thumb:vertical:hover { background-color: var(--aw-document-scroll-hover); }
+.markdown-editor .cm-scroller::-webkit-scrollbar-thumb:vertical:active { background-color: var(--aw-active-fg); }
 .markdown-editor .cm-content { padding-left: 20px; padding-right: 24px; caret-color: var(--aw-fg); font-family: inherit; }
 /* The preview theme fixes body lines at 1.75; inherit the document preference. */
 .markdown-editor .cm-line { padding: 0; line-height: inherit; }

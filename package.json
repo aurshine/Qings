@@ -1,6 +1,6 @@
 {
   "name": "qings",
-  "appVersion": "0.0.11",
+  "appVersion": "0.0.12",
   "private": true,
   "main": "out/main/index.mjs",
   "author": "Your Name",
@@ -128,7 +128,6 @@
     "@lezer/markdown": "1.8.0",
     "@monaco-editor/react": "^4.7.0",
     "@tailwindcss/postcss": "^4.3.3",
-    "@tanstack/react-virtual": "3.14.13",
     "@tiptap/core": "^3.31.0",
     "@tiptap/extension-document": "^3.31.0",
     "@tiptap/extension-hard-break": "^3.31.0",

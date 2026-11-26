@@ -12,9 +12,27 @@ import type { MarkdownEditorProps } from '../../src/renderer/src/components/mark
 import { appThemes, applyAppTheme } from '../../src/renderer/src/themes/appThemes'
 import { writingLayoutOptions, writingLayoutStyle } from '../../src/renderer/src/components/writing-layout'
 import type { SelectedTextContext } from '../../src/renderer/src/global'
+import { createElement } from 'react'
+import { flushSync } from 'react-dom'
+import { createRoot } from 'react-dom/client'
+import { MarkdownEditor } from '../../src/renderer/src/components/markdown-editor/MarkdownEditor'
 
 const check = (condition: unknown, message: string) => { if (!condition) throw new Error(message) }
 const tick = () => new Promise(resolve => setTimeout(resolve, 40))
+
+export function mountLongDocument() {
+  const host = document.getElementById('root')!
+  const root = createRoot(host)
+  Object.assign(host.style, { width: '800px', height: '600px' })
+  flushSync(() => root.render(createElement(MarkdownEditor, {
+    content: '长文档滚动条测试\n'.repeat(1000), rootPath: null, filePath: '/fiction/长文档.md',
+    preferences: DEFAULT_WRITING_PREFERENCES, onChange: () => {},
+  })))
+  return () => {
+    root.unmount()
+    host.style.cssText = 'height: 100vh'
+  }
+}
 
 let referencePreview: CodeMirrorAdapter | null = null
 export async function verifyReferenceAppearance() {

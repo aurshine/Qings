@@ -15,9 +15,13 @@
 
 `src/renderer/src/App.tsx` 组合工作台表面。纯色主题下，导航、侧栏、正文和右栏共享连续背景，使用分界线和表面色差区分。设置背景图时，App 提供图像、铺放方式和遮罩透明度，样式由 `data-background` 切换到带间隔和圆角的背景表面。外观配置和编辑视图位置持久化到各自项目。[项目名称、界面状态和资源资产](project-structure.md#主进程模块与公开入口)
 
-`src/renderer/src/components/WorkbenchCompanion.tsx` 维护助手、草图及排版页签与挂载状态。折叠伴随面板释放空间，展开使文稿使用设定的版面宽度。宽窗旁置，窄窗使用纵向分配。全页会话与侧栏共用聊天状态。
+`src/renderer/src/components/WorkbenchCompanion.tsx` 维护助手、企划及排版页签与挂载状态。宽窗中，左侧资源栏收起时保留挂载并设置 `hidden`。右栏若已展开，会接收左栏腾出的全部宽度，包括背景图主题下的左栏外边距，正文区域宽度和换行保持一致。右栏收起时，文稿可使用释放的空间。窄窗中，左栏以浮层显示，右栏与正文上下排列。全页会话与侧栏共用聊天状态。
 
-`src/renderer/src/features/editor/FileExplorer.tsx` 将文件侧栏顶部组织为项目行和导航行。有背景图时，两行共用半透明主题表面。导航行用主题选中色标记当前的「文件」「目录」或「搜索」页签。文件页在同一行提供根目录新建文稿和新建文件夹按钮。文件列表随资源变更更新。
+宽窗右栏展开时，滚动条贴着正文面板内侧右缘。背景图主题的正文与右栏之间保留 8 像素间距，纯色主题沿用连续表面和细分界线。`documents.css` 在 CodeMirror 滚动容器内部保留文稿设定的行宽和对齐方式。[CodeMirror 滚动容器样式](https://codemirror.net/examples/styling/#overflow-and-scrolling)
+
+`src/renderer/src/features/editor/FileExplorer.tsx` 的标题、导航和文件树共用侧栏表面。标题与文件树根级图标对齐，导航行以细线连接到文件树，「文件」和「搜索」用主题色下划线表示选中态。文件页在导航同一行提供分区根目录的新建文稿和新建文件夹按钮。正文显示项目名称和项目操作，幕后企划与记忆显示分区名称。文件列表随资源变更更新。
+
+文件树的目录、文件和左侧导航按钮共用 `ui.css` 的悬停样式。悬停底色与文字、图标的强调色随当前主题更新。选中的文件保留选中底色和字重，当前工作区保留左侧标记，拖放目标保留底色和描边。
 
 ## 主题切换
 
@@ -41,4 +45,4 @@
 
 ## 验证
 
-`verify:ui-system` 覆盖所有主题的控件对比度、三种样式、无图及有图表面和弹层。`verify:vfs-ui` 在实际外观入口用多色、灰阶、含透明像素的图片验证 Worker 匹配、同步应用、手动覆盖和重新加载恢复，也覆盖页面布局、资源菜单和文稿工具栏。`verify:live-markdown-editor` 和 `verify:manuscript-diff-ui` 检查编辑器及已打开的文件对比主题。`verify:chat-usage-ui` 检查模型与思考控件和聊天导航的宽窄窗表现。`verify:window-close-ui` 检查主题、焦点与键盘交互。
+`verify:ui-system` 覆盖所有主题的控件对比度、三种样式、无图及有图表面和弹层。`verify:vfs-ui` 在实际外观入口用多色、灰阶、含透明像素的图片验证 Worker 匹配、同步应用、手动覆盖和重新加载恢复，也覆盖页面布局、目录与文件和左侧导航的悬停、资源菜单和文稿工具栏。`verify:live-markdown-editor` 和 `verify:manuscript-diff-ui` 检查编辑器及已打开的文件对比主题。`verify:chat-usage-ui` 检查模型与思考控件和聊天导航的宽窄窗表现。`verify:window-close-ui` 检查主题、焦点与键盘交互。

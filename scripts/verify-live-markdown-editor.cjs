@@ -1,18 +1,62 @@
 const path = require('node:path')
 const fs = require('node:fs')
 const os = require('node:os')
+const assert = require('node:assert/strict')
 const { app, BrowserWindow } = require('electron')
 const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'qings-live-editor-'))
 app.setPath('userData', temporary)
 app.disableHardwareAcceleration()
+
+async function verifyLongDocumentScrollbar(webContents) {
+  const run = source => webContents.executeJavaScript(source)
+  const settle = () => run('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
+  const position = () => run(`(() => {
+    const scroller = document.querySelector('.markdown-editor .cm-scroller')
+    const rect = scroller.getBoundingClientRect()
+    return { right: rect.right, top: rect.top, bottom: rect.bottom,
+      gutter: scroller.offsetWidth - scroller.clientWidth,
+      scrollTop: scroller.scrollTop, max: scroller.scrollHeight - scroller.clientHeight }
+  })()`)
+  const client = webContents.debugger
+  await run('window.unmountLongDocument = window.mountLongDocument(); void 0')
+  client.attach('1.3')
+  try {
+    await settle()
+    const { right, top, bottom, gutter, max } = await position()
+    assert.ok(gutter > 0 && max > 10000, 'The document must show a scrollbar with substantial overflow')
+    const x = right - gutter / 2
+    const y = top + 65
+    const mouse = (type, y, button, buttons) => client.sendCommand('Input.dispatchMouseEvent', { type, x, y, button, buttons, clickCount: type === 'mouseMoved' ? 0 : 1 })
+    await mouse('mouseMoved', y, 'none', 0)
+    await mouse('mousePressed', y, 'left', 1)
+    await settle()
+    assert.equal((await position()).scrollTop, 0, 'Clicking 65px from the top must grab the thumb instead of paging the track')
+    await mouse('mouseMoved', Math.round((top + bottom) / 2), 'left', 1)
+    await settle()
+    const middle = await position()
+    assert.ok(middle.scrollTop > middle.max / 3 && middle.scrollTop < middle.max * 2 / 3, `Dragging halfway down must reach the middle (at ${middle.scrollTop} of ${middle.max})`)
+    await mouse('mouseMoved', bottom - 8, 'left', 1)
+    await settle()
+    await mouse('mouseReleased', bottom - 8, 'left', 0)
+    await settle()
+    const end = await position()
+    assert.ok(end.max - end.scrollTop <= 1, `Dragging the thumb must reach the end (at ${end.scrollTop} of ${end.max})`)
+  } finally {
+    client.detach()
+    await run('window.unmountLongDocument()')
+  }
+  console.log('Verified that the long-document scrollbar can be grabbed near the end of its minimum-length thumb and dragged to the end.')
+}
+
 app.whenReady().then(async () => {
   const window = new BrowserWindow({ show: false, width: 1280, height: 900, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } })
   const errors = []
   window.webContents.on('console-message', event => { if (event.level === 'error') errors.push(event.message) })
   try {
     const { build } = await import('vite')
-    await build({ configFile: false, base: './', logLevel: 'error', build: { outDir: 'out/live-editor-verification', rollupOptions: { input: 'scripts/fixtures/live-markdown-editor.html' } } })
+    await build({ configFile: false, esbuild: { jsx: 'automatic' }, base: './', logLevel: 'error', build: { outDir: 'out/live-editor-verification', rollupOptions: { input: 'scripts/fixtures/live-markdown-editor.html' } } })
     await window.loadFile(path.resolve(__dirname, '../out/live-editor-verification/scripts/fixtures/live-markdown-editor.html'))
+    await verifyLongDocumentScrollbar(window.webContents)
     console.log(await window.webContents.executeJavaScript('window.verifyReferenceAppearance()'))
     fs.mkdirSync(path.resolve(__dirname, '../out/verification'), { recursive: true })
     await window.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })

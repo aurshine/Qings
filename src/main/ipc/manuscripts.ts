@@ -22,7 +22,7 @@ export function registerManuscriptHandlers(): void {
   })
   handleTrustedIpc('manuscript:readDraft', (_event, address, ref) => readDocumentDraft(requireOpenedProjectPath(ref), address))
   handleTrustedIpc('manuscript:saveDraft', (_event, input) => saveDocumentDraft(requireOpenedProjectPath(input.rootPath), input.path, input.draft))
-  handleTrustedIpc('manuscript:search', (_event, ref: string, query: string) => searchManuscripts(requireOpenedProjectPath(ref), query))
+  handleTrustedIpc('manuscript:search', (_event, ref: string, query: string, area) => searchManuscripts(requireOpenedProjectPath(ref), query, area))
   handleTrustedIpc('manuscript:statistics', (_event, ref, addresses) => getProjectWritingStatistics(requireOpenedProjectPath(ref), addresses))
   handleTrustedIpc('manuscript:completeClose', async (event, reason?: unknown) => {
     if (reason !== undefined && reason !== 'update') throw new Error('关闭请求无效')

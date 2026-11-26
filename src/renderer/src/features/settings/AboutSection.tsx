@@ -16,11 +16,11 @@ import { SnapshotCleanupPanel } from './SnapshotCleanupPanel'
 
 const workspacePages = [
   { label: '文稿', icon: FileText, description: '管理作品文件与目录，阅读或编辑正文，并借助大纲、搜索和字数统计推进创作。' },
-  { label: '写作助手', icon: MessageSquare, description: '与 AI 讨论情节、打磨文字；可引用文稿和剧情草图，并管理不同会话。' },
-  { label: '剧情草图', icon: GitBranch, description: '按剧情链组织草图，编写故事节点、梳理情节顺序，并在阅读与编辑视图间切换。' },
+  { label: '写作助手', icon: MessageSquare, description: '与 AI 讨论情节、打磨文字；可引用文稿和幕后企划，并管理不同会话。' },
+  { label: '幕后企划', icon: GitBranch, description: '用文件和多层目录整理创作计划、设定与灵感，并在阅读与编辑视图间切换。' },
   { label: 'Skill 管理', icon: BookOpen, description: '查看内置能力、启用项目 Skill，或编辑指令和参考资料，让助手按需使用专业流程。' },
   { label: '作品长期记忆', icon: Brain, description: '记录创作偏好、作品设定与项目约定，供后续 AI 创作持续参考。' },
-  { label: '排版', icon: SlidersHorizontal, description: '统一调整当前作品正文、草图和记忆的字体、字号、行距、对齐及显示方式。' },
+  { label: '排版', icon: SlidersHorizontal, description: '统一调整当前作品正文、企划和记忆的字体、字号、行距、对齐及显示方式。' },
 ]
 
 const settingsPages = [

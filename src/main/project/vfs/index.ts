@@ -367,7 +367,9 @@ class Session implements ResourceTransaction {
     }
     const raw = known?.resource.raw ?? await loadText(this.root, filename, path, false, this.options.readLimit?.(path, kind))
     if (raw === null) return
-    for (const child of this.children(path, known?.resource ?? new Resource(raw))) {
+    const resource = known?.resource ?? new Resource(raw)
+    if (resource.content) yield { path, size: Buffer.byteLength(resource.content) }
+    for (const child of this.children(path, resource)) {
       yield* this.measure(childPath(path, child.name), child.kind)
     }
   }

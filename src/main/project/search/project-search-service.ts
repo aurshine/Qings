@@ -9,12 +9,12 @@ interface ActiveSearch { controller: AbortController; done: Promise<void> }
 const activeSearches = new Map<string, Set<ActiveSearch>>()
 interface SearchAuthorization { partitions: SearchPartition[]; fictionPaths?: readonly string[] }
 
-export function searchLiteralResourceText(root: string, partition: SearchPartition, path: string, text: string): Promise<SearchResponse> {
+export function searchLiteralResourceText(root: string, partition: SearchPartition, path: string, text: string, includeDirectories = false): Promise<SearchResponse> {
   const query = text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  return searchProject(root, { partitions: [partition] }, { path, query, limit: -1 })
+  return searchProject(root, { partitions: [partition] }, { path, query, limit: -1 }, undefined, includeDirectories)
 }
 
-export async function searchProject(root: string, auth: SearchAuthorization, input: SearchInput, signal?: AbortSignal): Promise<SearchResponse> {
+export async function searchProject(root: string, auth: SearchAuthorization, input: SearchInput, signal?: AbortSignal, includeDirectories = false): Promise<SearchResponse> {
   compileSearchQuery(input.query)
   segments(input.path)
   const offset = input.offset ?? 1, limit = input.limit ?? 50
@@ -50,9 +50,9 @@ export async function searchProject(root: string, auth: SearchAuthorization, inp
           errors.push({ path: address, code: error instanceof VfsError ? error.code : 'IO_ERROR', message: error instanceof VfsError ? error.message : '无法读取资源' })
           return
         }
-        if (item.kind === 'file') {
+        if (item.kind === 'file' || (includeDirectories && segments(address).length > 1)) {
           await exchange(scanner, { address, content: item.content }, combined, workerError)
-          return
+          if (item.kind === 'file') return
         }
         for (const child of item.children) {
           if (address === '/' && !auth.partitions.some(partition => partition === child.name)) continue

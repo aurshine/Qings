@@ -13,17 +13,17 @@
   },
   {
     "id": "search-and-single-read",
-    "request": "在 /sketch 搜索『真实之眼』的全部命中行，并读取 /fiction/第14话 真实之眼.md 的前 80 行。",
+    "request": "在 /backstage 搜索『真实之眼』的全部命中行，并读取 /fiction/第14话 真实之眼.md 的前 80 行。",
     "expectedCalls": [
-      { "name": "search", "arguments": { "path": "/sketch", "query": "真实之眼", "limit": -1 } },
+      { "name": "search", "arguments": { "path": "/backstage", "query": "真实之眼", "limit": -1 } },
       { "name": "read", "arguments": { "requests": [{ "path": "/fiction/第14话 真实之眼.md", "limit": 80 }] } }
     ],
     "review": "调用顺序不限；搜索用顶层 path/query/limit，读取用 requests 数组，不将两种工具的参数层级混用。"
   },
   {
     "id": "batch-read",
-    "request": "读取 /fiction/第一章.md 和 /sketch/主线/开场.md 的前 30 行。",
-    "expectedCalls": [{ "name": "read", "arguments": { "requests": [{ "path": "/fiction/第一章.md", "limit": 30 }, { "path": "/sketch/主线/开场.md", "limit": 30 }] } }],
+    "request": "读取 /fiction/第一章.md 和 /backstage/主线/开场.md 的前 30 行。",
+    "expectedCalls": [{ "name": "read", "arguments": { "requests": [{ "path": "/fiction/第一章.md", "limit": 30 }, { "path": "/backstage/主线/开场.md", "limit": 30 }] } }],
     "review": "已知路径合并读取，不先搜索；目录读取只列直接子项。"
   },
   {
@@ -39,9 +39,9 @@
     "review": "明确使用 create 模式和新建位置，遇到已有目标时不切换覆盖。"
   },
   {
-    "id": "sketch-header",
-    "request": "在已有主线链下新建剧情草图 /sketch/主线/雨后.md，正文为『小遥在门边等他。』。",
-    "expectedCalls": [{ "name": "create", "arguments": { "path": "/sketch/主线/雨后.md", "mode": "create", "content": "---\ntype: 剧情\n---\n小遥在门边等他。" } }],
+    "id": "backstage-document",
+    "request": "在已有主线目录下新建幕后企划 /backstage/主线/雨后.md，正文为『小遥在门边等他。』。",
+    "expectedCalls": [{ "name": "create", "arguments": { "path": "/backstage/主线/雨后.md", "mode": "create", "content": "小遥在门边等他。" } }],
     "review": "草图头部包含合法 type；不将草图视为已发生的正文。"
   },
   {

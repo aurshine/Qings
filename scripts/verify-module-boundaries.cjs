@@ -4,10 +4,10 @@ const path = require('node:path')
 const { builtinModules } = require('node:module')
 
 const root = path.resolve(__dirname, '..')
-const resourceAdapters = new Set(['chat', 'files', 'manuscripts', 'project', 'sketches', 'skills', 'publish-resource-mutation']
+const resourceAdapters = new Set(['chat', 'files', 'manuscripts', 'project', 'skills', 'publish-resource-mutation']
   .map(name => `src/main/ipc/${name}.ts`))
 const vfsConsumers = new Set([
-  'manuscript-service', 'file-tree-service', 'memory-service', 'plot-service', 'skill-service', 'vfs-statistics', 'resource-mutation',
+  'manuscript-service', 'file-tree-service', 'memory-service', 'skill-service', 'vfs-statistics', 'resource-mutation',
   'resource-validation', 'search/project-search-service',
 ].map(name => `src/main/project/${name}.ts`).concat('src/main/llm/registry/skill-registry.ts'))
 const desktopUtilities = new Set(['atomic-write', 'replace-resource-file', 'content-hash', 'debug-log', 'path-containment']

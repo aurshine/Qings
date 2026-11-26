@@ -1,3 +1,4 @@
+import type { WorkspaceArea } from '../../../shared/workspace-area'
 import type { FileNode } from '../../../shared/app-contracts'
 import type { ProjectWritingStatistics } from '../../../shared/manuscript'
 
@@ -10,7 +11,7 @@ export class ProjectWorkspaceResources {
   private allCounts = false
   private paths = new Set<string>()
   private released = false
-  constructor(readonly projectRef: string) {}
+  constructor(readonly projectRef: string, readonly area: WorkspaceArea = 'fiction') {}
   refresh(tree = false, paths?: string[]): Promise<WorkspaceSnapshot> {
     if (this.released) return Promise.reject(new Error('项目资源缓存已释放'))
     this.treeDirty ||= tree
@@ -22,10 +23,10 @@ export class ProjectWorkspaceResources {
         const readTree = this.treeDirty, all = this.allCounts || readTree
         const paths = [...this.paths]
         this.treeDirty = false; this.allCounts = false; this.paths.clear()
-        const tree = readTree ? await window.electronAPI.getDirectoryTree('/fiction', this.projectRef) : this.snapshot.tree
-        let statistics = await window.electronAPI.getProjectWritingStatistics(this.projectRef, all ? undefined : paths)
+        const tree = readTree ? await window.electronAPI.getDirectoryTree('/' + this.area, this.projectRef) : this.snapshot.tree
+        let statistics = this.area === 'fiction' ? await window.electronAPI.getProjectWritingStatistics(this.projectRef, all ? undefined : paths) : null
         if (this.released) break
-        if (!all && this.snapshot.statistics) {
+        if (!all && statistics && this.snapshot.statistics) {
           const files = { ...this.snapshot.statistics.files }
           for (const path of paths) delete files[path]
           Object.assign(files, statistics.files)

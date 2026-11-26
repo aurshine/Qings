@@ -7,6 +7,8 @@ window.verifyGutterWidth = verifyGutterWidth
 import { verifyExternalViewport, verifyReopenedPosition } from './live-markdown-editor.ts'
 import { verifyLiveReferences } from './live-markdown-editor.ts'
 import { verifyReferenceAppearance, finishReferenceAppearance } from './live-markdown-editor.ts'
+import { mountLongDocument } from './live-markdown-editor.ts'
+window.mountLongDocument = mountLongDocument
 Object.assign(window, { verifyReferenceAppearance, finishReferenceAppearance })
 window.verifyLiveReferences = verifyLiveReferences
 window.verifyReopenedPosition = verifyReopenedPosition

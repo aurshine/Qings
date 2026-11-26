@@ -3,7 +3,7 @@ import { segments, VfsError, type ResourceTransaction } from '../../../project/v
 import { canAccessResource } from '../../runtime/runtime-config'
 import type { AiToolExecutionContext } from './tool-context'
 
-export const resourceScopes = { fiction: 'workspace', sketch: 'plot', skill: 'skills', memory: 'memory' } as const
+export const resourceScopes = { fiction: 'workspace', backstage: 'plot', skill: 'skills', memory: 'memory' } as const
 export const RESOURCE_PATH_DESCRIPTION = '目标资源的绝对虚拟路径（以 / 开头，/ 表示根目录）。'
 
 export function accessVfs(context: AiToolExecutionContext, path: string, operation: 'read' | 'write') {
@@ -36,7 +36,7 @@ export async function mutateVfs(context: AiToolExecutionContext, path: string, a
   if (changed) {
     try {
       context.sendResourceChanged({
-        scope: area === 'skill' ? 'skills' : area === 'sketch' ? 'plot' : 'workspace',
+        scope: area === 'skill' ? 'skills' : 'workspace',
         resourceId: destination ?? path,
         kind: destination || value.kind === 'directory' ? 'structure' : 'content',
         path: destination ?? path, ...(destination ? { previousPath: path } : {}),

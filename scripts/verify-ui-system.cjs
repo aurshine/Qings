@@ -38,7 +38,7 @@ function Fixture() {
       <aside className="workbench-sidebar" style={{ background:'var(--aw-sidebar-bg)' }}>侧栏</aside>
       <div className="workbench-main"><div className="chat-empty"><h2>一起推进你的故事</h2><p>讨论情节、打磨文字</p></div></div>
       <div className="chat-composer-surface"><Input aria-label="表面测试输入" /></div>
-      <div className="plot-card" style={{ background:'var(--aw-panel-bg)' }}>草图</div>
+      <div className="writing-page" style={{ background:'var(--aw-panel-bg)' }}>幕后企划</div>
     </div>
     <h1 style={{ fontSize: 20, marginBottom: 24 }}>Qings · 公共界面组件</h1>
     <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
@@ -55,7 +55,7 @@ function Fixture() {
     <div style={{ position:'relative',marginTop:24 }}><Button id="menu-trigger" onClick={() => setMenu(true)}>打开菜单</Button>{menu && <MenuSurface label="测试菜单" onClose={() => setMenu(false)}><Button>第一项</Button><Button disabled>不可用项</Button><Button>最后一项</Button></MenuSurface>}</div>
     <div style={{ display:'flex',width:360,height:180,marginTop:24,'--workbench-sidebar-width':'0px' }}><WorkbenchCompanion value={companion} onChange={setCompanion} visible fullPage={false} collapsed={false} onCollapse={() => {}} panels={[
       {id:'assistant',label:'写作助手',icon:null,content:<Input aria-label="保留工具草稿" />},
-      {id:'sketch',label:'剧情草图',icon:null,content:<p>剧情草图页面</p>},
+      {id:'backstage',label:'幕后企划',icon:null,content:<p>幕后企划页面</p>},
       {id:'layout',label:'排版',icon:null,content:<p>排版页面</p>},
       {id:'notes',label:'写作笔记',icon:null,content:<p>写作笔记页面</p>}
     ]} /></div>
@@ -155,7 +155,7 @@ app.whenReady().then(async () => {
       await debuggerClient.sendCommand('DOM.enable')
       await debuggerClient.sendCommand('CSS.enable')
       const { root: { nodeId: documentId } } = await debuggerClient.sendCommand('DOM.getDocument')
-      for (const id of ['assistant', 'sketch', 'layout']) {
+      for (const id of ['assistant', 'backstage', 'layout']) {
         const selector = `#companion-tab-${id}`
         const { nodeId } = await debuggerClient.sendCommand('DOM.querySelector', { nodeId: documentId, selector })
         await debuggerClient.sendCommand('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: ['hover'] })
@@ -193,7 +193,7 @@ app.whenReady().then(async () => {
         const luminance = color => rgba(color).slice(0,3).map(value => { value /= 255; return value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4; }).reduce((sum,value,index) => sum + value * [.2126,.7152,.0722][index],0);
         const contrast = (a,b) => { const x = luminance(a), y = luminance(b); return (Math.max(x,y)+.05)/(Math.min(x,y)+.05); };
         const main = getComputedStyle(probe.querySelector('.workbench-main'));
-        const solid = [...probe.querySelectorAll('.workbench-sidebar,.workbench-main,.chat-composer-surface,.plot-card,.aw-input')].every(node => rgba(getComputedStyle(node).backgroundColor)[3] === 255);
+        const solid = [...probe.querySelectorAll('.workbench-sidebar,.workbench-main,.chat-composer-surface,.writing-page,.aw-input')].every(node => rgba(getComputedStyle(node).backgroundColor)[3] === 255);
         const text = [...probe.querySelectorAll('.chat-empty h2,.chat-empty p')].every(node => getComputedStyle(node).opacity === '1' && contrast(getComputedStyle(node).color,main.backgroundColor) >= 4.5);
         probe.dataset.background = 'true';
         const imageAlpha = rgba(getComputedStyle(probe.querySelector('.workbench-main')).backgroundColor)[3];

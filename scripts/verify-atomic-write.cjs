@@ -5,7 +5,8 @@ const os = require('node:os')
 require('./register-typescript.cjs')
 const writer = require('../src/main/desktop/atomic-write.ts')
 const drafts = require('../src/main/project/editor-draft-store.ts')
-const plots = require('../src/main/project/plot-service.ts')
+const { createTreeEntry, renameTreeEntry } = require('../src/main/project/file-tree-service.ts')
+const { readManuscript, saveManuscript } = require('../src/main/project/manuscript-service.ts')
 
 async function main() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'qings-atomic-write-'))
@@ -52,12 +53,13 @@ async function main() {
     assert.equal(drafts.readEditorDraft(other, '/memory/memory.md'), null)
     drafts.saveEditorDraft(root, '/memory/memory.md', null)
     assert.equal(drafts.readEditorDraft(root, '/memory/memory.md'), null)
-    const chain = (await plots.createPlotSketchChain(root, { title: '链' })).value.chain
+    const address = '/backstage/企划.md'
     const oldContent = 'old'
     const nextContent = 'AI'
-    const before = (await plots.createPlotSketch(root, { chainId: chain.id, title: '草图', content: oldContent, type: '剧情' })).value.sketch
+    await createTreeEntry(root, '/backstage', '企划.md', 'file')
+    const before = (await saveManuscript(root, address, oldContent, (await readManuscript(root, address)).digest)).value
     if (process.platform === 'win32') {
-      const diskPath = path.join(root, '.Qings', 'vfs', before.path)
+      const diskPath = path.join(root, '.Qings', 'vfs', address)
       const oldBytes = fs.readFileSync(diskPath)
       const kernel = require('koffi').load('kernel32.dll')
       const open = kernel.func('intptr_t __stdcall CreateFileW(str16, uint32_t, uint32_t, void *, uint32_t, uint32_t, void *)')
@@ -68,7 +70,7 @@ async function main() {
       try {
         const { replaceResourceFileSync } = require('../src/main/desktop/replace-resource-file.ts')
         assert.throws(() => replaceResourceFileSync(diskPath, 'blocked'), /ReplaceFileW.*Win32 32/)
-        await assert.rejects(plots.updatePlotSketch(root, { path: before.path, content: 'blocked', expectedDigest: before.digest }))
+        await assert.rejects(saveManuscript(root, address, 'blocked', before.digest))
         assert.deepEqual(fs.readFileSync(diskPath), oldBytes)
       } finally { close(exclusiveReader) }
       // Node opens this reader with FILE_SHARE_DELETE. It should retain the old
@@ -76,19 +78,19 @@ async function main() {
       const reader = fs.openSync(diskPath, 'r')
       try {
         const entries = fs.readdirSync(path.dirname(diskPath)).sort()
-        const saved = await plots.updatePlotSketch(root, { path: before.path, content: '共享读取中保存', expectedDigest: before.digest })
+        const saved = await saveManuscript(root, address, '共享读取中保存', before.digest)
         assert.deepEqual(fs.readdirSync(path.dirname(diskPath)).sort(), entries, 'Successful replacement left a temporary file or backup')
         assert.deepEqual(fs.readFileSync(reader), oldBytes)
         assert.ok(fs.readFileSync(diskPath, 'utf8').includes('共享读取中保存'))
-        const restored = await plots.updatePlotSketch(root, { path: before.path, content: oldContent, expectedDigest: saved.value.sketch.digest })
-        assert.equal(restored.value.sketch.digest, before.digest)
+        const restored = await saveManuscript(root, address, oldContent, saved.value.digest)
+        assert.equal(restored.value.digest, before.digest)
       } finally { fs.closeSync(reader) }
     }
-    const { value: updated } = await plots.updatePlotSketch(root, { path: before.path, content: nextContent, title: '修订草图', expectedDigest: before.digest })
-    const current = await plots.readPlotSketch(root, updated.sketch.id)
-    await assert.rejects(plots.updatePlotSketch(root, { path: current.path, content: 'stale UI', expectedDigest: before.digest }), error => error.code === 'CONFLICT')
-    assert.equal(current.content, nextContent)
-    assert.equal(current.title, '修订草图')
+    await saveManuscript(root, address, nextContent, before.digest)
+    assert.equal((await renameTreeEntry(root, address, '修订企划.md')).value.success, true)
+    const renamed = '/backstage/修订企划.md'
+    await assert.rejects(saveManuscript(root, renamed, 'stale UI', before.digest), error => error.code === 'CONFLICT')
+    assert.equal((await readManuscript(root, renamed)).content, nextContent)
     console.log('Verified atomic rename locks, interrupted writes, first creation, retries, project draft isolation, and real plot digest conflicts.')
   } finally {
     Object.assign(fs, original)

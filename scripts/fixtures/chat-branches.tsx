@@ -43,7 +43,7 @@ export async function verifyChatBranches() {
     onAiChatStreamEnd: callback => { endings.add(callback); return () => { endings.delete(callback) } },
     getModelCatalog: async () => [{ id: 'fixture', name: 'Fixture', configured: true, isCustom: true, models: [{ id: 'fixture', name: 'Fixture', api: 'openai-completions', baseUrl: 'http://fixture.invalid', thinkingLevels: ['off'], isCustom: true }] }],
     getProjectUIState: async () => ({}), hasApiKey: async () => true,
-    getDirectoryTree: async () => [], plotSketchList: async () => ({ chains: [], sketches: [] }),
+    getDirectoryTree: async () => [],
     chatLoadSession: async () => structuredClone(snapshots.get(active)!),
     chatForkBranch: async (_root, _session, userId) => {
       assert(versionUsers.includes(userId), 'Retry/edit forked from the wrong native user')

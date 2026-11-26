@@ -4,11 +4,11 @@ import { logError } from '../desktop/debug-log'
 import { writeBinaryFileAtomic } from '../desktop/atomic-write'
 import { assertProjectCommitsReady, commitProjectPlan, ProjectCommitError, type ProjectFileCommit } from './project-commit'
 import type { TurnFileChange } from '../../shared/turn-changes'
-import { SKETCH_TYPES } from '../../shared/sketch-types'
+import { workspaceAreas } from '../../shared/workspace-area'
 import { RESOURCE_BYTE_LIMITS } from '../../shared/resource-limits'
 import { childPath, formatAttribute, formatContent, parseResourceText, segments, DIRECTORY_FILE, Vfs, VfsError, type Change, type Child, type ResourceTransaction } from './vfs'
 
-export const PARTITIONS = ['fiction', 'sketch', 'skill', 'memory'] as const
+export const PARTITIONS = ['fiction', 'backstage', 'skill', 'memory'] as const
 export const MEMORY_ENTRY = '/memory/memory.md'
 const bundledSkills = ['custom-skill-creator', 'fiction-style-analysis', 'media-design', 'media-translator']
 const projects = new Map<string, Promise<Vfs>>()
@@ -81,7 +81,7 @@ export function skillDefinition(address: string, raw: string) {
 function maxBytes(address: string): number {
   if (address === MEMORY_ENTRY) return RESOURCE_BYTE_LIMITS.memoryEntry
   const scope = partitionOf(address)
-  return scope === 'sketch' || scope === 'skill' || scope === 'memory' ? RESOURCE_BYTE_LIMITS[scope] : RESOURCE_BYTE_LIMITS.fiction
+  return scope === 'backstage' || scope === 'skill' || scope === 'memory' ? RESOURCE_BYTE_LIMITS[scope] : RESOURCE_BYTE_LIMITS.fiction
 }
 
 async function validateTotals(tx: ResourceTransaction, scopes: ReadonlySet<string>) {
@@ -100,10 +100,10 @@ async function validateTotals(tx: ResourceTransaction, scopes: ReadonlySet<strin
 export function partitionOf(address: string): string { return address.split('/')[1] ?? '' }
 
 export function isDocumentAddress(value: unknown): value is string {
-  if (typeof value !== 'string' || !value.endsWith('.md')) return false
+  if (typeof value !== 'string') return false
   try {
     const parts = segments(value)
-    return parts.length > 1 && PARTITIONS.some(partition => partition === parts[0]) && parts.at(-1) !== '.md'
+    return parts.length > 1 && PARTITIONS.some(partition => partition === parts[0]) && parts.at(-1) !== '.md' && (value.endsWith('.md') || workspaceAreas.some(area => area === parts[0]))
   } catch (error) {
     if (error instanceof VfsError && error.code === 'INVALID_PATH') return false
     throw error
@@ -153,25 +153,18 @@ function assemble(root: string): Vfs {
       const partition = partitionOf(parent)
       const title = child.kind === 'file' ? child.name.slice(0, -3) : child.name
       if (partition !== 'skill' && [...title].length > 20) throw new VfsError('INVALID_FORMAT', '资源名称不能超过 20 个字符', parent)
-      if (partition === 'sketch' && (parent === '/sketch' ? child.kind !== 'directory' : child.kind !== 'file')) {
-        throw new VfsError('INVALID_FORMAT', '草图只能声明在剧情链目录下', parent)
-      }
     },
   })
   const common = pool.mount('/', '.Qings/vfs')
   pool.mount('/fiction', '.')
-  const sketch = pool.mount('/sketch', '.Qings/vfs/sketch')
+  const backstage = pool.mount('/backstage', '.Qings/vfs/backstage')
   pool.mount('/memory', '.Qings/vfs/memory')
   const skill = pool.mount('/skill', '.Qings/vfs/skill')
   common.prepare_edit_hook = (address, _, candidate) => {
     if (Buffer.byteLength(candidate) > RESOURCE_BYTE_LIMITS.fiction) throw new VfsError('INVALID_FORMAT', '资源超过单文件容量上限', address)
   }
-  sketch.prepare_edit_hook = (address, _, raw) => {
-    const { attributes } = parseResourceText(raw)
-    if (address.split('/').length === 4 && Object.hasOwn(attributes, 'type') && !SKETCH_TYPES.some(type => type === attributes.type)) {
-      throw new VfsError('INVALID_FORMAT', '草图 type 必须为剧情、设定、灵感或其他', address)
-    }
-    if (address.split('/').length === 4 && Buffer.byteLength(raw) > maxBytes(address)) throw new VfsError('INVALID_FORMAT', '草图超过容量上限', address)
+  backstage.prepare_edit_hook = (address, _, raw) => {
+    if (Buffer.byteLength(raw) > maxBytes(address)) throw new VfsError('INVALID_FORMAT', '幕后企划超过容量上限', address)
   }
   skill.prepare_edit_hook = (address, _, raw) => {
     if (/^\/skill\/[^/]+\/SKILL\.md$/.test(address)) skillDefinition(address, raw)
@@ -257,17 +250,17 @@ export function getProjectVfs(root: string): Promise<Vfs> {
   return pool
 }
 
-export async function saveFictionCopy(root: string, source: string, content: string, selectFile: (suggestedFile: string) => Promise<string | undefined>) {
-  if (!isDocumentAddress(source) || partitionOf(source) !== 'fiction') throw new VfsError('INVALID_PATH', '文稿地址无效')
+export async function saveWorkspaceCopy(root: string, source: string, content: string, selectFile: (suggestedFile: string) => Promise<string | undefined>) {
+  if (!isDocumentAddress(source) || !workspaceAreas.some(area => area === partitionOf(source))) throw new VfsError('INVALID_PATH', '文稿地址无效')
   validateManuscriptContent(content)
   const pool = await getProjectVfs(root)
-  const target = await pool.chooseCopyTarget('/fiction', segments(source).at(-1)!, selectFile)
+  const target = await pool.chooseCopyTarget('/' + partitionOf(source), segments(source).at(-1)!.replace(/(?:\.md)?$/, '.md'), selectFile)
   if (!target) return { saved: false }
   if (target.kind === 'managed' && target.address === source) throw new VfsError('CONFLICT', '请选择与原文稿不同的另存位置', source)
   const raw = await pool.query(source, async tx => {
     if (!await tx.exist(source)) return content
     const entry = await tx.snapshot(source)
-    if (entry.kind !== 'file') throw new VfsError('INVALID_PATH', '需要文稿地址', source)
+    if (entry.kind === 'directory') return content
     return formatContent(entry.raw, content)
   })
   if (target.kind === 'managed') {

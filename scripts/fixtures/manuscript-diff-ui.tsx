@@ -9,10 +9,10 @@ import type { ElectronAPI } from '../../src/shared/electron-api'
 const original = Array.from({ length: 2000 }, (_, i) => `第${i + 1}段：雨在黄昏落下，旅人推开旧书店的门。`).join('\n')
 const after = original.replace('第2段：', '第2段：一封意外的来信。')
 const chapter = '/fiction/第一章.md'
-const directory = '/sketch/主题企划'
+const directory = '/backstage/主题企划'
 const directorySnapshot = `${directory}/.directory.md`
 const data: Record<string, { before: string | null; after: string | null }> = { [chapter]: { before: original, after }, '/fiction/新建.md': { before: null, after: '新的故事。'.repeat(200) }, '/fiction/删除.md': { before: '被删除的段落。\n第二行。', after: null },
-  '/sketch/第一链/草图.md': { before: '---\ntype: 剧情\n---\n原文', after: '---\ntype: 剧情\n---\n新正文' },
+  '/backstage/第一链/草图.md': { before: '---\ntype: 剧情\n---\n原文', after: '---\ntype: 剧情\n---\n新正文' },
   '/skill/review/SKILL.md': { before: '---\nname: review\ndescription: Review scenes\n---\nRead the scene.', after: '---\nname: review\ndescription: Review scenes\n---\nRead the revised scene.' },
   '/skill/review/references/notes.md': { before: null, after: '# Reference\nA newly captured resource.' },
   '/memory/memory.md': { before: '保持原风格。', after: '保持原风格。\n新增人物约定。' },

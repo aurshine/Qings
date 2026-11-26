@@ -1,6 +1,6 @@
 # 项目虚拟资源文件系统
 
-VFS 管理项目内已声明的 Markdown 资源。目录描述的 `children` 决定资源存在性、种类和顺序。文稿、草图、Skill、记忆及模型工具共享这份声明和项目内资源池。
+VFS 管理项目内已声明的 Markdown 资源。目录描述的 `children` 决定资源存在性、种类和顺序。文稿、幕后企划、Skill、记忆及模型工具共享这份声明和项目内资源池。
 
 ## 挂载与格式
 
@@ -8,7 +8,7 @@ VFS 管理项目内已声明的 Markdown 资源。目录描述的 `children` 决
 | --- | --- | --- |
 | `/` | `.Qings/vfs/` | `.directory.md` 固定声明下列四个分区 |
 | `/fiction` | 项目根 | 文稿和目录 |
-| `/sketch` | `.Qings/vfs/sketch/` | 分区直接包含剧情链目录，链下直接包含草图文件 |
+| `/backstage` | `.Qings/vfs/backstage/` | 企划文件与可写目录可以按任意层级组织 |
 | `/skill` | `.Qings/vfs/skill/` | 项目 Skill 定义及参考 Markdown |
 | `/memory` | `.Qings/vfs/memory/` | 常驻简报和按需查询的资料，可用目录组织 |
 
@@ -39,7 +39,7 @@ children:
 | `src/main/project/project-lifecycle.ts` | 恢复提交后挂载资源，释放时取消搜索与统计，排空提交并关闭 VFS |
 | `src/main/project/file-tree-service.ts` | 树查询、创建、排序、改名、移动、复制、删除和安全定位 |
 | `src/main/project/manuscript-service.ts` | 正文快照、签名和 digest 校验、正文与关联属性保存、字面量搜索、另存 |
-| `src/main/project/plot-service.ts`、`src/main/project/memory-service.ts`、`src/main/project/skill-service.ts` | 领域数据投影、操作与约束 |
+| `src/main/project/memory-service.ts`、`src/main/project/skill-service.ts` | 领域数据投影、操作与约束 |
 
 `Vfs.read(path, offset?, limit?)` 返回 `{ path, kind, text, pagination, diagnostics }`。文件从第 1 行开始，默认每页 2000 行，负 `limit` 读取剩余行。目录返回原始目录描述和 `pagination: null`。需要遍历或操作多个资源时，`query` 提供 `exist`、`snapshot`、`peek`、`walk`，`transaction` 提供候选视图上的读取和变更。资源表示使用 `Snapshot`，业务模块按需投影到各自 DTO。`Vfs.listDirectory(path)` 按声明顺序列出直接子项，缺失路径或文件路径返回空列表。聊天补全经可信 `fs:listResourceDirectory` 获取名称、种类和虚拟路径，列表读取无需加载文件正文或创建缺失资源。
 

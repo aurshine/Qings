@@ -381,7 +381,7 @@ export const ChatDialog: React.FC<ChatDialogProps> = ({
         >
           <div className="mx-auto min-w-0 w-full max-w-4xl space-y-6">
           {session.messages.length === 0 ? (
-            <div className="chat-empty"><MessageSquare size={28} aria-hidden="true" /><h2>一起推进你的故事</h2><p>讨论情节、打磨文字，或用 @ 引用文稿与草图。<br />从一个想法开始。</p></div>
+            <div className="chat-empty"><MessageSquare size={28} aria-hidden="true" /><h2>一起推进你的故事</h2><p>讨论情节、打磨文字，或用 @ 引用文稿与企划。<br />从一个想法开始。</p></div>
           ) : session.messages.map((message) => (
               <div
                 key={message.id}

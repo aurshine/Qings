@@ -31,9 +31,21 @@
 }
 .writing-save-status:hover { background: transparent; color: var(--aw-secondary-fg); }
 .writing-body { flex: 1; display: flex; position: relative; overflow: hidden; min-height: 0; }
-.writing-page { flex: 1; width: 100%; min-width: 0; display: flex; flex-direction: column; padding: 0 24px; }
+.writing-page { --writing-page-padding: 24px; flex: 1; width: 100%; min-width: 0; display: flex; flex-direction: column; padding: 0 var(--writing-page-padding); }
 .writing-page > .markdown-editor { max-width: var(--writing-document-width, 960px); margin-inline: var(--writing-document-margin, 0 auto); }
 .writing-page[data-full-width='true'] > .markdown-editor { max-width: none; margin-inline: 0; }
+@media (min-width: 951px) {
+  /* With the right sidebar open, the native scrollbar belongs at the pane edge.
+     Keep the original text width and alignment by moving the canvas insets into
+     CodeMirror's scroller, where they affect text wrapping but not the scrollbar. */
+  .workbench-writing .writing-page[data-full-width='false'] { padding-inline-end: 0; }
+  .workbench-writing .writing-page[data-full-width='false'] > .markdown-editor { max-width: none; margin-inline: 0; }
+  .workbench-writing .writing-page[data-full-width='false'] .cm-scroller {
+    --writing-canvas-slack: max(0px, 100% - var(--writing-page-padding) - var(--writing-document-width));
+    --writing-canvas-start: calc(var(--writing-canvas-slack) * var(--writing-document-center-factor));
+    padding-inline: var(--writing-canvas-start) calc(var(--writing-page-padding) + var(--writing-canvas-slack) - var(--writing-canvas-start));
+  }
+}
 .writing-footer { display: flex; align-items: center; gap: 12px; min-height: 30px; padding: 4px 22px; border-top: 1px solid var(--aw-border-soft); font-size: var(--aw-text-caption); color: var(--aw-tertiary-fg); font-variant-numeric: tabular-nums; }
 .writing-conflict {
   margin: 10px 22px 0;
@@ -95,17 +107,6 @@
 .writing-switch[aria-checked=true] .writing-switch-track { background: var(--aw-active-fg); }
 .writing-switch[aria-checked=true] .writing-switch-thumb { transform: translateX(18px); }
 .writing-switch:focus-visible { outline: 2px solid var(--aw-active-fg); outline-offset: 3px; border-radius: var(--aw-radius-xs); }
-
-
-.plot-drop-indicator { position: absolute; inset: 0; display: flex; align-items: center; pointer-events: none; color: var(--aw-active-fg); }
-.plot-drop-dot { width: 7px; height: 7px; border: 2px solid currentColor; border-radius: 50%; background: var(--aw-bg); }
-.plot-drop-line { height: 2px; flex: 1; background: currentColor; }
-.plot-drop-label { position: absolute; right: 12px; padding: 2px 7px; border-radius: var(--aw-radius-xs); background: var(--aw-bg); font-size: var(--aw-text-caption); }
-
-.plot-chain-row { position: relative; }
-.plot-chain-drop { position: absolute; left: 0; right: 0; display: flex; align-items: center; color: var(--aw-active-fg); pointer-events: none; z-index: 1; }
-.plot-chain-row[data-drop-position="before"] .plot-chain-drop { top: -3px; }
-.plot-chain-row[data-drop-position="after"] .plot-chain-drop { bottom: -3px; }
 
 .writing-reading table { border-collapse: collapse; max-width: 100%; display: block; overflow-x: auto; margin: 1em 0; }
 .writing-reading th, .writing-reading td { border: 1px solid var(--aw-border); padding: .4em .7em; }

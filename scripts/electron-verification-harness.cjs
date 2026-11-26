@@ -48,7 +48,7 @@ function waitForRenderer(window, timeoutMs = 15_000) {
       const startedAt = Date.now();
       const poll = () => {
         const root = document.getElementById('root');
-        if (root && root.childElementCount > 0 && document.querySelector('.cm-editor, .writing-page .plot-reader-empty')) {
+        if (root && root.childElementCount > 0 && document.querySelector('.cm-editor, .writing-workspace .writing-page')) {
           const firstEditorMs = Math.round(performance.now());
           setTimeout(() => resolve(firstEditorMs), 750);
           return;
@@ -72,7 +72,7 @@ async function assertRendererSecurity(window) {
     nodeRequireType: typeof window.require,
     nodeProcessType: typeof window.process,
     rootMounted: (document.getElementById('root')?.childElementCount || 0) > 0,
-    writingMounted: Boolean(document.querySelector('.cm-editor, .writing-page .plot-reader-empty')),
+    writingMounted: Boolean(document.querySelector('.cm-editor, .writing-workspace .writing-page')),
     csp: document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.content || ''
   })`, true)
   const preferences = window.webContents.getLastWebPreferences()

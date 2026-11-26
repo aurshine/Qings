@@ -41,7 +41,7 @@ function finish(error) {
   if (completed) return
   completed = true
   if (error) console.error(error)
-  else console.log(`Verified ${packagedResources ? 'packaged' : 'built'} application startup without optional ws native dependencies, project statistics and search through trusted IPC${packagedResources ? ', renderer editing/saving' : ''}.`)
+  else console.log(`Verified ${packagedResources ? 'packaged' : 'built'} application startup without optional ws native dependencies, opening a project from the manuscript sidebar, project statistics and search through trusted IPC${packagedResources ? ', renderer editing/saving' : ''}.`)
   app.exit(error ? 1 : 0)
 }
 dialog.showErrorBox = (title, message) => finish(new Error(`${title}: ${message}`))
@@ -89,17 +89,29 @@ app.on('browser-window-created', (_event, window) => {
         assert.equal(update.readyVersion, null)
         assert.equal(update.noticeVersion, null)
       }
+      const openButtons = await window.webContents.executeJavaScript(`(async () => {
+        const findOpenButton = () => [...document.querySelectorAll('.workbench-sidebar > div:not([hidden]) .file-explorer button')]
+          .find(node => node.textContent.trim() === '打开项目' || node.getAttribute('aria-label') === '切换项目');
+        const counts = [];
+        for (const label of ['幕后企划', '作品长期记忆', '文稿']) {
+          document.querySelector('.app-rail button[aria-label="' + label + '"]').click();
+          await new Promise(resolve => requestAnimationFrame(resolve));
+          counts.push(Boolean(findOpenButton()));
+        }
+        findOpenButton()?.click();
+        return counts;
+      })()`)
+      assert.deepEqual(openButtons, [false, false, true], 'Only the manuscript sidebar can open a project from an empty workspace')
+      await window.webContents.executeJavaScript(`new Promise((resolve, reject) => {
+        const started = Date.now();
+        const poll = () => {
+          const row = document.querySelector('[data-tree-path="/fiction/章节.md"]');
+          if (row) { row.click(); return resolve(); }
+          if (Date.now() - started > 10000) return reject(new Error('Project tree did not load'));
+          setTimeout(poll, 50);
+        }; poll();
+      })`)
       if (packagedResources) {
-        await window.webContents.executeJavaScript(`document.querySelector('[aria-label="打开文件夹"]').click()`)
-        await window.webContents.executeJavaScript(`new Promise((resolve, reject) => {
-          const started = Date.now();
-          const poll = () => {
-            const row = [...document.querySelectorAll('[role="treeitem"]')].find(node => node.textContent.includes('章节'));
-            if (row) { row.click(); return resolve(); }
-            if (Date.now() - started > 10000) return reject(new Error('Packaged project tree did not load'));
-            setTimeout(poll, 50);
-          }; poll();
-        })`)
         await window.webContents.executeJavaScript(`new Promise((resolve, reject) => {
           const started = Date.now();
           const poll = () => {

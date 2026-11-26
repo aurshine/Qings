@@ -1,16 +1,15 @@
 import qingsLogo from './assets/qings-mark.png';
 import React, { Suspense, useState, useEffect, useRef } from 'react';
-import { MessageSquare, Settings, Files, ChevronLeft, ChevronRight, BookOpen, GitBranch, Brain, SlidersHorizontal } from 'lucide-react';
+import { MessageSquare, Settings, Files, ChevronLeft, ChevronRight, BookOpen, NotebookPen, Brain, SlidersHorizontal } from 'lucide-react';
 import { Button, IconButton } from './components/ui/controls';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { WorkbenchCompanion } from './components/WorkbenchCompanion';
 import { ToastContainer } from './components/ToastNotification';
 import { AppSettings, AppUpdateNotice, SettingsNavigation, type SettingsSectionId } from './features/settings';
-import { FileExplorer, WritingPreferencesPanel, WritingWorkspace, useManuscript } from './features/editor';
+import { BackstageReader, FileExplorer, WritingPreferencesPanel, WritingWorkspace, useManuscript } from './features/editor';
 import { ChatDialog, ChatExplorer, useChatNavigation } from './features/chat';
 import { SkillExplorer, SkillWorkspace, useSkillManagement } from './features/skills';
-import { PlotSketchExplorer, PlotSketchReader, PlotSketchWorkspace, usePlotNavigation } from './features/plot';
-import { CreativeRulesWorkspace, MemoryExplorer, useCreativeMemory } from './features/creative-rules';
+import { workspaceAreas, type WorkspaceArea } from '../../shared/workspace-area';
 import { useStartupWindow } from './hooks/useStartupWindow';
 import { useProjectAppearance } from './hooks/useProjectAppearance';
 import { useAppTheme } from './hooks/useAppTheme';
@@ -22,8 +21,8 @@ import { WorkspaceCloseDialog } from './workbench/WorkspaceCloseDialog';
 import { ModelCatalogProvider } from './modelProviders';
 import './workbench.css';
 
-type SidebarTab = 'project' | 'plotSketches' | 'skills' | 'creativeRules' | 'chat';
-type CompanionView = 'chat' | 'plot' | 'type';
+type SidebarTab = 'project' | 'backstage' | 'skills' | 'memory' | 'chat';
+type CompanionView = 'chat' | 'backstage' | 'type';
 
 function ToastPortal() {
   const { toasts, dismissToast } = useToast();
@@ -35,10 +34,9 @@ function App() {
   const activeRoot = useRef(rootPath);
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>('project');
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
-  const [projectPanel, setProjectPanel] = useState<'files' | 'outline' | 'search'>('files');
+  const [visited, setVisited] = useState<WorkspaceArea[]>(['fiction']);
   const [companion, setCompanion] = useState<CompanionView>('chat');
   const [isCompanionOpen, setIsCompanionOpen] = useState(false);
-  const [plotLoaded, setPlotLoaded] = useState(false);
   useEffect(() => {
     const compact = window.matchMedia('(max-width: 950px)');
     const collapse = () => { if (compact.matches) setIsSidebarOpen(false); };
@@ -46,11 +44,9 @@ function App() {
     return () => compact.removeEventListener('change', collapse);
   }, []);
   const [showAppSettings, setShowAppSettings] = useState(false);
-  const memory = useCreativeMemory(!showAppSettings && sidebarTab === 'creativeRules' ? rootPath : null);
   const [settingsSectionId, setSettingsSectionId] = useState<SettingsSectionId>('appearance');
   const isCurrentProject = () => activeRoot.current === rootPath;
   const chat = useChatNavigation(rootPath);
-  const plot = usePlotNavigation(rootPath, plotLoaded, isCurrentProject);
   const skills = useSkillManagement(rootPath, sidebarTab === 'skills' && !showAppSettings, isCurrentProject);
   const { selectedTextContext, updateSelectedText, clearSelectedText } = useSelectedText();
 
@@ -59,25 +55,21 @@ function App() {
   useEffect(() => { activateProject(rootPath); }, [rootPath]);
 
   const openSidebarTab = (tab: SidebarTab) => {
+    setJumpLine(null);
     setSidebarTab(tab);
     setIsSidebarOpen(true);
     setShowAppSettings(false);
-    if (tab === 'plotSketches') setPlotLoaded(true);
+    const area = tab === 'project' ? 'fiction' : tab;
+    if (area === 'fiction' || area === 'memory' || area === 'backstage') setVisited(previous => previous.includes(area) ? previous : [...previous, area]);
   };
   const railTabs = [
     { id: 'project', label: '文稿', icon: Files },
-    { id: 'plotSketches', label: '剧情草图', icon: GitBranch },
+    { id: 'backstage', label: '幕后企划', icon: NotebookPen },
+    { id: 'memory', label: '作品长期记忆', icon: Brain },
     { id: 'skills', label: 'Skill 管理', icon: BookOpen },
-    { id: 'creativeRules', label: '作品长期记忆', icon: Brain },
     { id: 'chat', label: '写作助手', icon: MessageSquare },
   ] as const;
-  const isRailActive = (tab: SidebarTab) => !showAppSettings && sidebarTab === tab && (tab === 'creativeRules' || isSidebarOpen);
-
-  const handleCompanionChange = (view: CompanionView) => {
-    setCompanion(view);
-    if (view === 'plot') setPlotLoaded(true);
-  };
-
+  const isRailActive = (tab: SidebarTab) => !showAppSettings && sidebarTab === tab;
 
   const updateRoot = (path: string) => {
     if (activeRoot.current === path) return;
@@ -87,22 +79,29 @@ function App() {
     setRootPath(path);
     setCompanion('chat');
     chat.reset();
-    plot.reset();
   };
   const manuscript = useManuscript(rootPath, updateRoot);
-  const closeConfirmation = useWorkspaceClose(manuscript.isTransitionBlocked, manuscript.lock);
+  const backstage = useManuscript(rootPath, updateRoot, 'backstage');
+  const memory = useManuscript(rootPath, updateRoot, 'memory');
+  const documents = { fiction: manuscript, backstage, memory };
+  const activeArea = workspaceAreas.find(area => area === sidebarTab) ?? (sidebarTab === 'project' ? 'fiction' : null);
+  const currentDocument = activeArea ? documents[activeArea] : manuscript;
+  const closeConfirmation = useWorkspaceClose(
+    () => manuscript.isTransitionBlocked() || Boolean(activeRoot.current && (backstage.isTransitionBlocked() || memory.isTransitionBlocked())),
+    value => { manuscript.lock(value); backstage.lock(value); memory.lock(value); },
+  );
   useStartupWindow(manuscript.startupReady, rootPath, settingsReadyRoot);
-  const { activeFilePath } = manuscript;
+  const { activeFilePath } = currentDocument;
   const titleContext = activeFilePath?.split(/[\\/]/).pop()?.replace(/\.md$/i, '') || projectName || '未打开作品';
   useEffect(() => { clearSelectedText(); }, [activeFilePath]);
   const [jumpLine, setJumpLine] = useState<{ line: number; request: number } | null>(null);
-  const handleFileSelect = async (path: string) => {
-    if (await manuscript.open(path)) { clearSelectedText(); setSidebarTab('project'); setShowAppSettings(false); if (window.matchMedia('(max-width: 950px)').matches) setIsSidebarOpen(false); }
+  const handleFileSelect = async (path: string, area: WorkspaceArea) => {
+    if (await documents[area].open(path)) { setJumpLine(null); clearSelectedText(); setShowAppSettings(false); if (window.matchMedia('(max-width: 950px)').matches) setIsSidebarOpen(false); }
   };
-  const fullPageView = !showAppSettings && (sidebarTab === 'chat' || sidebarTab === 'plotSketches');
+  const fullPageView = !showAppSettings && sidebarTab === 'chat';
   const manuscriptView = !showAppSettings && sidebarTab === 'project';
   const companionVisible = fullPageView || manuscriptView;
-  const visibleView = fullPageView ? (sidebarTab === 'chat' ? 'chat' : 'plot') : companion;
+  const visibleView = fullPageView ? 'chat' : companion;
 
   return (
     <ToastProvider>
@@ -146,7 +145,7 @@ function App() {
               label={item.label}
               onClick={() => openSidebarTab(item.id)}
               aria-current={isRailActive(item.id) ? 'page' : undefined}
-              className="app-rail-button"
+              className="app-rail-button aw-navigation-item"
             >
               <item.icon size={19} />
             </IconButton>
@@ -156,7 +155,7 @@ function App() {
         <div className="app-rail-group">
           <Button
             onClick={() => setIsSidebarOpen(!isSidebarOpen)}
-            className="app-rail-button"
+            className="app-rail-button aw-navigation-item"
             aria-label={isSidebarOpen ? '收起侧边栏' : '展开侧边栏'}
           >
             {isSidebarOpen ? <ChevronLeft size={19} /> : <ChevronRight size={19} />}
@@ -165,48 +164,31 @@ function App() {
             label="设置"
             onClick={() => { setShowAppSettings(true); setIsSidebarOpen(true); }}
             aria-current={showAppSettings ? 'page' : undefined}
-            className="app-rail-button"
+            className="app-rail-button aw-navigation-item"
           >
             <Settings size={19} />
           </IconButton>
         </div>
       </aside>
 
-      {/* 侧边面板 (可折叠区域) */}
-      {isSidebarOpen && (
-        <aside
+      {/* 左栏收起时保留文件树状态。workbench.css 通过 hidden 将腾出的空间分配给右栏。 */}
+      <aside
+          hidden={!isSidebarOpen}
           className={`workbench-sidebar z-[2] border-r overflow-hidden flex flex-col flex-shrink-0 relative animate-in slide-in-from-left duration-200 ${showAppSettings ? 'aw-settings-nav' : ''}`}
         >
-          {showAppSettings ? (
-            <SettingsNavigation activeSectionId={settingsSectionId} onSelect={setSettingsSectionId} />
-          ) : sidebarTab === 'project' ? (
-            <FileExplorer key={rootPath}
-              onFileSelect={handleFileSelect}
-              onSaveAs={manuscript.saveAs}
-              activeFilePath={activeFilePath || undefined}
-              content={manuscript.content}
-              panel={projectPanel}
-              onPanelChange={setProjectPanel}
-              onOutlineSelect={line => setJumpLine({ line, request: Date.now() })}
-              rootPath={rootPath}
-              projectName={projectName}
-              onProjectNameChange={handleProjectNameChange}
-              onRootPathChange={manuscript.changeProject}
-              performMutation={manuscript.performMutation}
-              onRelocate={manuscript.relocate}
-              onSearchSelect={async (path, line) => { if (await manuscript.open(path)) setJumpLine({ line, request: Date.now() }); }}
-            />
-          ) : sidebarTab === 'plotSketches' ? (
-            <PlotSketchExplorer key={rootPath} {...plot.explorer} />
-          ) : sidebarTab === 'skills' ? (
-            <SkillExplorer key={rootPath} {...skills.explorer} />
-          ) : sidebarTab === 'creativeRules' ? (
-            <MemoryExplorer rootPath={rootPath} memory={memory} />
-          ) : (
+          {visited.map(area => <div key={area + (rootPath ?? '')} className="min-h-0 h-full" hidden={showAppSettings || area !== activeArea}>
+            <FileExplorer area={area} rootPath={rootPath} activeFilePath={documents[area].activeFilePath ?? undefined}
+              onFileSelect={path => void handleFileSelect(path, area)} onSaveAs={documents[area].saveAs}
+              projectName={projectName} onProjectNameChange={area === 'fiction' ? handleProjectNameChange : undefined}
+              onRootPathChange={area === 'fiction' ? manuscript.changeProject : undefined}
+              performMutation={documents[area].performMutation} onRelocate={documents[area].relocate}
+              onSearchSelect={async (path, line) => { if (await documents[area].open(path)) setJumpLine({ line, request: Date.now() }); }} />
+          </div>)}
+          {showAppSettings ? <SettingsNavigation activeSectionId={settingsSectionId} onSelect={setSettingsSectionId} />
+            : sidebarTab === 'skills' ? <SkillExplorer key={rootPath} {...skills.explorer} /> : sidebarTab === 'chat' && (
             <ChatExplorer {...chat.explorer} />
           )}
-        </aside>
-      )}
+      </aside>
 
       {/* 主区域 */}
       <main className={`workbench-main z-[2] flex-1 flex flex-col relative min-w-0 transition-colors duration-300 ${fullPageView ? 'hidden' : ''}`}>
@@ -225,36 +207,32 @@ function App() {
             onBgOpacityChange={handleBgOpacityChange}
             onBgModeChange={handleBgModeChange}
           />
-        ) : sidebarTab === 'creativeRules' ? (
-          <CreativeRulesWorkspace key={rootPath} rootPath={rootPath} memory={memory} bgImage={bgImage} />
         ) : sidebarTab === 'skills' ? (
           <SkillWorkspace key={skills.workspaceKey} {...skills.workspace} />
-        ) : sidebarTab === 'project' ? (
+        ) : activeArea ? (
           <div className="workbench-writing"><ErrorBoundary><WritingWorkspace
-            manuscript={manuscript}
+            key={activeArea} area={activeArea} manuscript={currentDocument}
             rootPath={rootPath}
             bgImage={bgImage}
             selectedTextContext={selectedTextContext}
             onSelectedTextChange={context => {
+              if (activeArea !== 'fiction') return;
               if (context) {
                 updateSelectedText(context);
-                if (!selectedTextContext || context.sequence !== selectedTextContext.sequence || context.sourcePath !== selectedTextContext.sourcePath) { handleCompanionChange('chat'); setIsCompanionOpen(true); }
+                if (!selectedTextContext || context.sequence !== selectedTextContext.sequence || context.sourcePath !== selectedTextContext.sourcePath) { setCompanion('chat'); setIsCompanionOpen(true); }
               }
               else clearSelectedText();
             }}
             jumpLine={jumpLine}
-            companionOpen={isCompanionOpen}
+            companionOpen={manuscriptView && isCompanionOpen}
             onCompanionToggle={() => setIsCompanionOpen(open => !open)}
           /></ErrorBoundary></div>
         ) : null}
         </Suspense>
       </main>
-      <WorkbenchCompanion value={visibleView} onChange={handleCompanionChange} visible={companionVisible} fullPage={fullPageView} collapsed={manuscriptView && !isCompanionOpen} onCollapse={() => setIsCompanionOpen(false)} panels={[
+      <WorkbenchCompanion value={visibleView} onChange={setCompanion} visible={companionVisible} fullPage={fullPageView} collapsed={manuscriptView && !isCompanionOpen} onCollapse={() => setIsCompanionOpen(false)} panels={[
         { id: 'chat', label: '写作助手', icon: <MessageSquare size={15} />, content: <Suspense fallback={<div role="status" className="p-4">正在加载助手…</div>}><ChatDialog key={rootPath} variant={fullPageView ? 'full' : 'sidebar'} rootPath={rootPath} appSettings={appSettings} onSettingsPatch={handleSettingsPatch} selectedTextContext={selectedTextContext} {...chat.dialog} /></Suspense> },
-        { id: 'plot', label: '剧情草图', icon: <GitBranch size={15} />, content: <>
-          <div className={`companion-plot-reader h-full min-h-0 ${fullPageView ? 'hidden' : ''}`}>{plotLoaded && <PlotSketchReader key={rootPath} {...plot.reader} active={manuscriptView && isCompanionOpen && visibleView === 'plot'} />}</div>
-          {plotLoaded && fullPageView && visibleView === 'plot' && <PlotSketchWorkspace key={rootPath} bgImage={bgImage} {...plot.workspace} />}
-        </> },
+        { id: 'backstage', label: '幕后企划', icon: <NotebookPen size={15} />, content: rootPath && manuscriptView && isCompanionOpen && visibleView === 'backstage' ? <BackstageReader key={rootPath} rootPath={rootPath} /> : null },
         { id: 'type', label: '排版', icon: <SlidersHorizontal size={15} />, content: <WritingPreferencesPanel rootPath={rootPath} /> },
       ]} />
       <WorkspaceCloseDialog {...closeConfirmation} />

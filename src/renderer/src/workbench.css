@@ -1,10 +1,10 @@
-.app-shell { --workbench-sidebar-width: 0px; --workbench-expanded-sidebar-width: 256px; }
-.app-shell:has(> .workbench-sidebar) { --workbench-sidebar-width: var(--workbench-expanded-sidebar-width); }
+.app-shell { --workbench-sidebar-width: 256px; --workbench-sidebar-gutter: 0px; }
 .workbench-sidebar { width: var(--workbench-sidebar-width); }
+.workbench-sidebar[hidden] { display: none; }
 .workbench-main { min-height: 0; }
 .workbench-main.hidden { display: none; }
 .workbench-writing { display: flex; flex: 1; min-height: 0; min-width: 0; container-type: inline-size; }
-.workbench-companion { position: relative; z-index: 2; display: flex; flex-direction: column; width: 360px; min-width: 0; min-height: 0; flex-shrink: 0; overflow: hidden; container-type: inline-size; }
+.workbench-companion { --workbench-companion-width: 360px; position: relative; z-index: 2; display: flex; flex-direction: column; width: var(--workbench-companion-width); min-width: 0; min-height: 0; flex-shrink: 0; overflow: hidden; container-type: inline-size; }
 .workbench-companion.hidden { display: none; }
 .workbench-companion.is-collapsed { width: 0; border-left: 0; visibility: hidden; }
 .workbench-companion.is-full-page { width: auto; flex: 1; border-left: 0; }
@@ -64,13 +64,14 @@
   .companion-tab { padding-inline: 0; }
 }
 @media (max-width: 1100px) {
-  .app-shell { --workbench-expanded-sidebar-width: 180px; }
+  .app-shell { --workbench-sidebar-width: 180px; }
 }
 @media (min-width: 951px) {
-  /* Transfer the resource panel width to the companion, keeping the manuscript
-     width equal to the expanded three-column layout. */
-  .app-shell:not(:has(> .workbench-sidebar)):has(> .workbench-main .workbench-writing) > .workbench-companion.is-side:not(.hidden):not(.is-collapsed) {
-    width: calc(360px + var(--workbench-expanded-sidebar-width));
+  /* The resource sidebar stays mounted when folded, so [hidden] is the layout
+     state. Give its entire footprint (including the picture theme's gutter)
+     to the open right sidebar so the manuscript width and wrapping stay fixed. */
+  .app-shell > .workbench-sidebar[hidden] ~ .workbench-companion.is-side:not(.hidden, .is-collapsed) {
+    width: calc(var(--workbench-companion-width) + var(--workbench-sidebar-width) + var(--workbench-sidebar-gutter));
   }
 }
 @media (max-width: 950px) {

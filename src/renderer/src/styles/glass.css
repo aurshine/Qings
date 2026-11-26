@@ -67,7 +67,6 @@
     color var(--aw-duration) var(--aw-ease);
 }
 .app-rail-button > svg { width: 18px; height: 18px; stroke-width: 1.7; }
-.app-rail-button:hover:not(:disabled) { color: var(--aw-fg); background-color: var(--aw-hover-bg); }
 .app-rail-button[aria-current='page'] { color: var(--aw-active-fg); }
 .app-rail-button[aria-current='page']::before {
   content: '';
@@ -112,6 +111,7 @@
 
 /* ------------------------------------------ picture shell: framed glass cards */
 .app-shell[data-background='true'] {
+  --workbench-sidebar-gutter: 8px;
   --aw-glass-page: color-mix(in srgb, var(--aw-bg) 40%, transparent);
   --aw-glass-card: color-mix(in srgb, var(--aw-bg) 50%, transparent);
   --aw-panel-bg: var(--aw-glass-card);
@@ -120,7 +120,7 @@
   --aw-overlay-bg: color-mix(in srgb, var(--aw-bg) 88%, transparent);
 }
 .app-shell[data-background='true'] .workbench-sidebar {
-  margin: 10px 0 10px 8px;
+  margin: 10px 0 10px var(--workbench-sidebar-gutter);
   border: 1px solid var(--aw-border);
   border-radius: var(--aw-radius-panel);
   background-color: var(--aw-sidebar-bg);
@@ -128,6 +128,7 @@
   backdrop-filter: blur(4px) saturate(110%);
 }
 .app-shell[data-background='true'] .workbench-main {
+  /* Keep the 8px gap between the cards when the scrollbar reaches the manuscript edge. */
   margin: 10px 8px;
   border: 1px solid var(--aw-border);
   border-radius: var(--aw-radius-panel);
@@ -203,15 +204,6 @@
 .app-shell .aw-input:not([type='range']):not([type='checkbox']):not([type='file']),
 .app-shell .aw-select-trigger { border-radius: var(--aw-radius-control); }
 .app-shell .aw-input:disabled { opacity: .8; }
-
-/* ------------------------------------------------------------- plot pages */
-.app-shell .plot-type-filters { padding: 8px 24px; gap: 4px; border-bottom: 0; }
-.app-shell .plot-type-filters button { border-radius: var(--aw-radius-control); }
-.app-shell .plot-card { border-radius: var(--aw-radius-card); box-shadow: none; }
-.app-shell .plot-card:hover { box-shadow: none; }
-.app-shell .plot-card-title { font-size: var(--aw-text-control); }
-.app-shell .plot-sketch-toolbar { min-height: 52px; }
-.app-shell .plot-sketch-scroll { margin: 0; padding-inline: 24px; border: 0; border-radius: 0; background: transparent; }
 
 /* ------------------------------------------------------------- assistant */
 .app-shell .chat-workspace { background: transparent; }

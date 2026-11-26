@@ -11,6 +11,7 @@ export function writingCanvasStyle(preferences: WritingPreferences): CSSProperti
   return {
     '--writing-document-width': `${preferences.documentWidth}px`,
     '--writing-document-margin': preferences.canvasAlignment === 'center' ? 'auto' : '0 auto',
+    '--writing-document-center-factor': preferences.canvasAlignment === 'center' ? 0.5 : 0,
   } as CSSProperties
 }
 
@@ -60,6 +61,7 @@ export function writingLayoutStyle(content: string, preferences: WritingPreferen
     '--writing-gutter-gap': `${options.lineDecorationsWidth}px`,
     '--writing-scrollbar-width': `${options.scrollbar.verticalScrollbarSize}px`,
     '--writing-scrollbar-inset': `${WRITING_SCROLLBAR_INSET}px`,
+    '--writing-scrollbar-min-thumb': `${WRITING_SCROLLBAR_MIN_THUMB}px`,
     '--writing-gutter-width': options.lineNumbers === 'on'
       ? `calc(round(nearest, ${options.lineNumbersMinChars}ch, 1px) + ${options.lineDecorationsWidth}px)` : `${options.lineDecorationsWidth}px`,
     '--writing-text-width': undefined

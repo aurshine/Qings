@@ -2,7 +2,7 @@
 .aw-skill-workspace textarea { display: block; resize: vertical; line-height: 1.65; }
 .skill-detail-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--aw-space-4); }
 .skill-detail-heading h1 { overflow-wrap: anywhere; }
-.skill-description-content { max-width: 68ch; margin-top: var(--aw-space-2); font-size: var(--aw-text-body); line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+.skill-description-content { margin-top: var(--aw-space-2); font-size: var(--aw-text-body); line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
 .skill-actions { position: absolute; z-index: 81; inset-inline-end: 0; top: calc(100% + var(--aw-space-1)); }
 .skill-file-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--aw-space-2) var(--aw-space-4); padding-block: var(--aw-space-2); border-block: 1px solid var(--aw-border); }
 .skill-file-picker { flex: 1 1 140px; min-width: 0; max-width: 360px; }

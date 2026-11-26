@@ -18,6 +18,6 @@
 
 `src/main/project/turn-change-store.ts` 在轮次完成、停止或失败时移除首尾一致的条目，将其余记录原子保存到 `.Qings/turn-changes/<requestId>.json`。零净改动的轮次无记录。应用进程在封存前异常退出时，已经提交的文件仍按 VFS 规则保留，本轮内存快照会丢失。
 
-`src/main/ipc/chat.ts` 在验证 ProjectRef 后提供 `getTurnChangeSummary` 和 `readTurnChangeFile`。聊天中的 `TurnChanges.tsx` 在轮次收尾后读取列表。`TurnDiffViewer.tsx` 在列表和选中项标题使用摘要的 `displayPath`，例如 `/sketch/主题企划`，并通过摘要的 `path` 读取选中快照的两份原文交给 Monaco。设置中的缓存清理可在无活跃轮次时清除历史文件对比，并清理未被恢复稿引用的基线。
+`src/main/ipc/chat.ts` 在验证 ProjectRef 后提供 `getTurnChangeSummary` 和 `readTurnChangeFile`。聊天中的 `TurnChanges.tsx` 在轮次收尾后读取列表。`TurnDiffViewer.tsx` 在列表和选中项标题使用摘要的 `displayPath`，例如 `/backstage/主题企划`，并通过摘要的 `path` 读取选中快照的两份原文交给 Monaco。设置中的缓存清理可在无活跃轮次时清除历史文件对比，并清理未被恢复稿引用的基线。
 
 `verify:vfs` 和 `verify:atomic-write` 覆盖资源提交、回滚和恢复。`verify:vfs` 还覆盖连续编辑、净改动消除、轮次隔离、目录声明和移动。`verify:tool-lifecycle` 与 `verify:pi-conversation` 验证停止后已提交的改动可审阅。`verify:manuscript-diff-ui` 验证终态刷新、快照延迟传输和左右对比。

@@ -25,7 +25,7 @@ const electronAPI: ElectronAPI = {
   getManuscriptSignature: (path, rootPath) => ipcRenderer.invoke('manuscript:signature', path, rootPath),
   readManuscriptDraft: (path, rootPath) => ipcRenderer.invoke('manuscript:readDraft', path, rootPath),
   saveManuscriptDraft: (path, draft, rootPath) => ipcRenderer.invoke('manuscript:saveDraft', { path, draft, rootPath }),
-  searchManuscripts: (query, projectRef) => ipcRenderer.invoke('manuscript:search', projectRef, query),
+  searchManuscripts: (query, projectRef, area) => ipcRenderer.invoke('manuscript:search', projectRef, query, area),
   getProjectWritingStatistics: (rootPath, paths) => ipcRenderer.invoke('manuscript:statistics', rootPath, paths),
   saveMarkdownAs: (content, projectRef, source) => ipcRenderer.invoke('manuscript:saveAs', content, projectRef, source),
   getAppUpdateState: () => ipcRenderer.invoke('app:updateState'),
@@ -84,17 +84,6 @@ const electronAPI: ElectronAPI = {
   readEditorDraft: (rootPath, key) => ipcRenderer.invoke('project:readEditorDraft', rootPath, key),
   saveEditorDraft: (rootPath, key, content) => ipcRenderer.invoke('project:saveEditorDraft', rootPath, key, content),
 
-  plotSketchConfigureChains: (rootPath, input) => ipcRenderer.invoke('plotSketch:configureChains', rootPath, input),
-  plotSketchRead: (rootPath, id) => ipcRenderer.invoke('plotSketch:read', rootPath, id),
-  plotSketchSearch: (rootPath, input) => ipcRenderer.invoke('plotSketch:search', rootPath, input),
-  plotSketchList: (rootPath) => ipcRenderer.invoke('plotSketch:list', rootPath),
-  plotSketchCreate: (rootPath, input) => ipcRenderer.invoke('plotSketch:create', rootPath, input),
-  plotSketchUpdate: (rootPath, input) => ipcRenderer.invoke('plotSketch:update', rootPath, input),
-  plotSketchDelete: (rootPath, input) => ipcRenderer.invoke('plotSketch:delete', rootPath, input),
-  plotSketchCreateChain: (rootPath, input) => ipcRenderer.invoke('plotSketch:createChain', rootPath, input),
-  plotSketchRenameChain: (rootPath, input) => ipcRenderer.invoke('plotSketch:renameChain', rootPath, input),
-  plotSketchDeleteChain: (rootPath, input) => ipcRenderer.invoke('plotSketch:deleteChain', rootPath, input),
-  plotSketchSetChainOrder: (rootPath, input) => ipcRenderer.invoke('plotSketch:setChainOrder', rootPath, input),
 
   // AI Chat API
   aiGenerateChatTitle: (params) => ipcRenderer.invoke('ai:generateChatTitle', params),

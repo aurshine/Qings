@@ -23,9 +23,6 @@ import type {
   ChatSessionMeta,
   FileNode,
   ResourceDirectoryEntry,
-  PlotSketch,
-  PlotSketchLibrary,
-  PlotCommitReply,
   CreativeMemoryDocument,
 } from './app-contracts'
 
@@ -48,7 +45,7 @@ export interface ElectronAPI {
   getManuscriptSignature: (path: string, rootPath: ProjectRef) => Promise<string | null>
   readManuscriptDraft: (path: string, rootPath: ProjectRef | null) => Promise<ManuscriptDraft | null>
   saveManuscriptDraft: (path: string, draft: ManuscriptDraft | null, rootPath: ProjectRef | null) => Promise<string | null>
-  searchManuscripts: (query: string, projectRef: ProjectRef) => Promise<ManuscriptSearchResponse>
+  searchManuscripts: (query: string, projectRef: ProjectRef, area?: import('./workspace-area').WorkspaceArea) => Promise<ManuscriptSearchResponse>
   getProjectWritingStatistics: (rootPath: ProjectRef, paths?: string[]) => Promise<import('./manuscript').ProjectWritingStatistics>
   saveMarkdownAs: (content: string, projectRef: ProjectRef, source: string) => Promise<boolean>
   getAppUpdateState: () => Promise<import('./app-update').AppUpdateState>
@@ -100,17 +97,6 @@ export interface ElectronAPI {
   saveCreativeMemory: (content: string, digest: string, rootPath: ProjectRef, path: string) => Promise<ProjectResourceSnapshot<CreativeMemoryDocument>>
   readEditorDraft: (rootPath: ProjectRef, key: string) => Promise<string | null>
   saveEditorDraft: (rootPath: ProjectRef, key: string, content: string | null) => Promise<void>
-  plotSketchConfigureChains: (rootPath: ProjectRef, input: { orderedChainIds?: string[]; expectedDigest: string }) => Promise<PlotCommitReply>
-  plotSketchRead: (rootPath: ProjectRef, id: string) => Promise<ProjectResourceSnapshot<PlotSketch>>
-  plotSketchSearch: (rootPath: ProjectRef, input: { query: string; chainId?: string; type?: string }) => Promise<ProjectResourceSnapshot<{ ids: string[]; incomplete: string[] }>>
-  plotSketchList: (rootPath: ProjectRef) => Promise<ProjectResourceSnapshot<PlotSketchLibrary>>
-  plotSketchCreate: (rootPath: ProjectRef, input: { title: string; content: string; chainId: string; position?: number; type?: string; copyFrom?: string }) => Promise<PlotCommitReply>
-  plotSketchUpdate: (rootPath: ProjectRef, input: { path: string; expectedDigest: string; title?: string; content?: string; type?: string }) => Promise<PlotCommitReply>
-  plotSketchDelete: (rootPath: ProjectRef, input: { id: string; expectedDigest: string }) => Promise<PlotCommitReply>
-  plotSketchCreateChain: (rootPath: ProjectRef, input: { title: string }) => Promise<PlotCommitReply>
-  plotSketchRenameChain: (rootPath: ProjectRef, input: { id: string; title: string; expectedDigest: string }) => Promise<PlotCommitReply>
-  plotSketchDeleteChain: (rootPath: ProjectRef, input: { id: string; expectedDigest: string }) => Promise<PlotCommitReply>
-  plotSketchSetChainOrder: (rootPath: ProjectRef, input: { chainId: string; orderedSketchIds: string[]; expectedDigest: string }) => Promise<PlotCommitReply>
   aiGenerateChatTitle: (params: GenerateChatTitleParams) => Promise<GenerateChatTitleResult>
   aiChat: (params: AiChatParams) => Promise<AiChatResult>
   onAiChatStreamChunk: (callback: (data: AiChatStreamEventData) => void) => () => void

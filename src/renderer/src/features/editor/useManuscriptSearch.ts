@@ -1,8 +1,9 @@
+import type { WorkspaceArea } from '../../../../shared/workspace-area'
 import { useEffect, useMemo, useState } from 'react'
 import type { ManuscriptSearchResponse } from '../../../../shared/manuscript'
 import { showError } from '../../utils/toastManager'
 
-export function useManuscriptSearch(rootPath: string | null, enabled: boolean, searchQuery: string) {
+export function useManuscriptSearch(rootPath: string | null, enabled: boolean, searchQuery: string, area: WorkspaceArea) {
   const [searchResults, setSearchResults] = useState<ManuscriptSearchResponse | null>(null);
   const [searching, setSearching] = useState(false);
   const [collapsedSearchSources, setCollapsedSearchSources] = useState<Set<string>>(new Set());
@@ -23,9 +24,9 @@ export function useManuscriptSearch(rootPath: string | null, enabled: boolean, s
     if (!rootPath || !enabled || !searchQuery.trim()) return;
     setSearching(true);
     const timer = setTimeout(() => {
-      void window.electronAPI.searchManuscripts(searchQuery, rootPath!).then(results => { if (active) setSearchResults(results); }).catch(error => { if (active) showError('搜索文稿失败', error); }).finally(() => { if (active) setSearching(false); });
+      void window.electronAPI.searchManuscripts(searchQuery, rootPath!, area).then(results => { if (active) setSearchResults(results); }).catch(error => { if (active) showError('搜索文稿失败', error); }).finally(() => { if (active) setSearching(false); });
     }, 300);
     return () => { active = false; clearTimeout(timer); };
-  }, [searchQuery, enabled, rootPath]);
+  }, [searchQuery, enabled, rootPath, area]);
   return { searchResults, searching, searchGroups, collapsedSearchSources, setCollapsedSearchSources }
 }

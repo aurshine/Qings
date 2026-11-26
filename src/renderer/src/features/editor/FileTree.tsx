@@ -3,7 +3,6 @@ import { File, ChevronDown, ChevronRight } from 'lucide-react'
 import type { FileNode } from '../../global'
 import { showError } from '../../utils/toastManager'
 import type { useContextMenu } from '../../components/ui/ContextMenu'
-import { filterFileTree } from './file-tree-model'
 
 interface FileTreeProps {
   fileTree: FileNode[]
@@ -13,8 +12,6 @@ interface FileTreeProps {
   toggleFolder: (path: string) => void
   focusedPath: string
   setFocusedPath: (path: string) => void
-  needle: string
-  allowDrag: boolean
   onFileSelect: (path: string) => void
   loadTree: (root: string) => Promise<void>
   performMutation: <T>(operation: () => Promise<T>) => Promise<T | null>
@@ -22,10 +19,9 @@ interface FileTreeProps {
   bindContextMenu: ReturnType<typeof useContextMenu<FileNode>>['bind']
 }
 
-export function FileTree({ fileTree, rootPath, activeFilePath, expandedFolders, toggleFolder, focusedPath, setFocusedPath, needle, allowDrag, onFileSelect, loadTree, performMutation, onRelocate, bindContextMenu }: FileTreeProps) {
-  const filterNodes = (nodes: FileNode[]) => filterFileTree(nodes, needle)
-  const visiblePaths = (nodes: FileNode[]): string[] => filterNodes(nodes).flatMap(node => [node.path,
-    ...(node.isDirectory && (expandedFolders.has(node.path) || needle) ? visiblePaths(node.children ?? []) : [])])
+export function FileTree({ fileTree, rootPath, activeFilePath, expandedFolders, toggleFolder, focusedPath, setFocusedPath, onFileSelect, loadTree, performMutation, onRelocate, bindContextMenu }: FileTreeProps) {
+  const visiblePaths = (nodes: FileNode[]): string[] => nodes.flatMap(node => [node.path,
+    ...(node.isDirectory && expandedFolders.has(node.path) ? visiblePaths(node.children ?? []) : [])])
   const treePaths = visiblePaths(fileTree)
   const treeFocusPath = [focusedPath, activeFilePath, treePaths[0]].find(path => path && treePaths.includes(path))
   const [dragNode, setDragNode] = useState<FileNode | null>(null);
@@ -102,7 +98,7 @@ export function FileTree({ fileTree, rootPath, activeFilePath, expandedFolders, 
     } else if (event.key === 'ArrowLeft') {
       if (node.isDirectory && isExpanded) toggleFolder(node.path);
       else focus(rows.slice(0, index).reverse().find(row => Number(row.getAttribute('aria-level')) < level + 1));
-    } else if (event.key === 'Enter' || event.key === ' ') node.isDirectory ? toggleFolder(node.path) : onFileSelect(node.path);
+    } else if (event.key === 'Enter' || event.key === ' ') onFileSelect(node.path);
   };
 
   const handleDragOver = (e: React.DragEvent<HTMLDivElement>, node: FileNode) => {
@@ -165,12 +161,10 @@ export function FileTree({ fileTree, rootPath, activeFilePath, expandedFolders, 
   };
 
   const renderTree = (nodes: FileNode[], level: number = 0, groupId?: string) => {
-    const filteredNodes = filterNodes(nodes);
-
     return (
       <ul id={groupId} className="space-y-1" role={level === 0 ? 'tree' : 'group'} aria-label={level === 0 ? '项目文件树' : undefined}>
-        {filteredNodes.map((node) => {
-          const isExpanded = !!needle || expandedFolders.has(node.path);
+        {nodes.map((node) => {
+          const isExpanded = expandedFolders.has(node.path);
           const isActive = activeFilePath === node.path;
 
           return (
@@ -186,7 +180,7 @@ export function FileTree({ fileTree, rootPath, activeFilePath, expandedFolders, 
                 tabIndex={node.path === treeFocusPath ? 0 : -1}
                 onFocus={event => { if (event.target === event.currentTarget) setFocusedPath(node.path); }}
                 onKeyDown={event => handleTreeKey(event, node, level, isExpanded)}
-                className={`file-tree-row ${node.isDirectory ? 'is-folder' : 'is-file'} ${isActive ? 'is-active' : ''} ${dragOverPath === node.path && node.isDirectory ? 'is-drop-target' : ''}`}
+                className={`file-tree-row aw-navigation-item ${node.isDirectory ? 'is-folder' : 'is-file'} ${isActive ? 'is-active' : ''} ${dragOverPath === node.path && node.isDirectory ? 'is-drop-target' : ''}`}
                 style={{
                   paddingLeft: `${level * 14 + 10}px`,
                   boxShadow: dragSortTarget?.path === node.path
@@ -196,18 +190,18 @@ export function FileTree({ fileTree, rootPath, activeFilePath, expandedFolders, 
                     : undefined,
                   opacity: dragNode?.path === node.path ? 0.4 : undefined
                 }}
-                draggable={allowDrag}
-                onDragStart={allowDrag ? (e) => {
+                draggable
+                onDragStart={e => {
                   setDragNode(node);
                   e.dataTransfer.effectAllowed = 'move';
                   e.dataTransfer.setData('text/plain', node.path);
-                } : undefined}
+                }}
                 onDragEnd={() => {
                   setDragNode(null);
                   setDragOverPath(null);
                   setDragSortTarget(null);
                 }}
-                onDragOver={allowDrag ? event => handleDragOver(event, node) : undefined}
+                onDragOver={event => handleDragOver(event, node)}
                 onDragLeave={() => {
                   if (dragSortTarget?.path === node.path) {
                     setDragSortTarget(null);
@@ -216,12 +210,12 @@ export function FileTree({ fileTree, rootPath, activeFilePath, expandedFolders, 
                     setDragOverPath(null);
                   }
                 }}
-                onDrop={allowDrag ? event => void handleDrop(event, node, nodes) : undefined}
-                onClick={() => node.isDirectory ? toggleFolder(node.path) : onFileSelect(node.path)}
+                onDrop={event => void handleDrop(event, node, nodes)}
+                onClick={() => onFileSelect(node.path)}
                 onContextMenu={bindContextMenu(node).onContextMenu}
               >
                 {node.isDirectory ? (
-                  <span className="file-tree-row-icon file-tree-row-icon--folder">{isExpanded ? <ChevronDown size={15} /> : <ChevronRight size={15} />}</span>
+                  <button type="button" tabIndex={-1} aria-label={isExpanded ? `折叠${node.name}` : `展开${node.name}`} aria-expanded={isExpanded} onClick={event => { event.stopPropagation(); toggleFolder(node.path); }} className="file-tree-row-icon file-tree-row-icon--folder">{isExpanded ? <ChevronDown size={15} /> : <ChevronRight size={15} />}</button>
                 ) : (
                   <File size={15} className="file-tree-row-icon" />
                 )}

@@ -2,10 +2,9 @@ import type { FileNode, ResourceDirectoryEntry } from '../../shared/app-contract
 import type { ResourceChangeKind } from '../../shared/project-ref'
 import { changeResources, getProjectVfs } from './project-vfs'
 import { documentChange, type ResourceMutation } from './resource-mutation'
-import { directChild, requireResourceScope } from './resource-validation'
+import { directChild, workspaceArea } from './resource-validation'
 import { childPath, parentPath, VfsError, type ResourceTransaction } from './vfs'
 
-const FICTION_ROOT = '/fiction'
 type TreeReply = { success: true; path: string; status: 'committed' | 'unchanged' } | { success: false; error: string }
 type View = Pick<ResourceTransaction, 'snapshot'>
 
@@ -18,14 +17,14 @@ async function readChildren(tx: View, parent: string): Promise<FileNode[]> {
     result.push({
       id: path, parentId: parent, name: child.name, path, relativePath: path,
       isDirectory: child.kind === 'directory',
-      ...(child.kind === 'directory' && path !== FICTION_ROOT && parent !== '/' ? { children: await readChildren(tx, path) } : {}),
+      ...(child.kind === 'directory' && parent !== '/' ? { children: await readChildren(tx, path) } : {}),
     })
   }
   return result
 }
 
 export async function projectTree(root: string, path: string) {
-  if (path !== '/') requireResourceScope(path, FICTION_ROOT)
+  if (path !== '/') workspaceArea(path)
   return (await getProjectVfs(root)).query(path, tx => readChildren(tx, path))
 }
 
@@ -37,7 +36,7 @@ export async function listResourceDirectory(root: string, path: string): Promise
 async function mutateTree(root: string, address: string, action: (tx: ResourceTransaction) => Promise<string>,
   kind: ResourceChangeKind = 'structure', previousPath?: string): Promise<ResourceMutation<TreeReply>> {
   try {
-    requireResourceScope(address, FICTION_ROOT)
+    workspaceArea(address)
     const { value: path, changed } = await changeResources(root, [address], action)
     return {
       value: { success: true, path, status: changed ? 'committed' : 'unchanged' },
@@ -75,6 +74,7 @@ export function renameTreeEntry(root: string, source: string, name: string) {
 
 export function moveTreeEntry(root: string, source: string, parent: string) {
   return mutateTree(root, source, async tx => {
+    if (workspaceArea(parent) !== workspaceArea(source)) throw new VfsError('INVALID_PATH', '只能在当前分区内移动')
     const target = directChild(parent, source.split('/').at(-1)!)
     await tx.move(source, target)
     return target
@@ -105,6 +105,6 @@ export function copyTreeEntry(root: string, source: string) {
 }
 
 export async function revealAddress(root: string, path: string, show: (filename: string) => void): Promise<void> {
-  requireResourceScope(path, FICTION_ROOT)
+  workspaceArea(path)
   return (await getProjectVfs(root)).showInFileManager(path, show)
 }

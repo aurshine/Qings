@@ -10,7 +10,6 @@ import { claimSingleInstance, createWindow, registerRendererProtocol } from './d
 import { registerManuscriptHandlers } from './ipc/manuscripts'
 import { registerFileHandlers } from './ipc/files'
 import { registerSettingsHandlers } from './ipc/settings'
-import { registerSketchHandlers } from './ipc/sketches'
 import { registerSessionHandlers } from './ipc/sessions'
 import { registerSkillHandlers } from './ipc/skills'
 import { registerProjectHandlers } from './ipc/project'
@@ -49,7 +48,6 @@ if (!claimSingleInstance()) {
     registerFileHandlers()
     registerManuscriptHandlers()
     registerSettingsHandlers()
-    registerSketchHandlers()
     registerSessionHandlers()
     registerSkillHandlers()
     registerProjectHandlers()

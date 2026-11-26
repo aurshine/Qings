@@ -8,7 +8,7 @@ assert.deepEqual(mentionPathQuery('/fiction/有 空格/第'), { directory: '/fic
 assert.deepEqual(mentionPathQuery('/memory/资料/'), { directory: '/memory/资料', prefix: '' })
 assert.equal(formatMention('/fiction/有 空格/', true), '@"/fiction/有 空格/')
 assert.equal(formatMention('/fiction/第@一章.md'), '@"/fiction/第@一章.md"')
-const paths = ['/fiction/有 空格', '/sketch/主线/开场.md', '/skill/skill-a/SKILL.md', '/memory/第@一页.md']
+const paths = ['/fiction/有 空格', '/backstage/主线/开场.md', '/skill/skill-a/SKILL.md', '/memory/第@一页.md']
 assert.deepEqual(parseMentions(paths.map(path => formatMention(path)).join(' ')), paths)
 
 const image = { id: 'i1', assetId: 'asset1', name: 'image-1', originalName: '参考 图.png', mimeType: 'image/png', dataUrl: 'data:image/png;base64,AA==', size: 1 }

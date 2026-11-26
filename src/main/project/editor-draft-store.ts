@@ -5,7 +5,7 @@ import { resolveProjectPath } from './project-path-guard'
 import { writeTextFileAtomicSync } from '../desktop/atomic-write'
 import { MAX_MANUSCRIPT_BYTES, type ManuscriptDraft } from '../../shared/manuscript'
 import { isDocumentAddress, partitionOf, validateManuscriptContent } from './project-vfs'
-import { isWithinMount } from './vfs'
+import { workspaceArea } from './resource-validation'
 
 import { RESOURCE_BYTE_LIMITS } from '../../shared/resource-limits'
 
@@ -13,7 +13,7 @@ const MAX_BYTES = 16 * 1024 * 1024
 // JSON can escape each source byte sixfold; a draft holds both current and baseline values.
 function draftLimit(key: string) {
   const partition = key === 'skill:create' ? 'skill' : partitionOf(key)
-  if (partition === 'skill' || partition === 'sketch') return RESOURCE_BYTE_LIMITS[partition] * 12 + 64 * 1024
+  if (partition === 'skill' || partition === 'backstage') return RESOURCE_BYTE_LIMITS[partition] * 12 + 64 * 1024
   return MAX_BYTES
 }
 
@@ -43,7 +43,7 @@ function baselinePath(root: string, digest: string): string {
   return resolveProjectPath(root, `.Qings/editor-drafts/objects/${digest}.txt`, { mustExist: false, allowMissingParents: true, expect: 'file' })
 }
 export function readDocumentDraft(root: string, key: string): ManuscriptDraft | null {
-  if (!isWithinMount(key, '/fiction')) throw new Error('文稿草稿地址无效')
+  workspaceArea(key)
   const file = draftPath(root, key)
   if (!fs.existsSync(file)) return null
   if (fs.statSync(file).size > MAX_MANUSCRIPT_BYTES * 6 + 4096) throw new Error('文稿恢复快照过大')
@@ -57,7 +57,7 @@ export function readDocumentDraft(root: string, key: string): ManuscriptDraft | 
   return { content: data.content, digest: data.digest, baseline, baselineRef: data.baselineRef, editRevision: data.editRevision }
 }
 export function saveDocumentDraft(root: string, key: string, draft: ManuscriptDraft | null): string | null {
-  if (!isWithinMount(key, '/fiction')) throw new Error('文稿草稿地址无效')
+  workspaceArea(key)
   const file = draftPath(root, key)
   if (draft === null) { fs.rmSync(file, { force: true }); return null }
   validateManuscriptContent(draft.content)

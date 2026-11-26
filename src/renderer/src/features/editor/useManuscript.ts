@@ -1,19 +1,21 @@
+import type { WorkspaceArea } from '../../../../shared/workspace-area'
 import { loadProjectUIState, queueProjectUIState } from '../../hooks/project-ui-state'
 import { useEffect, useRef, useState } from 'react'
 import { showError, showToast } from '../../utils/toastManager'
 import type { ManuscriptDraft, ManuscriptSnapshot } from '../../../../shared/manuscript'
 import { MAX_MANUSCRIPT_BYTES } from '../../../../shared/manuscript'
-import { acquireDocumentSession, observeDocument, discardEditorSave, editorDiscardPending, registerEditorSave } from '../../hooks/useRecoverableSave'
+import { acquireDocumentSession, observeDocument, flushEditorSaves, discardEditorSave, editorDiscardPending, registerEditorSave } from '../../hooks/useRecoverableSave'
 import { DocumentSession, DocumentConflict } from '../../hooks/document-session'
 import { registerProjectCacheReleaser } from '../../hooks/project-release-registry'
 import { settleEditorInputs } from '../../hooks/editor-input'
 
 const api = () => window.electronAPI
 const normalize = (path: string) => path.toLowerCase()
-const safeRelative = (value: unknown): value is string => typeof value === 'string' && value.startsWith('/fiction/')
 interface ActiveDocument { session: DocumentSession<string>; path: string }
 
-export function useManuscript(rootPath: string | null, setRoot: (path: string) => void) {
+export function useManuscript(rootPath: string | null, setRoot: (path: string) => void, area: WorkspaceArea = 'fiction') {
+  const safeRelative = (value: unknown): value is string => typeof value === 'string' && value.startsWith('/' + area + '/')
+  const lastKey = area === 'fiction' ? 'lastActiveFile' : area === 'memory' ? 'lastMemoryFile' : 'lastBackstageFile'
   const [document, setDocument] = useState<ActiveDocument | null>(null)
   const current = useRef<ActiveDocument | null>(null)
   const [, redraw] = useState(0)
@@ -35,7 +37,7 @@ export function useManuscript(rootPath: string | null, setRoot: (path: string) =
     const root = activeProjectRoot.current
     if (!root) return
     const relative = path ?? ''
-    queueProjectUIState(root, { lastActiveFile: relative })
+    queueProjectUIState(root, { [lastKey]: relative })
   }
   const makeSession = (root: string, path: string, disk: ManuscriptSnapshot) => {
     const signatureKey = JSON.stringify([root, path])
@@ -80,6 +82,7 @@ export function useManuscript(rootPath: string | null, setRoot: (path: string) =
   }
   const bind = async (next: ActiveDocument) => {
     await next.session.whenReady()
+    if (next.session.root !== activeProjectRoot.current) return
     detach.current?.()
     current.current = next
     setDocument(next)
@@ -119,8 +122,22 @@ export function useManuscript(rootPath: string | null, setRoot: (path: string) =
       if (!session.dirty) throw new Error('文稿无法读取，且没有恢复稿')
       session.markConflict('已恢复草稿，但原文稿无法读取。请另存为。')
     }
-    await bind({ session, path }); remember(path)
+    await bind({ session, path }); if (root === activeProjectRoot.current) remember(path)
   }
+  useEffect(() => {
+    if (area === 'fiction') return
+    let active = true
+    clearDocument()
+    activeProjectRoot.current = rootPath
+    ready.current = Boolean(rootPath)
+    lock(true)
+    if (rootPath) void loadProjectUIState(rootPath).then(async state => {
+      if (!active) return
+      const path = state[lastKey]
+      if (safeRelative(path)) await load(path)
+    }).catch(error => { if (active) showError('恢复文档失败', error) }).finally(() => { if (active) lock(false) })
+    return () => { active = false; activeProjectRoot.current = null; detach.current?.() }
+  }, [rootPath, area])
   const change = (value: string) => {
     if (busy.current || !ready.current) return
     if (value.length > MAX_MANUSCRIPT_BYTES / 3 && new TextEncoder().encode(value).byteLength > MAX_MANUSCRIPT_BYTES) {
@@ -156,15 +173,13 @@ export function useManuscript(rootPath: string | null, setRoot: (path: string) =
     lock(true); generation.current++
     const oldRoot = activeProjectRoot.current
     try {
-      if (!await flush()) return false
-      if (!oldRoot || !safeRelative(path)) throw new Error('正文必须属于已打开挂载')
+      if (!await flush() || activeProjectRoot.current !== oldRoot) return false
+      if (!oldRoot || !safeRelative(path)) throw new Error('文档必须属于当前分区')
       await load(path)
-      setRoot(oldRoot); return true
+      return activeProjectRoot.current === oldRoot
     } catch (error) {
-      await api().setCurrentProjectPath(oldRoot ?? '').catch(() => {})
-      activeProjectRoot.current = oldRoot
       showError('打开文稿失败', error); return false
-    } finally { lock(false) }
+    } finally { if (oldRoot === activeProjectRoot.current) lock(false) }
   }
   const changeProject = async (path: string): Promise<boolean> => {
     if (busy.current || !ready.current) return false
@@ -173,10 +188,11 @@ export function useManuscript(rootPath: string | null, setRoot: (path: string) =
     const oldRoot = activeProjectRoot.current
     try {
       if (!await flush()) return false
+      if (oldRoot) await flushEditorSaves()
       path = (await api().setCurrentProjectPath(path))!
       activeProjectRoot.current = path
       const state = await loadProjectUIState(path)
-      if (safeRelative(state.lastActiveFile) && state.lastActiveFile.toLowerCase().endsWith('.md')) {
+      if (safeRelative(state.lastActiveFile)) {
         try { await load(state.lastActiveFile) }
         catch { clearDocument() }
       } else clearDocument()
@@ -253,6 +269,7 @@ export function useManuscript(rootPath: string | null, setRoot: (path: string) =
     void load(path).catch(error => showError('打开文稿失败', error)).finally(() => lock(false))
   }
   useEffect(() => {
+    if (area !== 'fiction') return
     let mounted = true
     void (async () => {
       try {

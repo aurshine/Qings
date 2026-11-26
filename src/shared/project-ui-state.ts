@@ -11,6 +11,8 @@ export interface ProjectUIState {
   /** Editor positions keyed by the current VFS document address. */
   editorViewStates?: Record<string, PersistedEditorViewState>
   lastActiveFile?: string
+  lastBackstageFile?: string
+  lastMemoryFile?: string
   chatModel?: { model: string; provider: string }
 }
 

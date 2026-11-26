@@ -9,8 +9,6 @@ const { changeResources, configureProjectVfs, getProjectVfs, releaseProjectVfs, 
 const { readManuscript, saveManuscript } = require('../src/main/project/manuscript-service.ts')
 const { createTreeEntry, moveTreeEntry, projectTree, renameTreeEntry, reorderFiles } = require('../src/main/project/file-tree-service.ts')
 const { listMemoryDocuments, readCreativeMemory, readMemoryForPrompt, saveCreativeMemory } = require('../src/main/project/memory-service.ts')
-const { listPlotSketches, createPlotSketchChain, createPlotSketch, updatePlotSketch, configurePlotChains, setPlotSketchChainOrder } = require('../src/main/project/plot-service.ts')
-const { sha256Hex } = require('../src/main/desktop/content-hash.ts')
 const { setVfsSkillEnabled, listVfsSkills } = require('../src/main/project/skill-service.ts')
 const { beginTurnChanges, clearTurnChanges, getTurnChangeSummary, readTurnChangeFile } = require('../src/main/project/turn-change-store.ts')
 const { ProjectSkillResources } = require('../src/main/llm/registry/skill-registry.ts')
@@ -127,44 +125,32 @@ async function verifyCore() {
   await reject(() => pool.read('/nested/renamed.md'), 'CONFLICT')
 }
 
-async function verifyPlotOrder() {
-  const root = folder('plot-order')
-  const pool = await getProjectVfs(root)
-  const { chain: main } = (await createPlotSketchChain(root, { title: '主线' })).value
-  const { chain: side } = (await createPlotSketchChain(root, { title: '支线' })).value
-  const { sketch: first } = (await createPlotSketch(root, { chainId: main.id, title: '开始', content: '第一段' })).value
-  const { sketch: second } = (await createPlotSketch(root, { chainId: main.id, title: '结束', content: '第二段' })).value
-  const { sketch: extra } = (await createPlotSketch(root, { chainId: side.id, title: '插曲', content: '第三段' })).value
-  const { chains } = await listPlotSketches(root)
-  const reads = []
-  pool.mount('/sketch', '.Qings/vfs/sketch').prepare_read_hook = address => { reads.push(address) }
-  const order = { chainId: main.id, orderedSketchIds: [second.id, first.id], expectedDigest: chains[0].digest }
-  const reordered = await setPlotSketchChainOrder(root, order)
-  assert(reads.every(address => address === '/sketch' || address === main.id), `Within-chain reorder read unrelated resources: ${reads.join(', ')}`)
-  assert.equal(reordered.value.status, 'committed')
-  assert.deepEqual(reordered.value.chain.sketchIds, order.orderedSketchIds)
-  assert.deepEqual(reordered.change.plotOrder, { chain: reordered.value.chain })
-  await reject(() => setPlotSketchChainOrder(root, order), 'CONFLICT')
-  const currentOrder = { ...order, expectedDigest: reordered.value.chain.digest }
-  await reject(() => setPlotSketchChainOrder(root, { ...currentOrder, orderedSketchIds: [second.id, second.id] }), 'INVALID_FORMAT')
-  assert.equal((await setPlotSketchChainOrder(root, currentOrder)).value.status, 'unchanged')
-
-  reads.length = 0
-  const configure = { orderedChainIds: [side.id, main.id], expectedDigest: sha256Hex(JSON.stringify([main.id, side.id])) }
-  const configured = await configurePlotChains(root, configure)
-  assert(reads.every(address => address === '/sketch'), `Chain reorder read unrelated resources: ${reads.join(', ')}`)
-  assert.equal(configured.value.status, 'committed')
-  assert.deepEqual(configured.change.plotOrder, { chainOrder: configure.orderedChainIds })
-  await reject(() => configurePlotChains(root, configure), 'CONFLICT')
-  await releaseProjectVfs(root)
-
-  const persisted = await listPlotSketches(root)
-  assert.deepEqual(persisted.chains.map(chain => chain.id), configure.orderedChainIds)
-  assert.deepEqual(persisted.chains[1].sketchIds, order.orderedSketchIds)
-  const moved = await setPlotSketchChainOrder(root, { ...currentOrder, orderedSketchIds: [second.id, extra.id, first.id] })
-  assert.deepEqual(moved.value.chain.sketchIds, [second.id, '/sketch/主线/插曲.md', first.id])
-  assert.deepEqual(moved.value.delta.deletedIds, [extra.id])
-  assert.equal((await (await getProjectVfs(root)).read('/sketch/主线/插曲.md')).text, '第三段')
+async function verifyWorkspaceFolders() {
+  const root = folder('workspace-folders')
+  for (const area of ['fiction', 'backstage', 'memory']) {
+    const base = '/' + area
+    for (const [parent, name, kind] of [[base, 'book', 'directory'], [base + '/book', 'chapter', 'directory'], [base + '/book/chapter', 'scene.md', 'file'], [base, 'notes.md', 'file']]) {
+      assert.equal((await createTreeEntry(root, parent, name, kind)).value.success, true)
+    }
+    const address = base + '/book/chapter'
+    const initial = await readManuscript(root, address)
+    await saveManuscript(root, address, 'Folder text ' + area, initial.digest)
+    assert.equal((await readManuscript(root, address)).content, 'Folder text ' + area)
+    await reject(() => saveManuscript(root, address, 'stale', initial.digest), 'CONFLICT')
+    assert.deepEqual((await projectTree(root, address)).map(entry => entry.name), ['scene.md'])
+    if (area === 'memory') {
+      const saved = await readManuscript(root, address)
+      await reject(() => saveManuscript(root, address, 'a'.repeat(1_000_001), saved.digest), 'INVALID_FORMAT')
+      assert.equal((await readManuscript(root, address)).digest, saved.digest)
+    }
+    const results = await require('../src/main/project/manuscript-service.ts').searchManuscripts(root, 'Folder text', area)
+    assert.deepEqual(results.results.map(hit => hit.path), [address])
+    assert.equal((await reorderFiles(root, base, [base + '/notes.md', base + '/book'])).value.success, true)
+    assert.equal((await moveTreeEntry(root, base + '/notes.md', address)).value.success, true)
+    assert.equal((await renameTreeEntry(root, address + '/scene.md', 'opening.md')).value.success, true)
+    await releaseProjectVfs(root)
+    assert.deepEqual((await projectTree(root, address)).map(entry => entry.name), ['opening.md', 'notes.md'])
+  }
   await releaseProjectVfs(root)
 }
 
@@ -191,7 +177,7 @@ async function verifyProject() {
   assert.equal(directoryRead.text, directoryRaw)
   assert.equal(directoryRead.pagination, null)
   assert(!exists(root, 'chapter.md'))
-  const header = '---\n# keep\nrelated: /sketch/主线\nmarker: header-only\n---\n'
+  const header = '---\n# keep\nrelated: /backstage/主线\nmarker: header-only\n---\n'
   await call('write', { path: chapter, mode: 'overwrite', content: header + 'one\r\nneedle' })
   assert.equal(notifications.length, 2)
   assert.equal(notifications.at(-1).resourceId, chapter)
@@ -207,10 +193,9 @@ async function verifyProject() {
   assert.deepEqual(await getProjectWritingStatistics(root), { total: 16, files: { [chapter]: 16 } })
   assert.deepEqual(await getProjectWritingStatistics(root, [chapter]), { total: 16, files: { [chapter]: 16 } })
   assert.equal(await (await getProjectVfs(second)).exist(chapter), false)
-  const chain = (await createPlotSketchChain(root, { title: '主线' })).value.chain
-  const sketch = (await createPlotSketch(root, { chainId: chain.id, title: '草图', content: 'needle sketch' })).value.sketch
-  assert.equal((await listPlotSketches(root)).sketches[0].type, '其他')
-  assert.equal((await pool.read(sketch.path)).text, 'needle sketch')
+  const planPath = '/backstage/企划.md'
+  await createTreeEntry(root, '/backstage', '企划.md', 'file')
+  await saveManuscript(root, planPath, 'needle plan', (await readManuscript(root, planPath)).digest)
   const skillPath = '/skill/example/SKILL.md'
   await changeResources(root, ['/skill'], async tx => {
     await tx.declare('/skill/example', 'directory')
@@ -237,13 +222,13 @@ async function verifyProject() {
   assert.match((await pool.read('/skill/renamed/reference2/SKILL.md')).text, /name: keep-name/)
   assert.equal((await ProjectSkillResources.load(root)).getSessionSkills().find(item => item.name === 'renamed').disableModelInvocation, true)
   const bundledPath = '/skill/media-design/SKILL.md'
-  await setVfsSkillEnabled(root, 'media-design', false)
+  await setVfsSkillEnabled(root, 'media-design', true)
   await releaseProjectVfs(root)
   const reopened = await getProjectVfs(root)
   assert.equal((await reopened.read('/fiction')).text, directoryRaw)
-  assert.equal((await ProjectSkillResources.load(root)).getSessionSkills().find(item => item.name === 'media-design').disableModelInvocation, true)
-  await updateBundledSkills(root)
   assert.equal((await ProjectSkillResources.load(root)).getSessionSkills().find(item => item.name === 'media-design').disableModelInvocation, false)
+  await updateBundledSkills(root)
+  assert.equal((await ProjectSkillResources.load(root)).getSessionSkills().find(item => item.name === 'media-design').disableModelInvocation, true)
   assert.match((await reopened.read(bundledPath, 1, -1)).text, /name: "media-design"/)
   assert(await reopened.exist('/skill/renamed/SKILL.md'))
   const memory = '/memory/memory.md'
@@ -275,8 +260,8 @@ async function verifyProject() {
   await call('move', { from: memory, to: '/memory/backup.md' })
   assert.equal(await reopened.exist(memory), false)
   assert.equal((await readMemoryForPrompt(root)).value, memoryBody)
-  const result = await searchProject(root, { partitions: ['fiction', 'memory', 'skill', 'sketch'] }, { path: '/', query: 'needle', limit: -1 })
-  assert.deepEqual(new Set(result.hits.map(item => item.path)), new Set([chapter, sketch.path, '/skill/renamed/SKILL.md', memory, '/memory/backup.md']))
+  const result = await searchProject(root, { partitions: ['fiction', 'memory', 'skill', 'backstage'] }, { path: '/', query: 'needle', limit: -1 })
+  assert.deepEqual(new Set(result.hits.map(item => item.path)), new Set([chapter, planPath, '/skill/renamed/SKILL.md', memory, '/memory/backup.md']))
   assert.equal(result.hits.find(item => item.path === chapter).line, 2)
   assert.equal((await searchProject(root, { partitions: ['fiction'] }, { path: chapter, query: 'header-only' })).pagination.total, 0)
   const restricted = createReadTool({ rootPath: root, resourceAccess: { workspace: 'read' }, workspaceReadPaths: [chapter] })
@@ -368,25 +353,8 @@ async function verifyRenameOrder() {
   assert.deepEqual((await projectTree(root, '/fiction')).map(item => item.path), customOrder)
   assert.equal((await renameTreeEntry(root, '/fiction/b.md', 'chapter.md')).value.success, true)
 
-  const chain = (await createPlotSketchChain(root, { title: '主线' })).value.chain
-  const sketches = []
-  for (const title of ['开端', '转折', '结局']) {
-    sketches.push((await createPlotSketch(root, { chainId: chain.id, title, content: title })).value.sketch)
-  }
-  const [, middle] = sketches
-  const renamed = await updatePlotSketch(root, { path: middle.path, expectedDigest: middle.digest, title: '新转折' })
-  const sketchOrder = [sketches[0].id, `${chain.id}/新转折.md`, sketches[2].id]
-
   await releaseProjectVfs(root)
-  assert.deepEqual({
-    chapters: (await projectTree(root, '/fiction')).map(item => item.path),
-    sketches: (await listPlotSketches(root)).chains[0].sketchIds,
-  }, {
-    chapters: ['/fiction/c.md', '/fiction/chapter.md', '/fiction/a.md'],
-    sketches: sketchOrder,
-  })
-  assert.deepEqual(renamed.value.delta.chains[0].sketchIds, sketchOrder)
-
+  assert.deepEqual((await projectTree(root, '/fiction')).map(item => item.path), ['/fiction/c.md', '/fiction/chapter.md', '/fiction/a.md'])
   assert.equal((await createTreeEntry(root, '/fiction', 'volume', 'directory')).value.success, true)
   assert.equal((await createTreeEntry(root, '/fiction/volume', 'opening.md', 'file')).value.success, true)
   assert.equal((await moveTreeEntry(root, '/fiction/chapter.md', '/fiction/volume')).value.success, true)
@@ -470,7 +438,7 @@ async function main() {
   verifyMountPaths()
   await verifyCore()
   await verifyRenameOrder()
-  await verifyPlotOrder()
+  await verifyWorkspaceFolders()
   await verifyProject()
   await verifyRecovery()
   await verifyMovePublication()

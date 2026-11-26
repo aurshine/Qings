@@ -211,6 +211,11 @@ h1, h2, h3, h4 {
 :where(.aw-icon-button):hover:not(:disabled) { color: var(--aw-fg); }
 .aw-icon-button svg { width: 16px; height: 16px; flex-shrink: 0; }
 
+.aw-navigation-item:hover:not(:disabled) {
+  background-color: var(--aw-navigation-hover-bg, var(--aw-hover-bg));
+  color: var(--aw-active-fg);
+}
+
 /* ---------------------------------------------------------------------------
    Inputs and selection surfaces
    --------------------------------------------------------------------------- */
@@ -316,18 +321,10 @@ input[type='range'] { height: 20px; }
 .aw-menu .aw-menu-danger:hover { background: color-mix(in srgb, var(--aw-danger) 10%, transparent); }
 .aw-context-menu > .aw-menu-danger > svg { color: inherit; }
 
-/* Resource rows share geometry while their feature owns selection and actions. */
-.workbench-sidebar :is(.plot-chain-row, .memory-resource-row, .chat-session-item) {
+.workbench-sidebar .chat-session-item {
   border-radius: var(--aw-radius-control);
   transition: background-color var(--aw-duration) var(--aw-ease), color var(--aw-duration) var(--aw-ease), border-color var(--aw-duration) var(--aw-ease);
 }
-.workbench-sidebar :is(.plot-chain-row > button, .memory-resource-open) { min-height: 36px; padding: 7px 10px; font-size: var(--aw-text-control); }
-.workbench-sidebar :is(.plot-chain-row, .memory-resource-row)[data-selected='true'],
-.workbench-sidebar .plot-chain-row:has(> button[aria-pressed='true']) {
-  background-color: var(--aw-active-bg);
-  color: var(--aw-active-fg);
-}
-.workbench-sidebar .plot-chain-row:has(> button[aria-pressed='true']) svg { color: var(--aw-active-fg); }
 .chat-session-item { padding: 10px 12px; border: 1px solid transparent; }
 .chat-session-item:hover:not(:disabled) { background-color: var(--aw-hover-bg); }
 .chat-session-item[aria-pressed='true'] {

@@ -51,8 +51,8 @@ async function main() {
   assert.equal(session.contentCount, characterCount('disk'), 'Rebase invalidates derived count')
   await session.finish()
 
-  const previousAddress = '/sketch/主线/旧名.md'
-  const nextAddress = '/sketch/主线/新名.md'
+  const previousAddress = '/backstage/主线/旧名.md'
+  const nextAddress = '/backstage/主线/新名.md'
   const snapshots = new Map()
   let rejectNewDraft = true
   const renamed = new DocumentSession(root, previousAddress, { value: '正文', version: 'v1' }, async (value, version, document) => {

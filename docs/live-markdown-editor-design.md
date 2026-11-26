@@ -12,7 +12,7 @@
 | `src/renderer/src/components/markdown-editor/external-changes.ts` | 把外部正文更新转换成文本变化和位置映射所需的变更集 |
 | `src/renderer/src/components/markdown-editor/search-panel.ts` | 使用 CodeMirror 搜索命令，提供紧凑查找替换与输入法约束 |
 | `src/renderer/src/components/markdown-editor/preview-interactions.ts` | 根据语法树补充分隔线、引用、列表标记和任务复选框 |
-| `src/renderer/src/components/markdown-editor/editor-theme.css` | 消费全局主题令牌与文档排版，定义编辑、预览、行号和查找表面 |
+| `src/renderer/src/components/markdown-editor/editor-theme.css` | 消费全局主题令牌与文档排版，定义编辑、预览、行号、查找表面和滚动条 |
 
 活动源行显示 Markdown 语法，其他区域通过装饰呈现轻量预览。CodeMirror 的文档状态持有原始工作文本，VFS 在主进程负责解析属性头、给界面提供正文并把正文保存合回原始资源。工作副本、恢复稿和保存分别由文档会话及领域 writer 负责。[工作副本的状态归属](project-structure.md#边界与状态归属)
 
@@ -26,8 +26,10 @@ CodeMirror 将 CRLF、LF 和 CR 都识别为逻辑换行，Markdown 解析与行
 
 IME 输入、待完成的预览编辑和切换或关闭之间共享输入屏障。只读通过编辑器配置与事务过滤限制写入，同时保留选择、查看与查找。Ctrl+F 打开查找，Ctrl+H 打开替换，Enter 和 Shift+Enter 定位结果，Esc 关闭并返回正文。
 
+正文、幕后企划、记忆和 Skill 使用 CodeMirror 滚动容器。纵向滑块按可见区域与全文的比例缩放，和右栏企划阅读视图共用 `writing-layout.ts` 中的 80 CSS 像素最小长度及文档滚动条主题色。
+
 ## 依赖与验证
 
 CodeMirror 提供状态、事务、装饰和搜索，`codemirror-live-markdown` 提供行级预览。版本以 package.json 为准。项目补丁随锁定依赖一起安装，升级时复查输入、预览和表格事务行为。[CodeMirror API](https://codemirror.net/docs/ref/)
 
-`verify:live-markdown-editor` 检查真实 Electron 的主题、分隔线和引用预览、源行、高亮、混合换行的原文与撤销、IME、粘贴、外部文档更新和查找替换。`verify:chat-mention-ui` 检查引用交接及发送快照。`verify:reading-interactions` 检查只读阅读交互。
+`verify:live-markdown-editor` 检查真实 Electron 的主题、分隔线和引用预览、源行、高亮、混合换行的原文与撤销、IME、粘贴、外部文档更新、长文档滑块拖动和查找替换。`verify:chat-mention-ui` 检查引用交接及发送快照。`verify:reading-interactions` 检查只读阅读交互。

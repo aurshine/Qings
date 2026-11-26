@@ -16,45 +16,6 @@ export interface FileNode {
   children?: FileNode[]
 }
 
-export interface PlotSketchSummary {
-  id: string
-  title: string
-  type: string
-  formatError?: string
-  chainId: string
-  path: string
-  displayTitle: string
-  excerpt: string
-  contentRevision: string
-  digest: string
-}
-
-export interface PlotSketch extends PlotSketchSummary { content: string }
-
-export interface PlotSketchChain {
-  id: string
-  title: string
-  sketchIds: string[]
-  digest: string
-}
-
-export interface PlotSketchLibrary {
-  sketches: PlotSketchSummary[]
-  chains: PlotSketchChain[]
-}
-
-export type PlotSketchOrder = { chainOrder: string[] } | { chain: PlotSketchChain }
-
-export type PlotSketchDelta = PlotSketchOrder | {
-  sketches: PlotSketchSummary[]
-  chains: PlotSketchChain[]
-  deletedIds: string[]
-  chainOrder?: string[]
-}
-
-export type PlotCommitReply = ({ success: true; status: 'committed' | 'unchanged'; delta: import('./project-ref').ProjectResourceSnapshot<PlotSketchDelta>; sketch?: PlotSketchSummary; chain?: PlotSketchChain })
-  | { success: false; status: 'conflict' | 'invalid' | 'missing' | 'failed' | 'pending' | 'rolled_back'; operationId?: string; committedPaths: string[]; message: string }
-
 export interface CreativeMemoryDocument {
   diagnostics?: string[]
   path: string

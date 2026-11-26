@@ -1,4 +1,4 @@
-export type SearchPartition = 'fiction' | 'sketch' | 'memory' | 'skill'
+export type SearchPartition = 'fiction' | 'backstage' | 'memory' | 'skill'
 export interface SearchInput { path: string; query: string; offset?: number; limit?: number }
 export interface SearchHit { path: string; line: number; text: string }
 interface SearchError { path: string; message: string; code?: string }

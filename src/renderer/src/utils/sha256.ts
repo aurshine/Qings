@@ -1,5 +1,0 @@
-/** SHA-256 as lowercase hex for renderer resource revisions. */
-export async function sha256Hex(value: string): Promise<string> {
-  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))
-  return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('')
-}

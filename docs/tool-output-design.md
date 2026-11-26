@@ -4,7 +4,7 @@
 
 `src/main/llm/registry/tool-registry.ts` 用 `resources/ai/tools.yaml` 选择并绑定已实现的资源工具。`createProjectTools` 以项目、资源权限、搜索范围和通知回调作为执行上下文。 `tools/common/tool-preflight.ts` 检查参数和取消状态，`tools/common/vfs-access.ts` 检查虚拟地址及授权，写入在项目 VFS 事务内完成。资源写入必须有通知回调。已提交的变更在通知失败时仍以持久数据为准。
 
-`/fiction`、`/sketch`、`/skill` 和 `/memory` 分别对应 `workspace`、`plot`、`skills` 和 `memory` 权限。读取根目录时按授权范围过滤成员，写入根目录需要四区写权限。限制文稿子树时，读取和搜索按完整路径段校验边界。
+`/fiction`、`/backstage`、`/skill` 和 `/memory` 分别对应 `workspace`、`plot`、`skills` 和 `memory` 权限。读取根目录时按授权范围过滤成员，写入根目录需要四区写权限。限制文稿子树时，读取和搜索按完整路径段校验边界。
 
 | 工具 | 当前执行契约 |
 | --- | --- |

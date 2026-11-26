@@ -22,7 +22,6 @@ window.electronAPI = {
   getProjectUIState: async () => ({}),
   patchProjectUIState: async (_root, patch) => patch,
   getDirectoryTree: async () => [],
-  plotSketchList: async () => ({ projectRef: project, resourceId: 'plot-library', revision: 1, sketches: [], chains: [] }),
   getModelCatalog: async () => [{ id: 'fixture', name: 'DeepSeek', isCustom: true, configured: !chatGPT, models: [
     { id: 'chat', name: 'DeepSeek Chat', api: 'openai-completions', baseUrl: 'http://fixture.invalid', contextWindow: 128000, thinkingLevels: [], isCustom: true },
     { id: 'small', name: '小窗口模型', api: 'openai-completions', baseUrl: 'http://fixture.invalid', contextWindow: 64000, thinkingLevels: [], isCustom: true },

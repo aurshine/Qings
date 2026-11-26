@@ -6,7 +6,7 @@ Qings 由 Electron 主进程、类型化 preload 桥和 React 界面组成。工
 
 ```mermaid
 flowchart LR
-  Workbench["React 工作台"] --> Features["文稿、草图、记忆、Skill、助手、设置"]
+  Workbench["React 工作台"] --> Features["文稿、幕后企划、记忆、Skill、助手、设置"]
   Features --> Bridge["preload · ElectronAPI"]
   Bridge --> IPC["可信 IPC · 项目授权"]
   IPC --> Desktop["桌面、窗口与挂载"]
@@ -29,10 +29,10 @@ flowchart LR
 | IPC 与桥 | `src/shared/electron-api.ts` 定义 renderer 可调用的 `ElectronAPI`。`src/preload/index.ts` 发送具名请求并提供可独立解除的订阅。`src/main/ipc/` 转发授权后的操作并包装结果 | 资源写入由 `src/main/ipc/publish-resource-mutation.ts` 消费服务的变更结果。[桌面安全与生命周期](desktop-security-design.md) |
 | VFS 与资源提交 | `src/main/project/vfs/index.ts` 提供挂载、资源查询与事务。`src/main/project/project-vfs.ts` 按项目装配四区、容量和领域规则。`src/main/project/project-commit.ts` 持有磁盘提交队列和恢复，已有文件的覆盖由 `src/main/desktop/replace-resource-file.ts` 执行 | 领域服务与获准的 Agent 工具统一消费。`ResourceMutation<T>` 描述业务结果及可选变更。[VFS 设计](vfs-module-design.md) |
 | 文件树与文稿 | `src/main/project/file-tree-service.ts` 提供文件树、全 VFS 的直接目录成员、创建、移动、复制、删除、排序和定位。`src/main/project/manuscript-service.ts` 提供正文读写、签名查询、字面量搜索和另存 | `src/main/ipc/files.ts` 与 `src/main/ipc/manuscripts.ts` 对接文件面板和文稿页。useManuscript 通过签名查询识别已删除文稿并结束当前会话，也接收文件右键菜单的另存请求。[界面功能与协作接口](#界面功能与协作接口) |
-| 草图与剧情链 | `src/main/project/plot-service.ts` 提供库列表、详情、搜索、链和草图的操作，写入结果带提交状态和增量 | `src/main/ipc/sketches.ts` 和 plot 功能消费。纯重排的顺序增量随资源通知更新界面缓存。Agent 用项目资源工具检索和读取草图。[剧情草图](plot-design.md) |
+| 幕后企划 | 文件树、搜索和文档服务共同管理 /backstage 分区 | 与正文和记忆共用编辑工作区。[幕后企划](plot-design.md) |
 | 长期记忆 | `src/main/project/memory-service.ts` 提供主题列表、读写、批量变更和本轮简报读取 | 记忆工作区读写主题，`conversation-turn.ts` 读取完整简报。[作品长期记忆](memory-design.md) |
 | Skill 管理 | `src/main/project/skill-service.ts` 提供定义、参考资料、结构版本、调用开关和内置更新 | `src/main/ipc/skills.ts` 对接 UI，`src/main/llm/registry/skill-registry.ts` 对接本轮 Agent。[Agent、Skills 与子任务](agent-architecture.md) |
-| 搜索和计数 | `src/main/project/search/project-search-service.ts` 提供有范围约束的正则搜索及字面量入口。`src/main/project/vfs-statistics.ts` 提供正文统计 | 侧栏、草图和工具复用查询，搜索与统计从 VFS 正文快照读取。[资源检索与统计](resource-search-design.md) |
+| 搜索和计数 | `src/main/project/search/project-search-service.ts` 提供有范围约束的正则搜索及字面量入口。`src/main/project/vfs-statistics.ts` 提供正文统计 | 侧栏、幕后企划和工具复用查询，搜索与统计从 VFS 正文快照读取。[资源检索与统计](resource-search-design.md) |
 | 对话文件对比 | `src/main/project/turn-change-store.ts` 保存首尾快照，提供含虚拟资源显示路径的摘要、原文读取和历史清理 | `src/main/ipc/chat.ts` 审核项目授权，`TurnChanges.tsx` 打开 `TurnDiffViewer.tsx`，由后者展示路径和左右对比。[资源提交与对话改动](resource-changes-design.md) |
 | 项目名称、界面状态和资源资产 | `src/main/project/project-ui-state-store.ts` 提供项目名读写、UI 快照和字段更新。`src/main/project/project-background-store.ts` 与 `src/main/sessions/chat-image-assets.ts` 分别拥有背景和会话附件 | 工作台和聊天提示词读取同一项目名。界面通过项目和设置桥访问。图像校验共用 `src/main/project/image-asset.ts)。[主题与公共界面](qings-theme-design.md) · [桌面安全](desktop-security-design.md) |
 | 对话服务 | `src/main/llm/conversation/index.ts` 提供生成、停止、任务查询、标题、会话列表、历史、分支、删除和附件入口 | `src/main/ipc/chat.ts` 和 `src/main/ipc/sessions.ts` 对接助手。`conversation-turn.ts` 装配每轮请求与初始提示词，`conversation-session.ts` 管理原生会话、提示词快照与分支。[AI 会话](ai-runtime.md) |
@@ -46,8 +46,8 @@ flowchart LR
 | 功能入口 | 工作台使用的接口和功能边界 |
 | --- | --- |
 | `src/renderer/src/features/editor/index.ts` | FileExplorer、WritingWorkspace、WritingPreferencesPanel 和 useManuscript 提供文件导航、正文和排版。共享 DocumentSession 持有工作副本。[Markdown 编辑器](live-markdown-editor-design.md) |
-| `src/renderer/src/features/plot/index.ts` | PlotSketchExplorer、PlotSketchWorkspace、PlotSketchReader 和 usePlotNavigation 管理草图的导航、编辑与只读阅读。导航保留编辑会话标识，草图改名后切换选中地址和文档会话的保存地址 |
-| `src/renderer/src/features/creative-rules/index.ts` | MemoryExplorer、CreativeRulesWorkspace 和 useCreativeMemory 提供记忆文档选择和编辑 |
+| `src/renderer/src/features/editor/FileExplorer.tsx` | 正文、幕后企划和记忆共用文件树、当前分区的正文搜索和分区内的新建操作。工作台只在文稿页提供项目切换和项目更名。 |
+| `src/renderer/src/features/editor/BackstageReader.tsx` | 正文伴随面板中的企划导航，按选中项读取单篇企划或目录正文 |
 | `src/renderer/src/features/skills/index.ts` | SkillExplorer、SkillWorkspace 和 useSkillManagement 提供 Skill 列表、创建、默认正文阅读、资料切换、编辑及保存刷新。列表刷新按钮负责确认并触发内置 Skill 更新，资源变更事件驱动列表与文件重读 |
 | `src/renderer/src/features/chat/index.ts` | ChatExplorer、ChatDialog 和 useChatNavigation 提供会话选择与写作助手。聊天输入通过 `ElectronAPI.listResourceDirectory(path, projectRef)` 按当前目录补全虚拟路径。`mentionResolver.ts` 将工作台交接的选区及来源路径嵌入本轮输入。`src/renderer/src/features/chat/lifecycle.ts` 提供等待或停止该项目聊天的生命周期入口 |
 | `src/renderer/src/features/settings/index.ts` | SettingsNavigation、AppSettings 和 AppUpdateNotice 提供设置导航、项目外观、模型、用量与更新入口。模型目录由 `src/renderer/src/modelProviders.tsx` 向设置与聊天共享 |
