@@ -34,14 +34,15 @@ export async function readCreativeMemory(root: string, address = MEMORY_ENTRY) {
 }
 
 export async function readMemoryForPrompt(root: string, signal?: AbortSignal): Promise<ResourceMutation<string>> {
-  const { value, changed } = await changeResources(root, [MEMORY_ENTRY], async tx => {
+  const pool = await getProjectVfs(root)
+  const current = await pool.query(MEMORY_ENTRY, tx => tx.peek(MEMORY_ENTRY), signal)
+  const { value: entry, changed } = current ? { value: current, changed: false } : await changeResources(root, [MEMORY_ENTRY], async tx => {
     if (!await tx.exist(MEMORY_ENTRY)) await tx.declare(MEMORY_ENTRY, 'file')
-    const entry = await tx.snapshot(MEMORY_ENTRY)
-    if (entry.kind !== 'file') throw new VfsError('INVALID_FORMAT', '记忆简报地址必须声明为文件', MEMORY_ENTRY)
-    return entry.raw
+    return tx.snapshot(MEMORY_ENTRY)
   }, { signal })
+  if (entry.kind !== 'file') throw new VfsError('INVALID_FORMAT', '记忆简报地址必须声明为文件', MEMORY_ENTRY)
   return {
-    value,
+    value: entry.raw,
     change: changed ? { ...documentChange('workspace', MEMORY_ROOT, 'structure'), path: MEMORY_ENTRY } : undefined,
   }
 }

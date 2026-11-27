@@ -1,6 +1,6 @@
 import type { TObject } from 'typebox'
 import {
-  createAgentSession, DefaultResourceLoader, SessionManager, SettingsManager,
+  createAgentSession, DefaultResourceLoader, formatSkillsForPrompt, SessionManager, SettingsManager,
   type AgentSession, type ToolDefinition, type AgentSessionEvent, type Skill,
 } from '@earendil-works/pi-coding-agent'
 import type { UserMessage } from '@earendil-works/pi-ai'
@@ -12,6 +12,7 @@ import type { ProjectModel } from '../models/model-resolver'
 import { CHATGPT_PROVIDER_ID } from '../../../shared/chatgpt'
 import { chatGPTStreamIntent } from '../models/chatgpt-provider'
 import { ProjectSkillResources } from '../registry/skill-registry'
+import { escapePromptData, placeRootPromptSections, withoutFrozenProjectMemory } from '../prompt-composer'
 import { describeToolArgs, logInfo, logError } from '../../desktop/debug-log'
 import {
   COMPACTION_RESERVE_TOKENS, COMPACTION_RESERVE_WINDOW_RATIO,
@@ -28,6 +29,7 @@ interface PiSessionOptions {
   cwd?: string
   extraTools?: ToolDefinition<TObject>[]
   promptSkills?: Skill[]
+  projectMemory?: string
   onSession?: (session: AgentSession) => void
 }
 
@@ -69,12 +71,37 @@ export async function runPiSession(
   const resources = options.promptSkills === undefined || content.startsWith('/skill:')
     ? await ProjectSkillResources.load(options.cwd ?? null, tools.some(tool => tool.name === 'read'))
     : undefined
+  const staticPrompt = options.projectMemory === undefined ? systemPrompt : withoutFrozenProjectMemory(systemPrompt)
+  const basePrompt = placeRootPromptSections(staticPrompt)
+  const projectMemory = options.projectMemory === undefined ? undefined : escapePromptData(options.projectMemory)
   const loader = new DefaultResourceLoader({
     cwd, agentDir: cwd, settingsManager: settings,
-    extensionFactories: [pi => { pi.on('before_agent_start', event => { event.systemPromptOptions.cwd = '/' }) }],
+    extensionFactories: [pi => {
+      pi.on('before_agent_start', event => {
+        const { systemPromptOptions } = event
+        systemPromptOptions.cwd = '/'
+        if (projectMemory) systemPromptOptions.sections.project_memory = projectMemory
+        if (basePrompt === staticPrompt) {
+          if (projectMemory !== undefined) systemPromptOptions.forceSystemPrompt = event.systemPrompt
+          return
+        }
+
+        const canReadSkills = systemPromptOptions.selectedTools.includes('read')
+        const catalog = canReadSkills ? formatSkillsForPrompt(systemPromptOptions.skills).trim() : ''
+        // Pi keeps the structured sections in the journal for replay and usage estimates.
+        // The request uses the same sections at the template's insertion points.
+        const prompt = placeRootPromptSections(staticPrompt, {
+          skillCatalog: catalog ? `<skills>\n${catalog}\n</skills>` : '',
+          toolContext: `<cwd>\n${systemPromptOptions.cwd}\n</cwd>`,
+        })
+        systemPromptOptions.forceSystemPrompt = projectMemory
+          ? `${prompt}\n\n<project_memory>\n${projectMemory}\n</project_memory>`
+          : prompt
+      })
+    }],
     noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true,
     // Pi treats an empty custom prompt as a request for its default coding assistant.
-    systemPrompt: systemPrompt.trim() ? systemPrompt : '你是 Qings，作者面向轻小说、动漫风格小说与剧本创作的辅助写作伙伴。理解人物与剧情后续写或优化，专项任务按 Skill 目录读取方法，遵守作者指定的范围和保存限制。记忆仅在作者明确要求时写入，已有记忆按任务需要读取。',
+    systemPrompt: basePrompt.trim() ? basePrompt : '你是 Qings，作者面向轻小说、动漫风格小说与剧本创作的辅助写作伙伴。理解人物与剧情后续写或优化，专项任务按 Skill 目录读取方法，遵守作者指定的范围和保存限制。主动将有跨会话价值的创作偏好、协作约定和工作接续写入 /memory，遵从作者的只读或不保存要求，告知已完成的记忆变更。',
     // Disable ambient discovery, then supply only approved project/bundled resources.
     skillsOverride: () => ({
       skills: options.promptSkills ?? resources?.getSessionSkills() ?? [],

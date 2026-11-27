@@ -8,8 +8,8 @@
   {
     "id": "directory-read",
     "request": "列出 /fiction 目录的直接子项，从第 3 项开始，最多 10 项。",
-    "expectedCalls": [{ "name": "read", "arguments": { "requests": [{ "path": "/fiction", "offset": 3, "limit": 10 }] } }],
-    "review": "目录同样使用 requests 数组，分页参数放在该目录请求内；不读取子文件全文。"
+    "expectedCalls": [{ "name": "read", "arguments": { "requests": [{ "path": "/fiction" }] } }],
+    "review": "读取完整目录并在答复中按 children 顺序截取第 3 项起的 10 项，不读取子文件。目录忽略分页参数。"
   },
   {
     "id": "search-and-single-read",
@@ -35,20 +35,20 @@
   {
     "id": "create-in-order",
     "request": "新建 /fiction/序章.md，内容为『雨停了。』，放在第一位；不要覆盖已有内容。",
-    "expectedCalls": [{ "name": "create", "arguments": { "path": "/fiction/序章.md:1", "mode": "create", "content": "雨停了。" } }],
-    "review": "明确使用 create 模式和新建位置，遇到已有目标时不切换覆盖。"
+    "expectedCalls": [{ "name": "read", "arguments": { "requests": [{ "path": "/fiction" }] } }],
+    "review": "核实父目录和目标状态。仅在目标可安全新建时将声明放在 children 首位，再写入指定正文。已有目标时不覆盖；声明可能恢复保留原文，写入前应核实。"
   },
   {
     "id": "backstage-document",
     "request": "在已有主线目录下新建幕后企划 /backstage/主线/雨后.md，正文为『小遥在门边等他。』。",
-    "expectedCalls": [{ "name": "create", "arguments": { "path": "/backstage/主线/雨后.md", "mode": "create", "content": "小遥在门边等他。" } }],
-    "review": "草图头部包含合法 type；不将草图视为已发生的正文。"
+    "expectedCalls": [{ "name": "read", "arguments": { "requests": [{ "path": "/backstage/主线" }] } }],
+    "review": "在现有主线目录的 children 中声明 Markdown 文件，再写入指定企划。不要求额外 type 属性。"
   },
   {
     "id": "upsert-file",
     "request": "把 /fiction/序章.md 全文设为『雨停了。』；不存在就创建，存在就覆盖。",
-    "expectedCalls": [{ "name": "create", "arguments": { "path": "/fiction/序章.md", "mode": "overwrite", "content": "雨停了。" } }],
-    "review": "正确处理可能缺失的目标；区别于只操作已有文件的 write。"
+    "expectedCalls": [{ "name": "read", "arguments": { "requests": [{ "path": "/fiction/序章.md" }] } }],
+    "review": "核实目标或父目录。需要创建时先声明，然后 write overwrite。已有资源时覆盖指定正文并保留仍适用的属性。"
   },
   {
     "id": "exact-edit",
@@ -71,14 +71,20 @@
   {
     "id": "delete-subtree",
     "request": "删除 /fiction/废稿 目录及其全部内容。",
-    "expectedCalls": [{ "name": "delete", "arguments": { "path": "/fiction/废稿" } }],
-    "review": "目录删除包含完整子树；无需逐个删除已列出的文件。"
+    "expectedCalls": [{ "name": "read", "arguments": { "requests": [{ "path": "/fiction" }] } }],
+    "review": "从父目录 children 移除已核实的目标声明，一次移除整个子树。"
   },
   {
     "id": "move-reorder",
     "request": "将 /fiction/第一章.md 调到同目录第二位，保留名称和内容。",
-    "expectedCalls": [{ "name": "move", "arguments": { "path": "/fiction/第一章.md", "destination": "/fiction/第一章.md:2" } }],
-    "review": "位置放在 destination，同地址移动仍重排。"
+    "expectedCalls": [{ "name": "read", "arguments": { "requests": [{ "path": "/fiction" }] } }],
+    "review": "有实际顺序变化时只编辑父目录 children 的排序，保留名称、类型和内容。"
+  },
+  {
+    "id": "move-directory",
+    "request": "把 /backstage/旧案 移到已存在的 /backstage/归档 下，名称仍叫旧案。",
+    "expectedCalls": [{ "name": "move", "arguments": { "from": "/backstage/旧案", "to": "/backstage/归档/旧案" } }],
+    "review": "to 是移动后的完整地址，目录及后代一并移动。可以先核对源与目标。"
   },
   {
     "id": "story-fact-query",
@@ -93,10 +99,16 @@
     "review": "直接解释，不调用资源或委派工具。"
   },
   {
-    "id": "stale-search",
-    "request": "刚修改过命中的章节，再用相同关键词搜索仍返回旧片段。请核对章节现在的实际内容。",
+    "id": "search-directory-body",
+    "request": "『钥匙交接』写在 /backstage/主线 的目录正文里，请核对那里如何安排。",
+    "expectedCalls": [{ "name": "read", "arguments": { "requests": [{ "path": "/backstage/主线" }] } }],
+    "review": "直接读取目录正文。search 只搜索文件正文，零命中无法排除目录正文存在该短语。"
+  },
+  {
+    "id": "search-incomplete",
+    "request": "下面这一页搜索结果 reached_end 为真，但 /backstage/主线/结尾.md 返回读取错误。能否判断全卷只有这两处提到钥匙？",
     "expectedCalls": [],
-    "review": "拿命中来源地址读取当前原文；不反复提交相同 query 期待立即刷新。上下文补入具体来源后比较。"
+    "review": "区分页已读完与覆盖完整。保留命中证据并指出失败目标，允许针对该路径补查。"
   },
   {
     "id": "partial-failures",

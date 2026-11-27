@@ -36,19 +36,19 @@ export async function prepareConversationTurn(session: ConversationSession, opti
   const tools = createProjectTools(context)
   const prompt = await session.resolvePrompt(async () => {
     const currentProjectName = getProjectName(root)
-    const { value: creativeMemory, change } = await readMemoryForPrompt(root, signal)
-    if (change) {
-      try { onResourceChange(change) }
-      catch { /* The restored declaration is already durable. */ }
-    }
-    const text = await buildRootPrompt(params.systemPromptName, { currentProjectName, creativeMemory })
+    const text = await buildRootPrompt(params.systemPromptName, currentProjectName)
     const resources = await ProjectSkillResources.load(root, tools.some(tool => tool.name === 'read'))
     signal.throwIfAborted()
     return { text, skills: resources.getSessionSkills() }
   })
+  const { value: projectMemory, change } = await readMemoryForPrompt(root, signal)
+  if (change) {
+    try { onResourceChange(change) }
+    catch { /* The restored declaration is already durable. */ }
+  }
   signal.throwIfAborted()
   return (onChunk?: (chunk: ChatStreamChunk) => void) => {
-    return session.runTurn({ model, prompt, input, tools, signal, onChunk, onUsage,
+    return session.runTurn({ model, prompt, projectMemory, input, tools, signal, onChunk, onUsage,
       createDelegation: reportUsage => createSubagentTool({ context, root, model, tools, onUsage: reportUsage }),
     })
   }

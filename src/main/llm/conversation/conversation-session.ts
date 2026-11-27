@@ -28,6 +28,7 @@ interface ConversationPrompt {
 interface ConversationRunOptions {
   model: ProjectModel
   prompt: ConversationPrompt
+  projectMemory: string
   input: UserMessage
   tools: ToolDefinition<TObject>[]
   createDelegation?: (recordUsage: (usage: UsageReport) => void) => ToolDefinition<TObject> | undefined
@@ -91,7 +92,7 @@ export class ConversationSession {
     return message
   }
 
-  async runTurn({ model, prompt, input, tools, createDelegation, signal, onChunk, onUsage }: ConversationRunOptions) {
+  async runTurn({ model, prompt, projectMemory, input, tools, createDelegation, signal, onChunk, onUsage }: ConversationRunOptions) {
     if (!this.requestId || (this.runtime && !this.runtime.isIdle)) throw new Error('会话未准备好执行本轮消息')
     onChunk?.({ type: 'phase', phase: 'reading' })
     // Per-turn model credentials and tool closures require a fresh SDK runtime. The journal stays open.
@@ -118,7 +119,7 @@ export class ConversationSession {
       }
     }, signal, {
       sessionId: this.cacheId(), sessionManager: this.manager, cwd: this.root,
-      promptSkills: prompt.skills,
+      promptSkills: prompt.skills, projectMemory,
       extraTools: delegation ? [delegation] : [],
       onSession: session => { this.runtime = session }, onUsage: reportUsage,
       reasoningEffort: model.reasoningEffort,

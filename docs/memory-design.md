@@ -18,8 +18,10 @@
 
 ## 会话装配和权限
 
-`src/main/llm/conversation/conversation-turn.ts` 在首次组装会话提示词时调用 `readMemoryForPrompt`，将原文交给提示组装器。缺少常驻简报声明时，事务在同一位置重新建立声明，可读取保留的实际内容或为缺失文件创建空文档。会话继续使用初始简报快照，需要确认后来更新的约定时可读取当前简报。包含记忆权限的 `search` 可直接查询常驻简报及主题正文。
+`src/main/llm/conversation/conversation-turn.ts` 在每个用户轮次开始时调用 `readMemoryForPrompt`，从项目 VFS 读取当前已提交的简报。缺少常驻简报声明时，通过事务重新建立声明，并读取保留的内容或空文档。非空原文经转义后作为本轮独立的 `<project_memory>` 段落发送，在轮内保持固定，下一轮刷新。旧会话快照的记忆块在发送请求前移除。Agent 直接使用足够的简报，只有查询专题、核对本轮已写入的内容或明确的资料冲突时再读取文件。包含记忆权限的 `search` 可查询常驻简报及专题。
 
-当前内置子任务角色按 Markdown 的 `access` 声明由宿主绑定权限，当前四个角色的记忆访问均为 `none`。主会话根据作者明确的跨会话记忆请求管理主题和索引的保存、更新或删除，并决定何时把资料交给子任务作上下文。工具权限、角色发现与执行见 [Agent 架构](agent-architecture.md)。
+主提示要求主会话主动保存稳定的文风偏好、协作约定、已确立的接续点、资料索引及有依据的文风发现。写入前检查并合并同主题条目，及时更新已核实过时的内容及索引。成功变更后在当轮告知作者。只读或不保存要求优先，正文与幕后写入仍由作者明确指定。记忆可索引剧情资料并记录工作状态，源事实继续由作品资源提供。
 
-`verify:vfs` 覆盖资源编辑、固定入口重建、搜索和容量。`verify:vfs-ui` 检查长期记忆工作区。`verify:memory-evaluation` 通过隔离的提示和 Skill 快照验证评测链路，`verify:pi-subagents` 用确定性的 CLI 场景核验权限和隔离。
+内置子任务按 Markdown 的 `access` 声明由宿主绑定权限，当前四个角色的记忆访问均为 `none`。主会话按任务决定是否把所需资料交给子任务作为上下文。工具权限、角色发现与执行见 [Agent 架构](agent-architecture.md)。
+
+`verify:vfs` 覆盖资源编辑、固定入口重建、搜索和容量。`verify:vfs-ui` 检查长期记忆工作区。`verify:pi-conversation` 验证同一会话刷新、同一轮写入后快照稳定，以及旧会话、分支与空简报。`verify:memory-evaluation` 通过隔离的提示和 Skill 快照验证评测链路，`verify:pi-subagents` 用确定性的 CLI 场景核验权限和隔离。

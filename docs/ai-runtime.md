@@ -12,7 +12,7 @@
 
 调用从 `src/main/ipc/chat.ts` 和 `src/main/ipc/sessions.ts` 进入 `src/main/llm/conversation/index.ts`。IPC 将 ProjectRef 解析为授权项目根。会话按项目根与会话 ID 管理，当前轮次通过 `AiChatParams` 和 `ChatTurnInput` 提交。主进程校验当前用户输入、会话状态和请求 ID，历史由会话日志重建。跨进程 DTO 定义在 `src/shared/ai-contracts.ts`、`src/shared/app-contracts.ts` 和 `src/shared/electron-api.ts`。
 
-`chat-run.ts` 建立请求状态和本轮文件改动字典。`conversation-turn.ts` 每轮装配项目模型和已授权工具，并在会话首次完成提示词准备时，将项目名和完整记忆简报作为转义数据填入模板，同时确定自动发现的 Skill 目录。`ConversationSession` 用原生 SessionManager 的 `qings.system_prompt` 条目保存这份快照，重开会话及同一会话的所有分支均从完整日志复用它。没有快照的已有会话在更新后首次继续时采集。Pi 仍通过 `runtime/pi-agent-runtime.ts` 每轮构建对应凭据和工具的 AgentSession，负责消息循环、工具配对和上下文压缩。模型侧工作目录为虚拟根 `/`。提示词、Skill 与授权规则另见 [Agent 装配](agent-architecture.md)。
+`chat-run.ts` 建立请求状态和本轮文件改动字典。`conversation-turn.ts` 每轮装配项目模型和已授权工具，读取一次已提交的项目记忆简报。`ConversationSession` 在首次准备时用原生 SessionManager 的 `qings.system_prompt` 条目保存主模板、项目名和自动发现的 Skill 目录，重开和同一会话的分支复用这份固定配置。`runtime/pi-agent-runtime.ts` 将记忆简报作为独立的 `<project_memory>` 段落插入模型请求，在同一个用户轮次的工具循环中沿用，在下一轮刷新。读取旧快照时从请求前缀剥离其中冻结的记忆块。模型请求继续将 Skill 目录和虚拟工作目录 `/` 放在模板插入点，Pi 管理工具声明、消息循环与上下文压缩。提示词、Skill 与授权规则见 [Agent 装配](agent-architecture.md)。
 
 ## 持久会话与编辑分支
 

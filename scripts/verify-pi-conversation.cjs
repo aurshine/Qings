@@ -16,6 +16,7 @@ async function main() {
       return fixture.stream(fixture.assistant('# 阅读结论\n\n同一上下文中的完整交付'))
     }
     if (mode === 'tools' && !context.messages.some(message => message.role === 'toolResult' && message.toolCallId === 'fixture-read')) return fixture.stream(fixture.assistant('', { stopReason: 'toolUse', content: [{ type: 'toolCall', id: 'fixture-read', name: 'read', arguments: { requests: [{ path: '/fiction' }] } }] }))
+    if (mode === 'memory-write' && !context.messages.some(message => message.role === 'toolResult' && message.toolCallId === 'fixture-memory')) return fixture.stream(fixture.assistant('', { stopReason: 'toolUse', content: [{ type: 'toolCall', id: 'fixture-memory', name: 'write', arguments: { mode: 'overwrite', path: '/memory/memory.md', content: 'Memory written in turn' } }] }))
     if (mode === 'stop-write') return fixture.stream(fixture.assistant('', { stopReason: 'toolUse', content: [{ type: 'toolCall', id: 'stop-write', name: 'edit', arguments: { path: '/fiction/stop.md', old_text: '左手', new_text: '右手' } }, { type: 'toolCall', id: 'skip-write', name: 'write', arguments: { mode: 'overwrite', path: '/fiction/skipped.md', content: 'skipped' } }] }))
     if (mode === 'failed') return fixture.stream(fixture.assistant('', { stopReason: 'error', errorMessage: 'simulated model failure' }))
     if (mode === 'stopped') {
@@ -182,6 +183,7 @@ async function main() {
       })
     }
     const lastPrompt = () => pi.getCurrentSystemPrompt(calls.at(-1).context.messages)
+    const withoutMemory = prompt => prompt.replace(/\n\n<project_memory>\n[\s\S]*?\n<\/project_memory>$/, '')
     await updateContext('first')
     const snapshotId = 'prompt-snapshot'
     assert.ok((await send(runtime, snapshotId, 'bad-template', 'hello', 'missing-fixture-template')).error)
@@ -189,13 +191,35 @@ async function main() {
     assert.equal((await send(runtime, snapshotId, 'first-prompt', selected)).error, undefined)
     const initial = lastPrompt()
     for (const value of ['Project first', 'Memory first', 'Catalog first']) assert.ok(initial.includes(value), value)
+    assert.deepEqual(Array.from(initial.matchAll(/^## (.+)$/gm), match => match[1]), [
+      '身份与目标', '本轮任务与交付边界', '作品依据与冲突处理', '幕后企划', '正文写作与审阅',
+      'Skill 与长期记忆', '工具与交付约定', '会话初始环境',
+    ])
+    assert.match(initial, /^## Skill 与长期记忆\n[\s\S]*?\n<skills>\n[\s\S]*?\n<available_skills>\n[\s\S]*?\n<\/skills>\n\n### 长期记忆$/m)
+    assert.match(initial, /^## 工具与交付约定\n\n<cwd>\n\/\n<\/cwd>$/m)
+    assert.equal(Array.from(initial.matchAll(/^<(skills|cwd)>$/gm)).length, 2, 'Pi appended duplicate sections')
+    assert.doesNotMatch(initial, /^<qings_(?:skill_catalog|tool_context)\/>$|<name>fiction-style-analysis<\/name>/m)
+    assert.ok(pi.getCurrentTools(calls.at(-1).context.messages).some(tool => tool.name === 'read' && tool.parameters.properties.requests), 'Tool schema must still reach the model')
     assert.doesNotMatch(initial, /active_file_path|\/fiction\/first\.md/)
     const modelSelection = calls.at(-1).context.messages.findLast(message => message.role === 'user')
     assert.ok(modelSelection.content.some(block => block.type === 'text' && block.text === selected))
     await updateContext('updated')
     assert.equal((await send(runtime, snapshotId, 'second-prompt', '/skill:snapshot-skill')).error, undefined)
-    assert.equal(lastPrompt(), initial, 'The model received a different system prompt in the same session')
+    assert.match(lastPrompt(), /<project_memory>\nMemory updated\n<\/project_memory>$/)
+    assert.doesNotMatch(lastPrompt(), /Memory first/)
+    assert.equal(withoutMemory(lastPrompt()), withoutMemory(initial), 'Refreshing memory changed the frozen prompt or Skill catalog')
     assert.ok(calls.at(-1).context.messages.some(message => message.role === 'user' && JSON.stringify(message.content).includes('Body updated')))
+
+    mode = 'memory-write'
+    const beforeMemoryWrite = calls.length
+    assert.equal((await send(runtime, snapshotId, 'memory-write-prompt')).error, undefined)
+    assert.equal(calls.length - beforeMemoryWrite, 2, 'Memory write should lead to a second model request in the same turn')
+    const afterMemoryWrite = calls.at(-1).context.messages
+    assert.ok(afterMemoryWrite.some(message => message.role === 'toolResult' && message.toolCallId === 'fixture-memory' && !message.isError))
+    assert.equal(lastPrompt(), pi.getCurrentSystemPrompt(calls[beforeMemoryWrite].context.messages), 'The memory briefing changed during a tool loop')
+    assert.match(lastPrompt(), /<project_memory>\nMemory updated\n<\/project_memory>$/)
+    assert.equal((await pool.query('/memory/memory.md', tx => tx.snapshot('/memory/memory.md'))).content, 'Memory written in turn')
+    mode = 'completed'
 
     const original = await runtime.ConversationSession.open(root, snapshotId)
     original.releaseRuntime()
@@ -204,12 +228,32 @@ async function main() {
     const firstUser = (await reopened.load()).messages.find(message => message.role === 'user')
     await reopened.fork(firstUser.id)
     assert.equal((await send(reopenedHost, snapshotId, 'fork-prompt')).error, undefined)
-    assert.equal(lastPrompt(), initial, 'The prompt snapshot did not survive reopen and fork')
+    assert.equal(withoutMemory(lastPrompt()), withoutMemory(initial), 'The static prompt snapshot did not survive reopen and fork')
+    assert.match(lastPrompt(), /<project_memory>\nMemory written in turn\n<\/project_memory>$/)
     reopened.releaseRuntime()
     assert.equal((await send(runtime, 'prompt-snapshot-new', 'new-prompt')).error, undefined)
-    for (const value of ['Project updated', 'Memory updated', 'Catalog updated']) assert.ok(lastPrompt().includes(value), value)
+    for (const value of ['Project updated', 'Memory written in turn', 'Catalog updated']) assert.ok(lastPrompt().includes(value), value)
     ;(await runtime.ConversationSession.open(root, 'prompt-snapshot-new')).releaseRuntime()
-    console.log('Verified the real chat → Agent → Pi journal path: host history, persisted prompt reuse, stable caching, terminal projection, usage, errors and awaited cancellation.')
+
+    const legacy = await runtime.ConversationSession.open(root, 'legacy-prompt')
+    const savedLegacyText = 'Saved writing rules\n\n<runtime_context>\n\n<project_memory description="/memory/memory.md 完整内容。">\nLegacy memory\n</project_memory>\n\n</runtime_context>'
+    legacy.manager.appendCustomEntry('qings.system_prompt', {
+      text: savedLegacyText,
+      skills: [],
+    })
+    legacy.manager.appendMessage({ role: 'system', content: '', sections: { preamble: savedLegacyText }, timestamp: Date.now() })
+    assert.equal((await send(runtime, 'legacy-prompt', 'legacy-refresh')).error, undefined)
+    assert.match(lastPrompt(), /Saved writing rules[\s\S]*<project_memory>\nMemory written in turn\n<\/project_memory>$/)
+    assert.doesNotMatch(lastPrompt(), /Legacy memory/)
+    assert.equal(lastPrompt().match(/^<project_memory\b/gm).length, 1)
+    assert.doesNotMatch(JSON.stringify(calls.at(-1).context.messages.filter(message => message.role === 'system')), /Legacy memory/)
+    legacy.releaseRuntime()
+
+    await pool.mutate('/memory/memory.md', tx => tx.content('/memory/memory.md', ''))
+    assert.equal((await send(runtime, snapshotId, 'clear-memory-prompt')).error, undefined)
+    assert.equal(lastPrompt(), withoutMemory(initial), 'Clearing memory left a stale briefing in the request')
+    ;(await runtime.ConversationSession.open(root, snapshotId)).releaseRuntime()
+    console.log('Verified the real chat → Agent → Pi journal path: host history, frozen prompt rules, per-turn memory refresh, stable caching, terminal projection, usage, errors and awaited cancellation.')
   } finally {
     ;(await runtime.ConversationSession.open(root, 'conversation')).releaseRuntime()
     fs.rmSync(root, { recursive: true, force: true })

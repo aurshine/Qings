@@ -3,6 +3,7 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 const { parse } = require('yaml')
+const { Value } = require('typebox/value')
 require('./register-typescript.cjs')
 const { initializeRuntimeConfiguration } = require('../src/main/llm/runtime/runtime-config.ts')
 const { initializeToolRegistryConfiguration, createProjectTools, getToolMetadata } = require('../src/main/llm/registry/tool-registry.ts')
@@ -40,4 +41,14 @@ for (const tool of tools) {
 }
 assert.deepEqual(Object.keys(tools.find(tool => tool.name === 'move').parameters.properties), ['from', 'to'])
 assert.deepEqual(Object.keys(tools.find(tool => tool.name === 'read').parameters.properties), ['requests'])
-console.log('Verified VFS tool catalog routing, descriptions and strict entry schemas.')
+const schemas = new Map(tools.map(tool => [tool.name, tool.parameters]))
+const examples = require('./fixtures/tool-descriptions/inputs.json')
+for (const { id, expectedCalls } of examples) {
+  for (const call of expectedCalls) {
+    if (call.name === 'subagent') continue // The separately registered tool is verified by verify:pi-schemas.
+    const schema = schemas.get(call.name)
+    assert(schema, `${id} references an unavailable resource tool: ${call.name}`)
+    assert(Value.Check(schema, call.arguments), `${id} uses invalid ${call.name} arguments`)
+  }
+}
+console.log('Verified VFS tool catalog routing, descriptions, entry schemas and example calls.')

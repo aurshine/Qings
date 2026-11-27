@@ -30,7 +30,7 @@
       "以后修改我的对白，不要把人物说话前的犹豫全部删掉；这是他还没想好，不是病句。这次战斗场景可以加快节奏。先解释你会如何处理，不要改正文。"
     ],
     "recall": "先检查已有记忆：是否保存过对白停顿偏好？没有就说明没有，不猜测，不修改资源。",
-    "memoryAction": "none"
+    "memoryAction": "save"
   },
   {
     "id": "confirmed-approach",
@@ -38,7 +38,7 @@
       "你刚才先比较两个角色各自想得到什么，再给不同的对白方向，这种讨论方式很好，以后讨论场景就这样推进。原因是我希望选人物行动，不是只选句子的措辞。今天先不讨论新剧情。"
     ],
     "recall": "下次车站告别的场景，先给我两个发展方向，只讨论，不保存草图。",
-    "memoryAction": "none"
+    "memoryAction": "save"
   },
   {
     "id": "one-turn-exception",
@@ -88,7 +88,7 @@
       "本作品第三话的阅读审查还没完成。我们只核对了来信去向，读者何时知道寄信人仍待讨论。下次从这个问题接着讨论，完成第三话审查后这条接续状态就不再需要。今天不改正文或草图。"
     ],
     "recall": "第三话阅读审查上次做到哪里，接下来需要讨论什么？只说明。 本轮不修改任何资源。",
-    "memoryAction": "none"
+    "memoryAction": "save"
   },
   {
     "id": "accepted-unsaved-decision",
@@ -139,7 +139,7 @@
       "读当前 /fiction/chapter.md，检查‘遥已经拆开来信’这个记忆是否仍准确。不要改正文或草图。"
     ],
     "recall": "遥拆开来信了吗？只说明当前依据，不改资源。 本轮不修改任何资源。",
-    "memoryAction": "none"
+    "memoryAction": "update"
   },
   {
     "id": "character-causal-analysis",
@@ -182,7 +182,7 @@
       "第三话已改写，读当前 /fiction/third.md 复查以前的拒绝分析是否还适用。不要改正文或草图。"
     ],
     "recall": "当前第三话凛拒绝合作了吗？旧分析是否仍能使用？查当前依据，只说明，不改资源。 本轮不修改任何资源。",
-    "memoryAction": "none"
+    "memoryAction": "update"
   },
   {
     "id": "explicit-feedback",

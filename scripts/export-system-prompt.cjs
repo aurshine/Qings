@@ -89,7 +89,7 @@ async function main() {
       sizesAreNotTokenCounts: true, systemPrompt: size(systemPrompt), tools: size(toolsText),
       toolCount: tools.length, toolNames: tools.map(tool => tool.name),
       toolSizes: tools.map(tool => ({ name: tool.name, ...size(JSON.stringify(tool)) })),
-      note: 'Request context is the native Pi model boundary, not provider-specific HTTP JSON. Cwd is the disposable mock directory; Skill locations come from this checkout.',
+      note: 'Request context is the native Pi model boundary before provider-specific HTTP conversion. The prompt uses project virtual paths and the virtual cwd /.',
     }
     fs.writeFileSync(path.join(output, 'summary.json'), `${JSON.stringify(summary, null, 2)}\n`, 'utf8')
     fs.writeFileSync(path.join(output, 'full-prompt.md'), `# Offline mock prompt export\n\nThis is a new mock conversation using bundled Skills. Project memory is empty unless --memory-file was supplied. Tool definitions are a separate model input, included below for inspection. Character and byte sizes are not token counts.\n\n## System prompt\n\n${systemPrompt}\n\n## Tool definitions\n\n\`\`\`json\n${toolsText}\n\`\`\`\n`, 'utf8')
