@@ -55,6 +55,7 @@
 .chat-composer { flex-shrink: 0; }
 .chat-composer-content { max-width: 820px; }
 .chat-composer-surface { background: var(--aw-raised-bg); }
+.chat-image-thumbnail { padding: 0; }
 .chat-mention-option { justify-content: flex-start; text-align: left; }
 .chat-mention-candidate:hover { background-color: var(--aw-hover-bg); }
 .chat-mention-candidate:has(> [aria-current='true']) { background-color: var(--aw-active-bg); }

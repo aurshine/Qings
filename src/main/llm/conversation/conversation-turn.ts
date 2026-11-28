@@ -26,6 +26,9 @@ export async function prepareConversationTurn(session: ConversationSession, opti
   signal.throwIfAborted()
   const root = session.root
   const model = await resolveClientConfig(root, params)
+  if (!model.model.input.includes('image') && Array.isArray(input.content) && input.content.some(block => block.type === 'image')) {
+    throw new Error('当前模型不支持图片，请切换支持图片的模型')
+  }
   const context: AiToolExecutionContext = {
     rootPath: root,
     onFilesCommitted,

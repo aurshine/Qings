@@ -1,9 +1,12 @@
 import { Button } from '../../components/ui/controls'
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { Brain, ChevronDown, ChevronLeft, ChevronRight, Copy, Pencil, RotateCcw } from 'lucide-react';
-import type { ChatMessage as ChatMessageType } from '../../global';
+import type { ChatImageAttachment, ChatMessage as ChatMessageType } from '../../global';
+import { chatImageLabel } from '../../../../shared/chat-image-references';
 import { MarkdownContent } from '../../components/MarkdownContent';
 import { ToolMessage } from './ToolMessage';
+import { attachedChatImages } from './chat-state';
+import { ChatImagePreview } from './ChatImagePreview';
 
 interface ChatMessageProps {
   message: ChatMessageType;
@@ -55,7 +58,7 @@ const ThinkingMessage: React.FC<{ message: Extract<ChatMessageType, { role: 'thi
   );
 };
 
-const UserMessageContent: React.FC<{ content: string }> = ({ content }) => {
+const UserMessageContent: React.FC<{ content: string; children?: React.ReactNode }> = ({ content, children }) => {
   const [expanded, setExpanded] = useState(false);
   const [canExpand, setCanExpand] = useState(false);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -80,7 +83,7 @@ const UserMessageContent: React.FC<{ content: string }> = ({ content }) => {
         className={`chat-user-message-content whitespace-pre-wrap break-words ${expanded ? 'is-expanded max-h-96 overflow-auto' : 'chat-user-message-collapsed max-h-36 overflow-hidden'}`}
         data-truncated={!expanded && canExpand ? 'true' : undefined}
       >
-        {content}
+        {children ?? content}
       </div>
       {canExpand && (
         <div className="chat-user-message-footer">
@@ -140,24 +143,30 @@ const MessageVersions: React.FC<Pick<ChatMessageProps, 'versions' | 'versionsDis
 };
 
 export const ChatMessage: React.FC<ChatMessageProps> = ({ message, onCopyMessage, onRetryMessage, onEditMessage, versions, versionsDisabled, onSelectVersion }) => {
+  const [preview, setPreview] = useState<ChatImageAttachment>();
   if (message.role === 'user') {
+    const attached = attachedChatImages(message);
     return (
       <div className="group/message flex min-w-0 justify-end">
         <div className="flex min-w-0 max-w-[92%] flex-col items-end sm:max-w-[82%]">
-          {!!message.images?.length && (
+          {!!attached.length && (
             <div className="mb-2 flex max-w-full flex-wrap justify-end gap-2">
-              {message.images.map((image) => {
-                const name = image.name;
-                return (
-                  <div key={image.id} className="relative h-28 w-28 overflow-hidden rounded-lg" style={{ border: '1px solid var(--aw-border-soft)' }}>
-                    <img src={image.dataUrl} alt={`${image.originalName} → <${name}>`} className="h-full w-full object-cover" />
-                    <div className="absolute inset-x-0 bottom-0 truncate bg-panel px-1.5 py-1 text-center text-xs text-on-accent">&lt;{name}&gt;</div>
-                  </div>
-                );
-              })}
+              {attached.map(image => (
+                <Button key={image.assetId} type="button" className="chat-image-thumbnail relative h-28 min-w-16 max-w-full overflow-hidden rounded-lg border border-[var(--aw-border-soft)]" aria-label={`查看${image.name}`} onClick={() => setPreview(image)}>
+                  {image.dataUrl && <img src={image.dataUrl} alt={image.originalName} className="h-full w-auto max-w-56 object-contain" />}
+                  <span className="absolute inset-x-0 bottom-0 truncate bg-panel px-1.5 py-1 text-center text-xs text-on-accent">{image.name}</span>
+                </Button>
+              ))}
             </div>
           )}
-          {message.content && <UserMessageContent content={message.content} />}
+          {message.content && <UserMessageContent content={message.content}>
+            {message.bodyParts?.map((part, index) => {
+              if (part.type === 'text') return part.text;
+              const image = message.images?.find(candidate => candidate.assetId === part.assetId);
+              return image ? <Button key={index} type="button" className="mention-node" onClick={() => setPreview(image)}>{chatImageLabel(image.name)}</Button> : '〔图片〕';
+            })}
+          </UserMessageContent>}
+          <ChatImagePreview image={preview} onClose={() => setPreview(undefined)} />
           <div className="mt-1 px-1 text-xs aw-text-muted">你 · {formatMessageTime(message.timestamp)}</div>
           <div className="flex items-center gap-2">
             <MessageActions

@@ -11,11 +11,15 @@ import Placeholder from '@tiptap/extension-placeholder';
 import { UndoRedo } from '@tiptap/extensions/undo-redo';
 import { ChevronRight, File, Folder, Loader2, Paperclip, Send, Square, X } from 'lucide-react';
 import type { ChatImageAttachment, SelectedTextContext } from '../../global';
+import type { ChatBodyPart } from '../../../../shared/app-contracts';
+import { chatImageLabel, nameNewChatImages } from '../../../../shared/chat-image-references';
 import type { Editor, JSONContent } from '@tiptap/core';
 import { formatMention, mentionPathQuery, parseMentions } from './mentionResolver';
 import { useChatMentions } from './useChatMentions';
-import { normalizeChatImages } from './chat-state';
+import { ChatImagePreview } from './ChatImagePreview';
 import { showError, showToast } from '../../utils/toastManager';
+
+const CHAT_IMAGES_DIRECTORY = '/images';
 
 interface MentionItem {
   type: 'selectedText' | 'directory' | 'file' | 'image';
@@ -30,15 +34,18 @@ interface MentionInputProps {
   projectRef: string | null;
   selectedTextContext: SelectedTextContext | null;
   previousImages: ChatImageAttachment[];
+  nextImageNumber?: number;
   disabled?: boolean;
   isStreaming?: boolean;
   draftText?: string;
   draftResetKey?: number;
   draftImages?: ChatImageAttachment[];
-  imageNameStart: number;
-  onSend: (payload: { text: string; mentions: string[]; images: ChatImageAttachment[] }) => void;
+  draftBodyParts?: ChatBodyPart[];
+  onSend: (payload: ChatComposerSubmission) => void;
   onAbort?: () => void;
 }
+
+export interface ChatComposerSubmission { text: string; mentions: string[]; images: ChatImageAttachment[]; bodyParts?: ChatBodyPart[] }
 
 import { MAX_TURN_IMAGES as MAX_IMAGE_COUNT, MAX_IMAGE_BYTES, MAX_TURN_IMAGE_BYTES as MAX_TOTAL_IMAGE_BYTES } from '../../../../shared/image-limits';
 const ALLOWED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'] as const;
@@ -69,7 +76,7 @@ function readImage(file: File, mimeType: AllowedImageType): Promise<ChatImageAtt
         id,
         assetId: id,
         name: '',
-        originalName: file.name,
+        originalName: file.name || '图片',
         mimeType,
         dataUrl,
         size: file.size,
@@ -96,16 +103,54 @@ function collectMentionTokens(doc: JSONContent): { ids: string[]; labels: string
   return { ids: ids.filter(Boolean), labels: labels.filter(Boolean) };
 }
 
-function textToDocument(text: string) {
-  const content: JSONContent[] = text.split(/\r\n|\r|\n/).flatMap((line, index, lines) => {
+function imageMention(image: ChatImageAttachment): JSONContent {
+  return { type: 'mention', attrs: { id: `image:${image.assetId}`, label: image.name || image.originalName } };
+}
+
+function mentionText(id: string, label: string) {
+  return id.startsWith('image:') ? chatImageLabel(label) : formatMention(label);
+}
+
+function textNodes(text: string): JSONContent[] {
+  return text.split(/\r\n|\r|\n/).flatMap((line, index, lines) => {
     const nodes: JSONContent[] = line ? [{ type: 'text', text: line }] : [];
     if (index < lines.length - 1) nodes.push({ type: 'hardBreak' });
     return nodes;
   });
+}
+
+function textToDocument(text: string, parts?: ChatBodyPart[], images: ChatImageAttachment[] = []) {
+  const content = parts ? parts.flatMap(part => {
+    if (part.type === 'text') return textNodes(part.text);
+    const image = images.find(candidate => candidate.assetId === part.assetId);
+    return [image ? imageMention(image) : { type: 'mention', attrs: { id: `image:${part.assetId}`, label: '图片' } }];
+  }) : textNodes(text);
   return {
     type: 'doc',
     content: [{ type: 'paragraph', content }],
   };
+}
+
+function collectBodyParts(doc: JSONContent): ChatBodyPart[] | undefined {
+  const parts: ChatBodyPart[] = [];
+  let text = '';
+  for (const [index, paragraph] of (doc.content ?? []).entries()) {
+    if (index) text += '\n';
+    for (const node of paragraph.content ?? []) {
+      if (node.type === 'text') text += node.text ?? '';
+      if (node.type === 'hardBreak') text += '\n';
+      if (node.type !== 'mention') continue;
+      const id = String(node.attrs?.id ?? '');
+      if (!id.startsWith('image:')) { text += mentionText(id, String(node.attrs?.label || id)); continue; }
+      if (text) parts.push({ type: 'text', text });
+      parts.push({ type: 'image_reference', assetId: id.slice('image:'.length) });
+      text = '';
+    }
+  }
+  if (!parts.length) return undefined;
+  if (parts[0].type === 'text') parts[0].text = parts[0].text.trimStart();
+  if (text.trimEnd()) parts.push({ type: 'text', text: text.trimEnd() });
+  return parts;
 }
 
 function mentionAtCursor(editor: Editor) {
@@ -124,33 +169,52 @@ export const MentionInput: React.FC<MentionInputProps> = ({
   projectRef,
   selectedTextContext,
   previousImages,
+  nextImageNumber = 1,
   disabled,
   isStreaming,
   draftText,
   draftResetKey,
   draftImages,
-  imageNameStart,
+  draftBodyParts,
   onSend,
   onAbort,
 }) => {
   const [query, setQuery] = useState<string | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
   const [pendingImages, setPendingImages] = useState<ChatImageAttachment[]>([]);
+  const [preview, setPreview] = useState<ChatImageAttachment>();
   const [isReadingImages, setIsReadingImages] = useState(false);
+  const imageRead = React.useRef<object | null>(null);
+  const pendingImageLabels = useMemo(() => nameNewChatImages(pendingImages.filter(image => !image.name).map(image => image.assetId), nextImageNumber), [pendingImages, nextImageNumber]);
   const [hasText, setHasText] = useState(false);
   const imageInputRef = React.useRef<HTMLInputElement | null>(null);
   const mentionListRef = React.useRef<HTMLDivElement | null>(null);
   const activeMentionRef = React.useRef<HTMLButtonElement | null>(null);
   const insertedSelectionRef = React.useRef<{ sequence: number; sourcePath?: string } | null>(null);
   const directory = query === null ? null : mentionPathQuery(query).directory;
-  const listing = useChatMentions(projectRef, directory);
+  const browsingImages = directory === CHAT_IMAGES_DIRECTORY;
+  const listing = useChatMentions(projectRef, browsingImages ? null : directory);
 
   const items = useMemo<MentionItem[]>(() => {
     if (query === null) return [];
     const search = mentionPathQuery(query).prefix.toLowerCase();
+    if (browsingImages) {
+      const seen = new Set<string>();
+      const imageItems: MentionItem[] = [];
+      for (const image of [...previousImages, ...pendingImages]) {
+        if (seen.has(image.assetId)) continue;
+        seen.add(image.assetId);
+        const name = image.name || pendingImageLabels.get(image.assetId) || image.originalName;
+        if (!`${name} ${image.originalName}`.toLowerCase().includes(search)) continue;
+        imageItems.push({ type: 'image', label: name, varName: `image:${image.assetId}`, displayName: name, preview: image.originalName, imageUrl: image.dataUrl });
+      }
+      return imageItems;
+    }
     const startsWithSearch: MentionItem[] = [];
     const containsSearch: MentionItem[] = [];
-    for (const entry of listing?.entries ?? []) {
+    const entries = listing?.entries ?? [];
+    const candidates = directory === '/' ? [{ name: 'images', path: CHAT_IMAGES_DIRECTORY, kind: 'directory' as const }, ...entries] : entries;
+    for (const entry of candidates) {
       const match = entry.name.toLowerCase().indexOf(search);
       if (match < 0) continue;
       const matches = match === 0 ? startsWithSearch : containsSearch;
@@ -166,15 +230,8 @@ export const MentionInput: React.FC<MentionInputProps> = ({
           preview: selectedTextContext.text.slice(0, 30),
         }]
       : [];
-    const images = [...previousImages, ...pendingImages];
-    const imageItems: MentionItem[] = images
-      .filter((image, index) => images.findIndex(candidate => candidate.assetId === image.assetId) === index)
-      .map(image => {
-        const displayName = `image:${image.originalName || image.name}`;
-        return { type: 'image', label: `@${displayName}`, varName: `image:${image.assetId}`, displayName, preview: image.name, imageUrl: image.dataUrl };
-      });
-    return [...selected, ...imageItems].filter(item => item.label.toLowerCase().includes(search)).concat(paths);
-  }, [listing, previousImages, pendingImages, query, selectedTextContext]);
+    return selected.filter(item => `${item.label} ${item.preview ?? ''}`.toLowerCase().includes(search)).concat(paths);
+  }, [browsingImages, directory, listing, previousImages, pendingImages, pendingImageLabels, query, selectedTextContext]);
   const selectedIndex = Math.min(activeIndex, items.length - 1);
 
   useLayoutEffect(() => {
@@ -209,11 +266,22 @@ export const MentionInput: React.FC<MentionInputProps> = ({
           class: 'mention-node',
         },
         renderText({ node }) {
-          return formatMention(String(node.attrs.label || node.attrs.id || ''));
+          return mentionText(String(node.attrs.id ?? ''), String(node.attrs.label || node.attrs.id || ''));
+        },
+        renderHTML({ options, node }) {
+          return ['span', options.HTMLAttributes, mentionText(String(node.attrs.id ?? ''), String(node.attrs.label || node.attrs.id || ''))];
         },
       }),
     ],
     editorProps: {
+      handlePaste: (_view, event) => {
+        const clipboard = event.clipboardData;
+        if (!clipboard) return false;
+        const files = Array.from(clipboard.files).filter(file => file.type.startsWith('image/') || imageType(file));
+        if (!files.length) return false;
+        if (!disabled && !isStreaming) void selectImages(files);
+        return true;
+      },
       // The default plain-text parser collapses consecutive newlines.
       clipboardTextParser: (text, context) => Slice.maxOpen(
         context.doc.type.schema.nodeFromJSON(textToDocument(text)).content,
@@ -267,11 +335,32 @@ export const MentionInput: React.FC<MentionInputProps> = ({
 
   useEffect(() => {
     if (!editor || editor.isDestroyed || draftText === undefined) return;
-    editor.commands.setContent(textToDocument(draftText));
+    editor.commands.setContent(textToDocument(draftText, draftBodyParts, [...previousImages, ...(draftImages ?? [])]));
     editor.commands.focus('end');
     setHasText(Boolean(draftText.trim()));
-    setPendingImages(normalizeChatImages(draftImages ?? [], imageNameStart));
-  }, [draftImages, draftText, draftResetKey, editor, imageNameStart]);
+    setPendingImages(draftImages ?? []);
+  // The candidate list can refresh while composing. Only an explicit draft change restores the editor.
+  }, [draftImages, draftText, draftBodyParts, draftResetKey, editor]);
+
+  useLayoutEffect(() => {
+    setIsReadingImages(false);
+    setPreview(undefined);
+    return () => { imageRead.current = null; };
+  }, [draftResetKey, projectRef]);
+
+  useLayoutEffect(() => {
+    if (!editor || editor.isDestroyed || isStreaming) return;
+    const { state, view } = editor;
+    const update = state.tr;
+    state.doc.descendants((node, pos) => {
+      if (node.type.name !== 'mention' || !node.attrs.id?.startsWith('image:')) return;
+      const assetId = node.attrs.id.slice('image:'.length);
+      const label = pendingImageLabels.get(assetId) ?? pendingImages.find(image => image.assetId === assetId)?.name
+        ?? previousImages.find(image => image.assetId === assetId)?.name ?? '图片已移除';
+      if (label !== node.attrs.label) update.setNodeMarkup(pos, undefined, { ...node.attrs, label });
+    });
+    if (update.docChanged) view.dispatch(update.setMeta('addToHistory', false));
+  }, [editor, isStreaming, pendingImages, pendingImageLabels, previousImages]);
 
   useEffect(() => {
     if (!selectedTextContext) { insertedSelectionRef.current = null; return; }
@@ -299,7 +388,7 @@ export const MentionInput: React.FC<MentionInputProps> = ({
   }, [editor, selectedTextContext, draftText, draftImages, draftResetKey]);
 
   const selectImages = async (files: File[]) => {
-    if (!files.length || isReadingImages) return;
+    if (!files.length || imageRead.current) return;
     const remainingSlots = MAX_IMAGE_COUNT - pendingImages.length;
     if (remainingSlots <= 0) {
       showToast('warning', `每条消息最多上传 ${MAX_IMAGE_COUNT} 张图片`);
@@ -330,19 +419,24 @@ export const MentionInput: React.FC<MentionInputProps> = ({
     if (rejectedSize) showToast('warning', '单张图片不能超过 10 MB，且图片总大小不能超过 20 MB');
     if (!accepted.length) return;
 
+    const read = {};
+    imageRead.current = read;
     setIsReadingImages(true);
     try {
       const loaded = await Promise.all(accepted.map(item => readImage(item.file, item.mimeType)));
-      setPendingImages(current => normalizeChatImages([...current, ...loaded].slice(0, MAX_IMAGE_COUNT), imageNameStart));
+      if (imageRead.current === read) setPendingImages(current => [...current, ...loaded]);
     } catch (error) {
-      showError('读取图片失败', error);
+      if (imageRead.current === read) showError('读取图片失败', error);
     } finally {
-      setIsReadingImages(false);
+      if (imageRead.current === read) {
+        imageRead.current = null;
+        setIsReadingImages(false);
+      }
     }
   };
 
   const removeImage = (id: string) => {
-    setPendingImages(images => normalizeChatImages(images.filter(image => image.id !== id), imageNameStart));
+    setPendingImages(images => images.filter(image => image.id !== id));
   };
 
   const replaceQuery = (content: JSONContent[]) => {
@@ -356,6 +450,10 @@ export const MentionInput: React.FC<MentionInputProps> = ({
   };
 
   const insertMention = (item: MentionItem) => {
+    if (item.varName === CHAT_IMAGES_DIRECTORY) {
+      browseDirectory(item);
+      return;
+    }
     replaceQuery([
       { type: 'mention', attrs: { id: item.varName, label: item.displayName ?? item.varName } },
       { type: 'text', text: ' ' },
@@ -364,25 +462,26 @@ export const MentionInput: React.FC<MentionInputProps> = ({
   };
 
   const send = () => {
-    if (!editor || disabled || isStreaming) return;
+    if (!editor || disabled || isStreaming || imageRead.current) return;
     // Each paragraph boundary is one visible line break in the composer.
     const text = editor.getText({ blockSeparator: '\n' }).trim();
     if (!text && pendingImages.length === 0) return;
-    const tokens = collectMentionTokens(editor.getJSON());
-    const mentions = Array.from(new Set([...tokens.ids, ...parseMentions(text).filter(name => !tokens.labels.includes(name))]));
-    onSend({ text, mentions, images: normalizeChatImages(pendingImages, imageNameStart) });
-    editor.commands.clearContent();
-    setHasText(false);
-    setPendingImages([]);
+    const doc = editor.getJSON();
+    const tokens = collectMentionTokens(doc);
+    const bodyParts = collectBodyParts(doc);
+    const mentionText = bodyParts?.map(part => part.type === 'text' ? part.text : '\n').join('') ?? text;
+    const mentions = Array.from(new Set([...tokens.ids.filter(id => !id.startsWith('image:')), ...parseMentions(mentionText).filter(name => !tokens.labels.includes(name))]));
+    onSend({ text, mentions, images: pendingImages, bodyParts });
     setQuery(null);
   };
 
   return (
     <div className="chat-composer relative w-full min-w-0 px-4 py-4 sm:px-6">
       <div className="chat-composer-content relative mx-auto w-full min-w-0">
-      {query !== null && (items.length > 0 || listing?.failed) && (
+      {query !== null && (items.length > 0 || listing?.failed || browsingImages) && (
         <div ref={mentionListRef} className="aw-popover absolute bottom-full left-0 right-0 z-20 mb-2 max-h-56 overflow-y-auto p-1.5 text-sm">
           {listing?.failed && <div role="status" className="px-3 py-2 text-xs aw-text-muted">无法加载目录</div>}
+          {browsingImages && !items.length && <div role="status" className="px-3 py-2 text-xs aw-text-muted">{query === `${CHAT_IMAGES_DIRECTORY}/` ? '暂无图片' : '没有匹配的图片'}</div>}
           {items.map((item, index) => (
             <div key={`${item.type}-${item.varName}`} className="chat-mention-candidate flex rounded-lg">
               <Button
@@ -397,7 +496,7 @@ export const MentionInput: React.FC<MentionInputProps> = ({
                 <div className="chat-mention-option-row flex items-center gap-2">
                   {item.type === 'directory' && <Folder size={14} className="shrink-0" aria-hidden />}
                   {item.type === 'file' && <File size={14} className="shrink-0" aria-hidden />}
-                  {item.imageUrl && <img src={item.imageUrl} alt="" className="h-8 w-8 shrink-0 rounded-sm object-cover" />}
+                  {item.imageUrl && <img src={item.imageUrl} alt="" className="h-8 w-8 shrink-0 rounded-sm object-contain" />}
                   <div className="chat-mention-option-content min-w-0">
                     <div className="truncate text-xs font-medium">{item.label}</div>
                     {item.preview && <div className="mt-0.5 truncate text-xs aw-text-muted">{item.preview}</div>}
@@ -425,16 +524,16 @@ export const MentionInput: React.FC<MentionInputProps> = ({
           {pendingImages.length > 0 && (
             <div className="chat-image-attachments flex gap-4 overflow-x-auto border-b px-4 pb-3 pt-4" style={{ borderColor: 'var(--aw-border)' }}>
               {pendingImages.map(image => (
-                <div key={image.id} className="chat-image-attachment relative h-16 w-16 shrink-0">
-                  <div className="absolute inset-0 overflow-hidden rounded-lg border" style={{ borderColor: 'var(--aw-border)' }}>
-                    <img src={image.dataUrl} alt={`${image.originalName} → <${image.name}>`} className="h-full w-full object-cover" />
-                    <div className="absolute inset-x-0 bottom-0 truncate bg-panel px-1 py-0.5 text-center text-xs text-on-accent">&lt;{image.name}&gt;</div>
-                  </div>
+                <div key={image.id} className="chat-image-attachment relative shrink-0">
+                  <Button type="button" className="chat-image-thumbnail h-16 min-w-10 overflow-hidden rounded-lg border" style={{ borderColor: 'var(--aw-border)' }}
+                    aria-label={`预览图片 ${image.originalName}`} onClick={() => setPreview(image)}>
+                    <img src={image.dataUrl || undefined} alt={image.originalName} className="h-full w-auto max-w-48 object-contain" />
+                  </Button>
                   <Button
                     type="button"
                     className="chat-image-remove"
                     onClick={() => removeImage(image.id)}
-                    aria-label={`删除图片 <${image.name}>`}
+                    aria-label={`删除图片 ${image.originalName}`}
                   >
                     <X size={16} strokeWidth={2.5} aria-hidden="true" />
                   </Button>
@@ -482,6 +581,7 @@ export const MentionInput: React.FC<MentionInputProps> = ({
           </div>
         </div>
       </div>
+      <ChatImagePreview image={preview} onClose={() => setPreview(undefined)} />
       </div>
   );
 };

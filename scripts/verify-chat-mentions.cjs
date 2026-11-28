@@ -19,20 +19,19 @@ global.window = { electronAPI: new Proxy({}, { get: () => () => { throw new Erro
   const { MAX_TURN_IMAGES } = require('../src/shared/image-limits.ts')
   const history = [{ role: 'user', images: [image] }]
   const upload = { ...image, assetId: 'new-asset', originalName: 'new.png' }
-  const prepared = await prepareChatTurnContext(['image:asset1', 'image:asset1'], [upload], history, null)
-  assert.deepEqual(prepared.submittedImages.map(item => item.assetId), ['new-asset', 'asset1'])
-  assert.match(prepared.mentionContext, /imageTag="image-3"/)
+  const reference = { type: 'image_reference', assetId: 'asset1' }
+  const prepared = await prepareChatTurnContext([], [upload], history, null, undefined, [reference, reference])
+  assert.deepEqual(prepared.submittedImages.map(item => item.assetId), ['asset1', 'new-asset'])
+  assert.equal(prepared.mentionContext, '')
   const fullTurn = Array.from({ length: MAX_TURN_IMAGES }, (_, index) => ({ ...upload, assetId: `new-${index}` }))
-  await assert.rejects(prepareChatTurnContext(['image:asset1'], fullTurn, history, null), /图片总数/)
+  await assert.rejects(prepareChatTurnContext([], fullTurn, history, null, undefined, [reference]), /图片总数/)
   assert.equal((await prepareChatTurnContext([], fullTurn, [], null)).submittedImages.length, MAX_TURN_IMAGES)
-  assert.deepEqual(await prepareChatTurnContext(['image:missing'], [upload], [], null, 'saved context'), { mentionContext: 'saved context', submittedImages: [upload] })
-  const resolver = createMentionResolver(null, [image])
-  const result = await resolveMentionsToContext([...paths, 'image:asset1'], resolver)
+  assert.deepEqual(await prepareChatTurnContext([], [upload], history, null, 'saved context', [reference]), { mentionContext: 'saved context', submittedImages: [image, upload] })
+  await assert.rejects(prepareChatTurnContext([], [upload], [], null, undefined, [reference]), /已移除/)
+  const resolver = createMentionResolver(null)
+  const result = await resolveMentionsToContext(paths, resolver)
   assert.equal(result.context, '', 'resource mentions must never expand manuscript, sketch or chain bodies')
-  assert.deepEqual(result.images.map(item => item.assetId), ['asset1'])
   assert.deepEqual(await resolver.resolve('/fiction/missing.md'), { type: 'passthrough' })
-  assert.equal((await resolver.resolve('image:参考 图.png')).image.assetId, 'asset1')
-  await assert.rejects(() => resolver.resolve('image:missing'), /不存在/)
   await assert.rejects(() => resolver.resolve('selectedText'), /没有选中/)
 
   const { selectedTextLines } = require('../src/shared/selected-text.ts')
@@ -40,8 +39,8 @@ global.window = { electronAPI: new Proxy({}, { get: () => () => { throw new Erro
   assert.deepEqual(selectedTextLines(source, 4, 10), { offset: 2, limit: 1 }, 'end at next line start must exclude that line')
   assert.deepEqual(selectedTextLines(source, 5, 13), { offset: 2, limit: 2 })
   const selection = { sourcePath: '/fiction/第一章.md', text: '<片段> & @selectedText', startOffset: 4, endOffset: 10, offset: 2, limit: 1, sequence: 1 }
-  await assert.rejects(createMentionResolver({ ...selection, sourcePath: '' }, []).resolve('selectedText'), /来源路径/)
-  const selectedResolver = createMentionResolver(selection, [])
+  await assert.rejects(createMentionResolver({ ...selection, sourcePath: '' }).resolve('selectedText'), /来源路径/)
+  const selectedResolver = createMentionResolver(selection)
   const pendingSnapshot = prepareChatTurnContext(['selectedText'], [], [], selection)
   selection.text = '发送后编辑'
   selection.offset = 99

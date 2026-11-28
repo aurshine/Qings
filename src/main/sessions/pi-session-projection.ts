@@ -5,14 +5,8 @@ import type { UsageReport } from '../../shared/ai-contracts'
 import { toolDisplayDetails } from '../../shared/tool-display'
 import { formatDiagnosticMessage, redactDiagnostic } from '../../shared/diagnostic-text'
 import { loadChatImageAttachment } from './chat-image-assets'
-
-/** Only presentation information absent from native messages. Never used for model context. */
-export interface InputMetadata {
-  requestId: string
-  sourceText?: string
-  resolvedContext?: string
-  images?: Omit<ChatImageAttachment, 'dataUrl'>[]
-}
+import { indexChatImages } from './chat-image-references'
+import type { InputMetadata } from './chat-input-schema'
 
 function userEntries(entries: SessionEntry[]) {
   return entries.filter(entry => entry.type === 'message' && entry.message.role === 'user')
@@ -40,7 +34,7 @@ function indexMessageVersions(manager: SessionManager, all: SessionEntry[]) {
   return { entryOrder, paths }
 }
 
-function projectBranchMessages(all: SessionEntry[], branch: SessionEntry[], root: string, id: string, running: boolean): ChatMessage[] {
+function projectBranchMessages(all: SessionEntry[], branch: SessionEntry[], root: string, id: string, running: boolean, imageNames: Map<string, string>): ChatMessage[] {
   const messages: ChatMessage[] = []
   let metadata: InputMetadata | undefined
   const tools = new Map<string, Extract<ChatMessage, { role: 'tool' }>>()
@@ -82,7 +76,11 @@ function projectBranchMessages(all: SessionEntry[], branch: SessionEntry[], root
       // Pi may resize, transcode or omit prompt images. Upload identities and bytes
       // belong to the asset store, so never pair them with model images by index.
       const images = metadata?.images?.length
-        ? metadata.images.map(image => loadChatImageAttachment(root, id, image))
+        ? metadata.images.map(image => {
+          const named = { ...image, name: imageNames.get(image.assetId) ?? image.name }
+          try { return loadChatImageAttachment(root, id, named) }
+          catch { return { ...named, dataUrl: '' } }
+        })
         : nativeImages.map((block, index) => ({
         id: entry.id + '-' + index,
         assetId: entry.id + '-' + index,
@@ -92,6 +90,7 @@ function projectBranchMessages(all: SessionEntry[], branch: SessionEntry[], root
         dataUrl: 'data:' + block.mimeType + ';base64,' + block.data }))
       messages.push({ id: entry.id, role: 'user', content: metadata?.sourceText ?? text,
         requestId: metadata?.requestId, resolvedContext: metadata?.resolvedContext, timestamp,
+        ...(metadata?.bodyParts ? { bodyParts: metadata.bodyParts, attachedImageIds: metadata.attachedImageIds } : {}),
         ...(images.length ? { images } : {}) })
       metadata = undefined
     } else if (message.role === 'assistant') {
@@ -179,9 +178,10 @@ export function projectPiSession(manager: SessionManager, id: string, root: stri
   const branch = manager.getBranch()
   const activeUsers = userEntries(branch)
   const versions = indexMessageVersions(manager, all)
-  const messages = projectBranchMessages(all, branch, root, id, running)
+  const imageNames = indexChatImages(all)
+  const messages = projectBranchMessages(all, branch, root, id, running, imageNames)
   attachMessageVersions(messages, activeUsers, versions)
   return { id, title: manager.getSessionName() ?? '新会话', createdAt: manager.getHeader()!.timestamp,
-    updatedAt: all.at(-1)!.timestamp, leafId: manager.getLeafId(),
+    updatedAt: all.at(-1)!.timestamp, leafId: manager.getLeafId(), nextImageNumber: imageNames.size + 1,
     messages, runStatus: projectRunStatus(branch, activeUsers, running), usage: projectSessionUsage(all), usageTurns: [] }
 }

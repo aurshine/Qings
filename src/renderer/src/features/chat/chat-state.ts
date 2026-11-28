@@ -3,6 +3,8 @@ import type { ChatTurnInput, ChatImageAttachment, ChatMessage as ChatMessageType
 import { TITLE_MAX_LENGTH } from '../../../../shared/title-constants'
 import { addTokenUsage, emptyUsage, displayTokenTotals } from '../../../../shared/token-usage'
 import type { AiChatStreamEndData } from '../../../../shared/ai-contracts'
+import type { ChatBodyPart } from '../../../../shared/app-contracts'
+import { chatImageLabel, nameNewChatImages, renderChatBody } from '../../../../shared/chat-image-references'
 
 // Anchor review to the last visible message of each user turn, including failed/stopped turns.
 export function turnReviewAnchors(messages: ChatMessageType[]): Map<string, string> {
@@ -20,21 +22,34 @@ export function turnReviewAnchors(messages: ChatMessageType[]): Map<string, stri
   return anchors
 }
 
-export function prepareUserTurn({ session, text, images, context }: {
+export function prepareUserTurn({ session, text, images, context, bodyParts, attachedImageIds }: {
   session: ChatSession
   text: string
   images: ChatImageAttachment[]
   context: string
+  bodyParts?: ChatBodyPart[]
+  attachedImageIds?: string[]
 }): { session: ChatSession; isFirstMessage: boolean } {
-  const previousMessages = normalizeConversationImageNames(session.messages)
+  const previousMessages = session.messages
+  const nextImageNumber = session.nextImageNumber ?? 1
+  const unnamed = new Set(images.filter(image => !image.name).map(image => image.assetId))
+  const attached = attachedImageIds ?? images.map(image => image.assetId)
+  const names = nameNewChatImages(attached.filter(id => unnamed.has(id)), nextImageNumber)
+  const namedImages = images.map(image => ({ ...image, name: names.get(image.assetId) ?? image.name }))
   const userMessage: ChatMessageType = {
     id: genId(), role: 'user', content: text, timestamp: Date.now(),
     resolvedContext: context || undefined,
-    images: images.length ? normalizeChatImages(images, countUploadedImages(previousMessages) + 1) : undefined,
+    images: namedImages.length ? namedImages : undefined,
   }
   const expanded = expandSelectedText(userMessage.content, userMessage.resolvedContext ?? '')
   userMessage.content = expanded.content
   userMessage.resolvedContext = expanded.context || undefined
+  if (images.length) {
+    userMessage.bodyParts = bodyParts?.map(part => part.type === 'text' ? { ...part, text: expandSelectedText(part.text, context).content } : part)
+      ?? [{ type: 'text', text: expanded.content }]
+    userMessage.attachedImageIds = attached
+    userMessage.content = renderChatBody(userMessage.bodyParts, id => namedImages.find(image => image.assetId === id)?.name ?? '图片')
+  }
   const messages = [...previousMessages, userMessage]
   const now = new Date().toISOString()
   return {
@@ -45,6 +60,7 @@ export function prepareUserTurn({ session, text, images, context }: {
       title: session.id ? session.title : fallbackTitleFromMessages(messages),
       createdAt: session.id ? session.createdAt : now,
       updatedAt: now,
+      nextImageNumber: nextImageNumber + names.size,
       messages,
     },
   }
@@ -113,30 +129,6 @@ function buildUserContentWithContext(message: ChatMessageType) {
   return context ? `${content}\n\n## 引用上下文\n${context}` : content;
 }
 
-export function normalizeChatImages(images: ChatImageAttachment[] = [], startNumber = 1) {
-  return images.map((image, index) => ({ ...image, name: `image-${startNumber + index}` }));
-}
-
-export function countUploadedImages(messages: ChatMessageType[]) {
-  return messages.reduce((count, message) => (
-    message.role === 'user' ? count + (message.images?.length ?? 0) : count
-  ), 0);
-}
-
-function normalizeConversationImageNames(messages: ChatMessageType[]) {
-  let nextNumber = 1;
-  return messages.map(message => {
-    if (message.role !== 'user' || !message.images?.length) return message;
-    const images = normalizeChatImages(message.images, nextNumber);
-    nextNumber += images.length;
-    return { ...message, images };
-  });
-}
-
-function normalizeSessionImageNames(session: ChatSession): ChatSession {
-  return { ...session, messages: normalizeConversationImageNames(session.messages) };
-}
-
 const INTERRUPTED_RUN_MESSAGE = '上次运行已中断，未收到完成事件';
 
 export function finalizeInterruptedMessages(messages: ChatMessageType[]): ChatMessageType[] {
@@ -152,34 +144,24 @@ export function finalizeInterruptedMessages(messages: ChatMessageType[]): ChatMe
 }
 
 export function normalizeLoadedSession(session: ChatSession): ChatSession {
-  const normalized = normalizeSessionImageNames(session);
-  return { ...normalized, runStatus: normalized.runStatus === 'running' ? 'interrupted' : normalized.runStatus, runPhase: undefined, messages: finalizeInterruptedMessages(normalized.messages) };
+  return { ...session, runStatus: session.runStatus === 'running' ? 'interrupted' : session.runStatus, runPhase: undefined, messages: finalizeInterruptedMessages(session.messages) };
 }
 
 export function buildUserAiContent(message: ChatMessageType): ChatTurnInput['content'] {
   if (message.role !== 'user') return '';
-  const text = buildUserContentWithContext(message);
   const images = message.images ?? [];
-  if (images.length === 0) return text;
+  if (!images.length) return buildUserContentWithContext(message);
+  return images.map(image => ({ type: 'image_asset', assetId: image.assetId, mimeType: image.mimeType }));
+}
 
-  const content: Exclude<ChatTurnInput['content'], string> = [{
-    type: 'text',
-    text: text
-      ? `${text}\n\n## 上传图片\n以下图片按上传顺序命名，请使用对应标签指代图片。`
-      : '## 上传图片\n以下图片按上传顺序命名，请查看图片并使用对应标签指代图片。',
-  }];
-  for (const image of images) {
-    content.push(
-      { type: 'text', text: `<${image.name}>` },
-      { type: 'image_asset', assetId: image.assetId, mimeType: image.mimeType },
-    );
-  }
-  return content;
+export function attachedChatImages(message: Extract<ChatMessageType, { role: 'user' }>) {
+  const images = message.images ?? [];
+  return message.attachedImageIds?.flatMap(id => images.filter(image => image.assetId === id)) ?? images;
 }
 
 export function getMessageText(message: ChatMessageType) {
   if (message.role === 'user') {
-    const imageNames = (message.images ?? []).map(image => `<${image.name}>`).join(' ');
+    const imageNames = attachedChatImages(message).map(image => chatImageLabel(image.name)).join(' ');
     return [message.content, imageNames].filter(Boolean).join('\n');
   }
   if (message.role === 'assistant' || message.role === 'thinking') return message.content;

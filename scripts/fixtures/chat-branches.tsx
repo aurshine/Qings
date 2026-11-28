@@ -7,6 +7,7 @@ import { createEmptySession, type ChatSessionCommand } from '../../src/renderer/
 import type { ElectronAPI } from '../../src/shared/electron-api'
 import type { AppSettingsState, ChatSession, ChatImageAttachment } from '../../src/renderer/src/global'
 import type { AiChatParams, AiChatStreamEndData } from '../../src/shared/ai-contracts'
+import { renderChatBody } from '../../src/shared/chat-image-references'
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message)
@@ -17,15 +18,16 @@ export async function verifyChatBranches() {
   const snapshots = new Map<string, ChatSession>()
   const requests: AiChatParams[] = []
   const savedImages: ChatImageAttachment[][] = []
-  const image: ChatImageAttachment = { id: 'upload-first', assetId: 'asset-first', name: 'image-1', originalName: 'reference.png', mimeType: 'image/png', size: 68,
+  const image: ChatImageAttachment = { id: 'upload-first', assetId: 'asset-first', name: '图 1', originalName: 'reference.png', mimeType: 'image/png', size: 68,
     dataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aNXsAAAAASUVORK5CYII=' }
   let forks = 0
   const original: ChatSession = {
-    ...createEmptySession(), id: 'branch-ui', title: '不同结局的创作尝试',
+    ...createEmptySession(), id: 'branch-ui', title: '不同结局的创作尝试', nextImageNumber: 3,
     messages: [
-      { id: 'user', role: 'user', content: '保留人物语气，尝试另一个结局。 @image:reference.png', images: [image], timestamp: 1 },
+      { id: 'user', role: 'user', content: '保留人物语气，尝试另一个结局。 〔图 1〕', images: [image], timestamp: 1,
+        bodyParts: [{ type: 'text', text: '保留人物语气，尝试另一个结局。 ' }, { type: 'image_reference', assetId: image.assetId }], attachedImageIds: [image.assetId] },
       { id: 'answer', role: 'assistant', content: '原始讨论与结局仍然保留。', timestamp: 2, isStreaming: false },
-      { id: 'later-user', role: 'user', content: '后续另一张同名图片', images: [{ ...image, id: 'upload-later', assetId: 'asset-later', name: 'image-2' }], timestamp: 3 },
+      { id: 'later-user', role: 'user', content: '后续另一张同名图片', images: [{ ...image, id: 'upload-later', assetId: 'asset-later', name: '图 2' }], timestamp: 3 },
       { id: 'later-answer', role: 'assistant', content: '后续回复', timestamp: 4, isStreaming: false },
     ],
   }
@@ -44,6 +46,7 @@ export async function verifyChatBranches() {
     getModelCatalog: async () => [{ id: 'fixture', name: 'Fixture', configured: true, isCustom: true, models: [{ id: 'fixture', name: 'Fixture', api: 'openai-completions', baseUrl: 'http://fixture.invalid', thinkingLevels: ['off'], isCustom: true }] }],
     getProjectUIState: async () => ({}), hasApiKey: async () => true,
     getDirectoryTree: async () => [],
+    listResourceDirectory: async () => [],
     chatLoadSession: async () => structuredClone(snapshots.get(active)!),
     chatForkBranch: async (_root, _session, userId) => {
       assert(versionUsers.includes(userId), 'Retry/edit forked from the wrong native user')
@@ -62,7 +65,9 @@ export async function verifyChatBranches() {
       requests.push(params)
       const userId = 'native-user-' + requests.length
       versionUsers.push(userId); versionLeaves.push(active)
-      snapshots.get(active)!.messages = [{ id: userId, role: 'user', content: params.inputMetadata!.sourceText!, resolvedContext: params.inputMetadata!.resolvedContext, images: structuredClone(savedImages.at(-1)), timestamp: 1 }]
+      const { sourceText, resolvedContext, bodyParts, attachedImageIds, images } = params.inputMetadata!
+      snapshots.get(active)!.messages = [{ id: userId, role: 'user', content: bodyParts ? renderChatBody(bodyParts, id => images!.find(image => image.assetId === id)!.name) : sourceText!, resolvedContext,
+        bodyParts, attachedImageIds, images: images?.map(item => ({ ...item, dataUrl: image.dataUrl })), timestamp: 1 }]
       updateVersions()
       return { stream: true, requestId: params.requestId! }
     },
@@ -90,11 +95,31 @@ export async function verifyChatBranches() {
   await tick()
   assert(document.body.textContent?.includes('原始讨论与结局仍然保留'), 'Original branch did not load')
   assert(!document.querySelector('[aria-label="消息版本"]'), 'Single-version message showed navigation')
+  assert(!document.querySelector('button[aria-label^="引用图片"]'), 'History thumbnails must leave reference insertion to the @ menu')
+  assert(getComputedStyle(document.querySelector('[aria-label="查看图 2"] img')!).objectFit === 'contain', 'History thumbnails must avoid cropping')
+  flushSync(() => document.querySelector<HTMLButtonElement>('[aria-label="查看图 2"]')!.click())
+  await tick()
+  assert(document.querySelector('[role="dialog"] img')?.getAttribute('alt') === 'reference.png', 'History thumbnail did not open a preview')
+  assert(document.querySelectorAll('[role="dialog"] button').length === 1 && !document.querySelector('[contenteditable] [data-id]'), 'History preview must leave references to the @ menu')
+  flushSync(() => document.querySelector<HTMLButtonElement>('[role="dialog"] button')!.click())
+  flushSync(() => document.querySelector<HTMLButtonElement>('#chat-message-user .mention-node')!.click())
+  await tick()
+  assert(document.querySelector('[role="dialog"] img')?.getAttribute('alt') === 'reference.png', 'Clicking an inline reference did not open its image')
+  flushSync(() => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(button => button.textContent === '关闭')!.click())
   flushSync(() => document.querySelector<HTMLButtonElement>('[aria-label="修改对话内容"]')!.click())
   await tick()
   assert(forks === 0 && document.body.textContent?.includes('原始讨论与结局仍然保留'), 'Editing created an empty version before submission')
   assert(document.querySelector('[contenteditable]')?.textContent?.includes('保留人物语气'), 'Edit lost the user draft')
-  assert(document.querySelector('.chat-image-attachment img')?.getAttribute('alt') === 'reference.png → <image-1>', 'Editing counted replaced/later turn uploads in the preview')
+  assert(document.querySelector('.chat-image-attachment img')?.getAttribute('alt') === 'reference.png' && document.querySelector('[contenteditable] [data-id="image:asset-first"]')?.textContent === '〔图 1〕', 'Editing did not restore the original attachment and its reference')
+  const editor = document.querySelector<HTMLElement>('[contenteditable]')!
+  editor.focus()
+  const imageQuery = ' @/images/'
+  document.execCommand('insertText', false, imageQuery)
+  await tick()
+  const candidates = [...document.querySelectorAll('.chat-mention-option .font-medium')].map(node => node.textContent)
+  assert(candidates.includes('图 1') && !candidates.includes('图 2'), 'Editing candidates must include the draft image and exclude later turns')
+  for (const _ of imageQuery) document.execCommand('delete')
+  await tick()
   const selector = () => document.querySelector<HTMLElement>('[aria-label="消息版本"]')!
   const selectPrevious = async () => {
     flushSync(() => document.querySelector<HTMLButtonElement>('[aria-label="上一个版本"]')!.click())
@@ -103,8 +128,8 @@ export async function verifyChatBranches() {
   flushSync(() => document.querySelector<HTMLButtonElement>('[aria-label="发送消息"]')!.click())
   await tick()
   assert(Number(forks) === 1, 'Submitting edit did not request native navigation: ' + JSON.stringify({ forks, requests: requests.length, text: document.body.innerText.slice(-800), sendDisabled: document.querySelector<HTMLButtonElement>('[aria-label="发送消息"]')?.disabled }))
-  assert(savedImages[0]?.length === 1 && savedImages[0][0].assetId === image.assetId, 'Editing attached a later same-name upload or duplicated the referenced image')
-  assert(requests[0].inputMetadata?.resolvedContext?.includes('imageTag="image-1"'), 'Preview and submitted reference tags disagree')
+  assert(savedImages.length === 0 && requests[0].inputMetadata?.images?.map(image => image.assetId).join() === 'asset-first', 'Editing saved the same upload again or attached a later same-name upload')
+  assert(requests[0].inputMetadata?.bodyParts?.at(-1)?.type === 'image_reference', 'Edit lost the inline reference contract')
   flushSync(() => endings.forEach(callback => callback({ status: 'completed', requestId: requests[0].requestId! })))
   await tick()
   await selectPrevious()
@@ -113,7 +138,7 @@ export async function verifyChatBranches() {
   flushSync(() => { retry.click(); retry.click() })
   await tick()
   assert(Number(forks) === 2 && requests.length === 2, 'A duplicate click created multiple retries')
-  assert(savedImages[1]?.length === 1 && savedImages[1][0].assetId === image.assetId, 'Retry duplicated or replaced the original upload')
+  assert(savedImages.length === 0 && JSON.stringify(requests[1].inputMetadata) === JSON.stringify(requests[0].inputMetadata), 'Retry did not reuse the original attachment and reference binding')
   assert(!!requests[0].input && !Object.hasOwn(requests[0], 'messages'), 'Retry sent renderer-owned history')
   assert(requests.every(request => !Object.hasOwn(request, 'activeFilePath')), 'Chat sent the editor’s active manuscript path')
   assert(requests[1].projectPath === 'project-a', 'Active retry was not bound to its project or branch')
@@ -142,6 +167,11 @@ export async function verifyChatBranches() {
   flushSync(() => newSession().click())
   await tick()
   assert(!document.querySelector('#chat-message-user') && !document.querySelector('[contenteditable]')?.textContent?.trim(), 'New sidebar conversation retained old messages or draft')
+  editor.focus()
+  document.execCommand('insertText', false, '@/images/')
+  await tick()
+  assert(document.querySelector('.aw-popover [role="status"]')?.textContent === '暂无图片', 'A new chat must not list images from the previous chat')
+  assert(!document.querySelector('.chat-mention-option'), 'An empty chat image directory must not offer old images')
   assert([...snapshots.values()].some(snapshot => snapshot.id === original.id && snapshot.messages.length > 0), 'New sidebar conversation did not save the previous conversation')
   renderDialog()
   active = 'original-leaf'

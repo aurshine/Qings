@@ -8,7 +8,7 @@ import { chatFailureMessage, isChatGPTUsageLimit, buildChatRequest } from './cha
 import { useChatSession } from './useChatSession';
 import { useChatStream } from './useChatStream';
 import { useChatModel, modelSelectionKey } from './useChatModel';
-import { genId, createEmptySession, normalizeChatImages, countUploadedImages, normalizeLoadedSession, getMessageText, prepareUserTurn, turnReviewAnchors, type ChatSessionCommand } from './chat-state'
+import { genId, createEmptySession, normalizeLoadedSession, getMessageText, attachedChatImages, prepareUserTurn, turnReviewAnchors, type ChatSessionCommand } from './chat-state'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, Bot, MessageSquare, Pencil, Trash2 } from 'lucide-react';
 import type { ChatImageAttachment, ChatMessage as ChatMessageType, ChatSession, SelectedTextContext } from '../../global';
@@ -16,8 +16,8 @@ import type { AppSettingsState } from '../../global';
 import { TITLE_MAX_LENGTH } from '../../../../shared/title-constants';
 import { ChatMessage } from './ChatMessage';
 import { TurnChanges } from './TurnChanges';
-import { MentionInput } from './MentionInput';
-import { parseMentions } from './mentionResolver';
+import { MentionInput, type ChatComposerSubmission } from './MentionInput';
+import type { ChatBodyPart } from '../../../../shared/app-contracts';
 import { showError, showToast } from '../../utils/toastManager';
 import { CHAT_SESSIONS_UPDATED_EVENT } from '../../constants';
 import { ModelSelect } from '../../components/ModelSelect';
@@ -52,6 +52,7 @@ export const ChatDialog: React.FC<ChatDialogProps> = ({
   const { modelOptions, activeModelSelection, activeModelKey, modelsLoading, handleModelChange } = useChatModel(appSettings, rootPath);
   const [draftText, setDraftText] = useState('');
   const [draftImages, setDraftImages] = useState<ChatImageAttachment[]>([]);
+  const [draftBodyParts, setDraftBodyParts] = useState<ChatBodyPart[]>();
   const [draftResetKey, setDraftResetKey] = useState(0);
   const [renameTitleOpen, setRenameTitleOpen] = useState(false);
   const [branchBusy, setBranchBusy] = useState(false);
@@ -66,6 +67,7 @@ export const ChatDialog: React.FC<ChatDialogProps> = ({
     setEditingUserId(null);
     setDraftText('');
     setDraftImages([]);
+    setDraftBodyParts(undefined);
     setDraftResetKey(key => key + 1);
   }, []);
   const userTurns = useMemo<ChatTurnSummary[]>(() => session.messages
@@ -77,7 +79,6 @@ export const ChatDialog: React.FC<ChatDialogProps> = ({
     const index = editingUserId ? session.messages.findIndex(message => message.id === editingUserId) : -1;
     return index >= 0 ? session.messages.slice(0, index) : session.messages;
   }, [session.messages, editingUserId]);
-  const nextImageNumber = useMemo(() => countUploadedImages(referenceMessages) + 1, [referenceMessages]);
   const previousImages = useMemo(() => referenceMessages.flatMap(message => message.role === 'user' ? message.images ?? [] : []), [referenceMessages]);
 
   useEffect(() => {
@@ -91,9 +92,10 @@ export const ChatDialog: React.FC<ChatDialogProps> = ({
   }, [clearComposerDraft, rootPath]);
 
   const submitUserMessage = async (
-    { text, mentions, images }: { text: string; mentions: string[]; images: ChatImageAttachment[] },
+    { text, mentions, images, bodyParts }: ChatComposerSubmission,
     baseSession: ChatSession,
     resolvedContextOverride?: string,
+    replacingId = editingUserRef.current,
   ) => {
     if (isStreaming) return;
     if (!rootPath) {
@@ -110,40 +112,46 @@ export const ChatDialog: React.FC<ChatDialogProps> = ({
 
     let mentionContext: string;
     let submittedImages: ChatImageAttachment[];
-    const editingIndex = editingUserRef.current ? baseSession.messages.findIndex(message => message.id === editingUserRef.current) : -1;
+    const editingIndex = replacingId ? baseSession.messages.findIndex(message => message.id === replacingId) : -1;
     const referenceMessages = editingIndex >= 0 ? baseSession.messages.slice(0, editingIndex) : baseSession.messages;
     try {
-      ({ mentionContext, submittedImages } = await prepareChatTurnContext(mentions, images, referenceMessages, selectedTextContext, resolvedContextOverride));
+      ({ mentionContext, submittedImages } = await prepareChatTurnContext(mentions, images, referenceMessages, selectedTextContext, resolvedContextOverride, bodyParts));
     } catch (err) {
       if (!finishRequest(requestId)) return;
+      setSession(baseSession);
       showError('解析引用上下文失败', err);
       return;
     }
     if (!isCurrentRequest(requestId)) return;
-    if (editingUserRef.current) {
+    if (replacingId) {
       try {
-        baseSession = await window.electronAPI.chatForkBranch(rootPath, baseSession.id, editingUserRef.current);
+        baseSession = await window.electronAPI.chatForkBranch(rootPath, baseSession.id, replacingId);
       } catch (error) {
-        finishRequest(requestId);
+        if (!finishRequest(requestId)) return;
+        setSession(baseSession);
         showError('创建版本失败', error);
         return;
       }
       if (!isCurrentRequest(requestId)) return;
+      editingUserRef.current = null;
+      setEditingUserId(null);
     }
+    const attachedImageIds = images.map(image => image.assetId);
     const { session: nextSession, isFirstMessage } = prepareUserTurn({
-      session: baseSession, text, images: submittedImages, context: mentionContext,
+      session: baseSession, text, images: submittedImages, context: mentionContext, bodyParts, attachedImageIds,
     });
     nextSession.runStatus = 'running';
     nextSession.runPhase = 'reading';
     const requestMessage = nextSession.messages.at(-1);
     if (requestMessage?.role === 'user') requestMessage.requestId = requestId;
-    clearComposerDraft();
     shouldAutoScrollRef.current = true;
     setSession(nextSession);
     try {
       const submittedMessage = nextSession.messages.at(-1);
-      if (rootPath && submittedMessage?.role === 'user' && submittedMessage.images?.length) {
-        const savedAssets = await window.electronAPI.chatSaveAssets(rootPath, nextSession.id, submittedMessage.images);
+      const pendingAssetIds = new Set(images.filter(image => !image.name).map(image => image.assetId));
+      const uploaded = submittedMessage?.role === 'user' ? attachedChatImages(submittedMessage).filter(image => pendingAssetIds.has(image.assetId)) : [];
+      if (uploaded?.length) {
+        const savedAssets = await window.electronAPI.chatSaveAssets(rootPath, nextSession.id, uploaded);
         if (!savedAssets.success) throw new Error(savedAssets.error || '保存会话图片失败');
       }
       if (!isCurrentRequest(requestId)) return;
@@ -167,19 +175,20 @@ export const ChatDialog: React.FC<ChatDialogProps> = ({
         if (!finishRequest(requestId)) return;
         const message = result.error?.message;
         showError(chatFailureMessage(message), message);
-        setSession(prev => ({ ...prev, runStatus: 'failed', runPhase: undefined,
-          messages: isChatGPTUsageLimit(message) && message ? [...prev.messages, { id: genId(), role: 'error', message, timestamp: Date.now() }] : prev.messages }));
-      } else if (result.requestId !== requestId) {
-        adoptRequestId(requestId, result.requestId);
+        setSession({ ...baseSession, runStatus: 'failed', runPhase: undefined,
+          messages: isChatGPTUsageLimit(message) && message ? [...baseSession.messages, { id: genId(), role: 'error', message, timestamp: Date.now() }] : baseSession.messages });
+      } else {
+        clearComposerDraft();
+        if (result.requestId !== requestId) adoptRequestId(requestId, result.requestId);
       }
     } catch (err) {
       if (!finishRequest(requestId)) return;
       showError('发送消息失败，请重试', err);
-      setSession(prev => ({ ...prev, runStatus: 'failed', runPhase: undefined }));
+      setSession({ ...baseSession, runStatus: 'failed', runPhase: undefined });
     }
   };
 
-  const handleSend = async (payload: { text: string; mentions: string[]; images: ChatImageAttachment[] }) => {
+  const handleSend = async (payload: ChatComposerSubmission) => {
     if (branchBusyRef.current) return;
     await submitUserMessage(payload, sessionRef.current);
   };
@@ -231,14 +240,11 @@ export const ChatDialog: React.FC<ChatDialogProps> = ({
   const handleRetryMessage = async (messageId: string) => changeBranch(async () => {
     const userMessage = session.messages[findRetryUserIndex(messageId)];
     if (!rootPath || !userMessage || userMessage.role !== 'user') return;
-    const baseSession = await window.electronAPI.chatForkBranch(rootPath, session.id, userMessage.id);
-    if (rootPathRef.current !== rootPath) return;
-    setSession(baseSession);
-    clearComposerDraft();
     await submitUserMessage(
-      { text: userMessage.content, mentions: parseMentions(userMessage.content), images: normalizeChatImages(userMessage.images) },
-      baseSession,
+      { text: userMessage.content, mentions: [], images: attachedChatImages(userMessage), bodyParts: userMessage.bodyParts },
+      session,
       userMessage.resolvedContext ?? '',
+      userMessage.id,
     );
   });
 
@@ -248,7 +254,8 @@ export const ChatDialog: React.FC<ChatDialogProps> = ({
     editingUserRef.current = userMessage.id;
     setEditingUserId(userMessage.id);
     setDraftText(userMessage.content);
-    setDraftImages(normalizeChatImages(userMessage.images));
+    setDraftImages(attachedChatImages(userMessage));
+    setDraftBodyParts(userMessage.bodyParts);
     setDraftResetKey(key => key + 1);
   });
 
@@ -437,12 +444,13 @@ export const ChatDialog: React.FC<ChatDialogProps> = ({
         projectRef={rootPath}
         selectedTextContext={selectedTextContext}
         previousImages={previousImages}
+        nextImageNumber={session.nextImageNumber ?? 1}
         disabled={isStreaming || branchBusy || !rootPath}
         isStreaming={isStreaming}
         draftText={draftText}
         draftResetKey={draftResetKey}
         draftImages={draftImages}
-        imageNameStart={nextImageNumber}
+        draftBodyParts={draftBodyParts}
         onSend={handleSend}
         onAbort={handleAbort}
       />

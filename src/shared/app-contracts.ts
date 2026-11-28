@@ -52,6 +52,8 @@ export interface ChatImageAttachment {
   size: number
 }
 
+export type ChatBodyPart = { type: 'text'; text: string } | { type: 'image_reference'; assetId: string }
+
 interface UserMessage {
   id: string
   role: 'user'
@@ -59,6 +61,8 @@ interface UserMessage {
   content: string
   resolvedContext?: string
   images?: ChatImageAttachment[]
+  bodyParts?: ChatBodyPart[]
+  attachedImageIds?: string[]
   timestamp: number
   versions?: { current: number; branchIds: string[] }
 }
@@ -118,6 +122,7 @@ export interface ChatSessionMeta {
 
 export interface ChatSession extends ChatSessionMeta {
   leafId: string | null
+  nextImageNumber?: number
   /** Current native branch estimate; null means awaiting valid post-compaction usage. */
   contextTokens?: number | null
   contextBreakdown?: ContextBreakdown

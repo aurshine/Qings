@@ -66,8 +66,16 @@ export interface StreamErrorData {
   message: string
 }
 
+export interface ChatInputMetadata {
+  sourceText?: string
+  resolvedContext?: string
+  images?: Omit<import('./app-contracts').ChatImageAttachment, 'dataUrl'>[]
+  bodyParts?: import('./app-contracts').ChatBodyPart[]
+  attachedImageIds?: string[]
+}
+
 export interface AiChatParams {
-  inputMetadata?: { sourceText?: string; resolvedContext?: string; images?: Omit<import('./app-contracts').ChatImageAttachment, 'dataUrl'>[] }
+  inputMetadata?: ChatInputMetadata
   sessionTitle?: string
   projectPath: ProjectRef
   userMessageId?: string

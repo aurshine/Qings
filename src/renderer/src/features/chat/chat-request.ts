@@ -29,8 +29,8 @@ export function buildChatRequest({ projectPath, model, settings, session, reques
     sessionTitle: session.title,
     inputMetadata: (() => {
       const user = session.messages.findLast(message => message.role === 'user')!
-      return { sourceText: user.content, resolvedContext: user.resolvedContext,
-        images: user.images?.map(({ dataUrl: _data, ...image }) => image) }
+      return { sourceText: user.bodyParts ? undefined : user.content, resolvedContext: user.resolvedContext,
+        images: user.images?.map(({ dataUrl: _data, ...image }) => image), bodyParts: user.bodyParts, attachedImageIds: user.attachedImageIds }
     })(),
     userMessageId: session.messages.findLast(message => message.role === 'user')?.id,
     requestId,

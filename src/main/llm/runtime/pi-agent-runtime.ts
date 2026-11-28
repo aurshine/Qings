@@ -13,6 +13,7 @@ import { CHATGPT_PROVIDER_ID } from '../../../shared/chatgpt'
 import { chatGPTStreamIntent } from '../models/chatgpt-provider'
 import { ProjectSkillResources } from '../registry/skill-registry'
 import { escapePromptData, placeRootPromptSections, withoutFrozenProjectMemory } from '../prompt-composer'
+import { chatImageLabel } from '../../../shared/chat-image-references'
 import { describeToolArgs, logInfo, logError } from '../../desktop/debug-log'
 import {
   COMPACTION_RESERVE_TOKENS, COMPACTION_RESERVE_WINDOW_RATIO,
@@ -30,6 +31,7 @@ interface PiSessionOptions {
   extraTools?: ToolDefinition<TObject>[]
   promptSkills?: Skill[]
   projectMemory?: string
+  imageLabels?: string[]
   onSession?: (session: AgentSession) => void
 }
 
@@ -44,6 +46,9 @@ export async function runPiSession(
   const manager = options.sessionManager ?? SessionManager.inMemory(options.cwd)
   const cwd = options.cwd ?? manager.getCwd()
   const { runtime: modelRuntime, model } = chatModel
+  const labels = options.imageLabels
+  if (labels?.length && !model.input.includes('image')) throw new Error('当前模型不支持图片，请切换支持图片的模型')
+  let imageInputError: Error | undefined
   let usage: UsageReport | undefined, toolCallsExecuted = 0
   const pendingUsage: Promise<void>[] = []
   // A turn stop aborts model scheduling. Admitted tools own a separate signal.
@@ -77,6 +82,18 @@ export async function runPiSession(
   const loader = new DefaultResourceLoader({
     cwd, agentDir: cwd, settingsManager: settings,
     extensionFactories: [pi => {
+      if (labels?.length) pi.on('message_end', ({ message }) => {
+        if (message.role !== 'user' || typeof message.content === 'string') return
+        const normalized = message.content.filter(block => block.type === 'image')
+        const textBlocks = message.content.filter(block => block.type === 'text' && block.text.length > 0)
+        if (normalized.length !== labels.length) {
+          imageInputError = new Error(`图片处理失败，请检查本轮的图片（${labels.join('、')}）后重试`)
+          return { message: { ...message, content: textBlocks } }
+        }
+        const content: Exclude<UserMessage['content'], string> = [...textBlocks]
+        normalized.forEach((image, index) => content.push({ type: 'text', text: chatImageLabel(labels[index]) }, image))
+        return { message: { ...message, content } }
+      })
       pi.on('before_agent_start', event => {
         const { systemPromptOptions } = event
         systemPromptOptions.cwd = '/'
@@ -120,6 +137,8 @@ export async function runPiSession(
   session.agent.streamFunction = async (requestModel, context, request) => {
     signal?.throwIfAborted()
     const root = request?.sessionId === manager.getSessionId()
+    if (root && imageInputError) throw imageInputError
+    if (root && labels?.length && !requestModel.input.includes('image')) throw new Error('当前模型不支持图片，请切换支持图片的模型')
     const startedAt = Date.now()
     logInfo('agent.model.start', { sessionId: options.sessionId, model: requestModel.id, stage: root ? 'root' : 'compaction' })
     const response = await piStream(requestModel, context, {
@@ -160,6 +179,7 @@ export async function runPiSession(
     await session.prompt(expanded, { images, expandPromptTemplates: true, source: 'rpc' })
     await session.waitForIdle()
     await Promise.all(pendingUsage)
+    if (imageInputError) throw imageInputError
     const lastAssistant = session.messages.findLast(message => message.role === 'assistant')
     if (!signal?.aborted && (session.agent.state.errorMessage || lastAssistant?.role === 'assistant' && lastAssistant.stopReason === 'error')) {
       throw new Error(session.agent.state.errorMessage || (lastAssistant?.role === 'assistant' ? lastAssistant.errorMessage : undefined) || '')

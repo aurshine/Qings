@@ -8,9 +8,10 @@ import type { ChatStreamChunk, ChatTurnInput, AgentRunStatus, UsageReport } from
 import { openPiSession, deletePiSession } from '../../sessions/pi-session-store'
 import { validateSessionTitle } from '../../sessions/chat-session-store'
 import { resolveTurnInput, deleteChatImageAssets } from '../../sessions/chat-image-assets'
-import { projectPiSession, type InputMetadata } from '../../sessions/pi-session-projection'
+import { projectPiSession } from '../../sessions/pi-session-projection'
+import { indexChatImages, prepareChatImageReferences } from '../../sessions/chat-image-references'
 import { parseSchema } from '../../../shared/pi-schema'
-import { chatInputMetadataSchema } from '../../sessions/chat-input-schema'
+import { chatInputMetadataSchema, type InputMetadata } from '../../sessions/chat-input-schema'
 import { assistantForDisplay, sessionEventForDisplay, sessionEventPhase, shouldPublishContextUsage, toolPresentation } from './stream-events'
 import { toolDisplayDetails } from '../../../shared/tool-display'
 import { projectContextTokens, projectContextBreakdown } from '../../sessions/pi-context-usage'
@@ -41,6 +42,8 @@ interface ConversationRunOptions {
 export class ConversationSession {
   private runtime?: AgentSession
   private requestId?: string
+  private imageLabels?: string[]
+  private forkSourceId?: string
   private toolDetails = new Map<string, string>()
   private constructor(readonly root: string, readonly id: string, private readonly manager: SessionManager) {}
 
@@ -80,14 +83,25 @@ export class ConversationSession {
     // Empty change sets are disposable; the native journal owns request identity.
     if (this.manager.getEntries().some(entry => entry.type === 'custom' && entry.customType === 'qings.input'
       && (entry.data as Partial<InputMetadata> | null)?.requestId === requestId)) throw new Error('请求已执行，不能重复运行')
-    const message = resolveTurnInput(this.root, this.id, input)
+    let message = resolveTurnInput(this.root, this.id, input)
     const metadata = parseSchema(chatInputMetadataSchema, presentation ?? {})
+    const assetIds = typeof input.content === 'string' ? [] : input.content.flatMap(block => block.type === 'image_asset' ? [block.assetId] : [])
+    if (!metadata.bodyParts && (assetIds.length || metadata.images?.length || metadata.attachedImageIds?.length)) throw new Error('缺少本轮图片的正文与附件信息')
+    let imageLabels: string[] | undefined
+    if (metadata.bodyParts) {
+      const visible = indexChatImages(this.manager.getBranch(this.forkSourceId))
+      const prepared = prepareChatImageReferences(message, assetIds, metadata, indexChatImages(this.manager.getEntries()), visible)
+      message = prepared.message
+      imageLabels = prepared.imageLabels
+    }
     const text = typeof message.content === 'string' ? message.content : message.content.filter(block => block.type === 'text').map(block => block.text).join('\n')
     // Pi expands Skill commands into model input; the UI keeps the author's command.
     if (text.startsWith('/skill:')) metadata.sourceText ??= text
-    else if (metadata.sourceText === text) delete metadata.sourceText
+    else if (!metadata.bodyParts && metadata.sourceText === text) delete metadata.sourceText
     if (!this.manager.getSessionName()) this.manager.appendSessionInfo(validateSessionTitle(title ?? '新会话'))
     this.manager.appendCustomEntry('qings.input', { ...metadata, requestId } satisfies InputMetadata)
+    this.forkSourceId = undefined
+    this.imageLabels = imageLabels
     this.requestId = requestId
     return message
   }
@@ -123,6 +137,7 @@ export class ConversationSession {
       extraTools: delegation ? [delegation] : [],
       onSession: session => { this.runtime = session }, onUsage: reportUsage,
       reasoningEffort: model.reasoningEffort,
+      imageLabels: this.imageLabels,
     })
     const assistant = result.messages.findLast(message => message.role === 'assistant')
     return { assistant: assistant && assistantForDisplay(assistant), toolCallsExecuted: result.toolCallsExecuted }
@@ -140,7 +155,7 @@ export class ConversationSession {
       }
       if (this.requestId && status === 'failed' && failureMessage) this.manager.appendCustomEntry('qings.business_error', { requestId: this.requestId, message: redactDiagnostic(failureMessage) })
       if (this.requestId) this.manager.appendCustomEntry('qings.run', { requestId: this.requestId, status })
-    } finally { this.requestId = undefined; this.toolDetails.clear() }
+    } finally { this.requestId = undefined; this.imageLabels = undefined; this.toolDetails.clear() }
   }
 
   private assertIdle(): void { if (this.requestId || (this.runtime && !this.runtime.isIdle)) throw new Error('请先停止当前生成') }
@@ -177,6 +192,7 @@ export class ConversationSession {
       parent = parent.parentId ? this.manager.getEntry(parent.parentId) : undefined
     }
     await this.navigate(parent?.id ?? null)
+    this.forkSourceId = userId
     this.manager.appendCustomEntry('qings.selection', { leafId: parent?.id ?? null, selectedAt: Date.now() })
     return (await this.load())!
   }
@@ -185,6 +201,7 @@ export class ConversationSession {
     this.assertIdle()
     if (!this.manager.getEntry(id)) throw new Error('会话分支不存在')
     await this.navigate(id)
+    this.forkSourceId = undefined
     this.manager.appendCustomEntry('qings.selection', { leafId: id, selectedAt: Date.now() })
     return (await this.load())!
   }

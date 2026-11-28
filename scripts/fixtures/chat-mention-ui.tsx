@@ -1,10 +1,10 @@
 import React from 'react'
 import { createRoot } from 'react-dom/client'
 import { flushSync } from 'react-dom'
-import { MentionInput } from '../../src/renderer/src/features/chat/MentionInput'
+import { MentionInput, type ChatComposerSubmission } from '../../src/renderer/src/features/chat/MentionInput'
 import { createMentionResolver, resolveMentionsToContext } from '../../src/renderer/src/features/chat/mentionResolver'
 import { createEmptySession, prepareUserTurn, buildUserAiContent } from '../../src/renderer/src/features/chat/chat-state'
-import type { ResourceDirectoryEntry } from '../../src/shared/app-contracts'
+import type { ChatImageAttachment, ChatBodyPart, ResourceDirectoryEntry } from '../../src/shared/app-contracts'
 
 export async function verifyChatMentionUi() {
   const assert = (value: unknown, message: string) => { if (!value) throw new Error(message) }
@@ -32,9 +32,11 @@ export async function verifyChatMentionUi() {
     },
     onAiResourceChanged: (callback: typeof notify) => { notify = callback; return () => { notify = undefined } },
   } })
-  let payload: { text: string; mentions: string[]; images: [] } | undefined
+  let payload: ChatComposerSubmission | undefined
+  let previousImages: ChatImageAttachment[] = []
+  let nextImageNumber = 1
   const root = createRoot(document.getElementById('root')!)
-  const render = (context: typeof selection | null, draftText?: string, draftResetKey?: number) => flushSync(() => root.render(<MentionInput projectRef="project" selectedTextContext={context} previousImages={[]} imageNameStart={1} draftText={draftText} draftResetKey={draftResetKey} onSend={value => { payload = value as typeof payload }} />))
+  const render = (context: typeof selection | null, draftText?: string, draftResetKey?: number, draftBodyParts?: ChatBodyPart[]) => flushSync(() => root.render(<MentionInput projectRef="project" selectedTextContext={context} previousImages={previousImages} nextImageNumber={nextImageNumber} draftText={draftText} draftResetKey={draftResetKey} draftBodyParts={draftBodyParts} onSend={value => { payload = value }} />))
   render(null)
   await tick()
   const editor = document.querySelector<HTMLElement>('[contenteditable]')!
@@ -157,7 +159,7 @@ export async function verifyChatMentionUi() {
   document.execCommand('selectAll')
   document.execCommand('delete')
   await startQuery('@')
-  assert([...document.querySelectorAll('.chat-mention-option .font-medium')].map(node => node.textContent).join(' ') === '@selectedText @/fiction @/backstage @/skill @/memory', 'Root must show only VFS mounts and special references')
+  assert(candidateLabels().join(' ') === '@selectedText @/images @/fiction @/backstage @/skill @/memory', 'Root must show the chat image folder alongside VFS mounts and the selection')
   document.querySelector<HTMLButtonElement>('[aria-label="展开 /skill"]')!.click()
   await tick()
   assert(editor.textContent === '@/skill/', 'Mouse expansion did not append a slash')
@@ -181,7 +183,7 @@ export async function verifyChatMentionUi() {
   assert(sent.text.includes('@"/fiction/有 空格.md"'), 'Space path did not retain quoted syntax')
   assert(sent.text.includes('@/skill/demo/SKILL.md') && sent.text.includes('@/backstage/主线 ') && sent.text.includes('@/memory/新资料.md'), 'Sent text lost full directory or file paths')
   assert(sent.mentions.filter(name => name === '/backstage/主线/开场.md').length === 1, 'Mention identities were not deduplicated')
-  const resolved = await resolveMentionsToContext(sent.mentions, createMentionResolver(selection, []))
+  const resolved = await resolveMentionsToContext(sent.mentions, createMentionResolver(selection))
   const user = prepareUserTurn({ session: createEmptySession(), text: sent.text, images: [], context: resolved.context }).session.messages[0]
   const input = buildUserAiContent(user)
   assert(typeof input === 'string' && input.includes('<SelectedText path="/fiction/第一章.md" offset="3" limit="1">\n选中正文\n</SelectedText>'), 'Selection snapshot did not reach model input')
@@ -191,6 +193,7 @@ export async function verifyChatMentionUi() {
     assert(!document.querySelector<HTMLButtonElement>('[aria-label="发送消息"]')!.disabled, `${scenario}: send button is disabled; input: ${editor.innerHTML}`)
     flushSync(() => document.querySelector<HTMLButtonElement>('[aria-label="发送消息"]')!.click())
     assert(payload?.text === expected, `${scenario}: expected ${JSON.stringify(expected)}, received ${JSON.stringify(payload?.text)}`)
+    editor.focus(); document.execCommand('selectAll'); document.execCommand('delete')
     await tick()
   }
   const paste = async (text: string, html?: string) => {
@@ -201,7 +204,7 @@ export async function verifyChatMentionUi() {
     editor.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
     await tick()
   }
-  editor.focus()
+  editor.focus(); document.execCommand('selectAll'); document.execCommand('delete')
   document.execCommand('insertText', false, '第一段')
   await press('Enter')
   await press('Enter')
@@ -215,6 +218,67 @@ export async function verifyChatMentionUi() {
   render(selection, '第一段\n\n第二段', 1)
   await tick()
   await sendAndCheck('第一段\n\n第二段', 'Editing and resending must preserve blank lines')
+  const canvas = document.createElement('canvas')
+  const pasteImage = async (width: number, height: number) => {
+    canvas.width = width
+    canvas.height = height
+    const png = await new Promise<Blob>(resolve => canvas.toBlob(blob => resolve(blob!), 'image/png'))
+    const clipboardData = new DataTransfer()
+    clipboardData.items.add(new File([png], '截图.png', { type: 'image/png' }))
+    clipboardData.setData('text/html', '<img src="https://example.invalid/different.png">')
+    editor.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
+    await tick(); await tick()
+  }
+  nextImageNumber = 3
+  render(null, '', 4)
+  await tick()
+  editor.focus()
+  await pasteImage(160, 90)
+  const pasted = document.querySelector<HTMLButtonElement>('.chat-image-attachment button')
+  assert(pasted && !editor.querySelector('img'), 'Clipboard image must become one attachment')
+  await pasteImage(90, 160)
+  const thumbnails = document.querySelectorAll('.chat-image-attachment')
+  assert(thumbnails.length === 2 && [...thumbnails].every(thumb => !thumb.textContent?.trim()), 'Pending thumbnails must show the image without labels')
+  for (const [index, sourceRatio] of [160 / 90, 90 / 160].entries()) {
+    const thumb = thumbnails[index].querySelector('img')!
+    const { width, height } = thumb.getBoundingClientRect()
+    const naturalRatio = thumb.naturalWidth / thumb.naturalHeight
+    assert(naturalRatio === sourceRatio && Math.abs(width / height - sourceRatio) < 0.03 && getComputedStyle(thumb).objectFit === 'contain',
+      `Thumbnail must match the original ${sourceRatio} ratio without cropping. Native ${thumb.naturalWidth}×${thumb.naturalHeight}, displayed ${width}×${height}, fit ${getComputedStyle(thumb).objectFit}`)
+  }
+  pasted!.click()
+  await tick()
+  const preview = document.querySelector('[role="dialog"]')
+  assert(preview?.querySelector('img')?.src === pasted!.querySelector('img')?.src, 'Clicking the thumbnail must preview its image')
+  assert(!editor.querySelector('[data-type="mention"]') && preview?.querySelectorAll('button').length === 1, 'Opening the preview must leave references to the @ menu')
+  preview!.querySelector<HTMLButtonElement>('button')!.click()
+  await tick()
+  await startQuery('@')
+  assert(candidateLabels().includes('@/images') && !candidateLabels().includes('图 4'), 'Pending pictures must be grouped inside the image folder')
+  await press('Enter')
+  assert(editor.textContent === '@/images/' && candidateLabels().includes('图 4'), 'Enter must open the chat image folder')
+  await choose('截图', '图 4')
+  assert(editor.querySelector('[data-type="mention"]')?.textContent === '〔图 4〕', 'Draft numbering must continue from the session')
+  thumbnails[0].querySelector<HTMLButtonElement>('.chat-image-remove')!.click()
+  await tick()
+  flushSync(() => document.querySelector<HTMLButtonElement>('[aria-label="发送消息"]')!.click())
+  const pastedImage = payload?.images[0]
+  assert(pastedImage?.dataUrl.startsWith('data:image/png;base64,') && payload?.images.length === 1, 'Clipboard attachment did not submit actual image bytes')
+  assert(payload?.text === '〔图 3〕', 'Removing the first attachment must update the remaining reference number')
+  assert(payload?.bodyParts?.[0].type === 'image_reference' && payload.bodyParts[0].assetId === pastedImage?.assetId, 'Clipboard reference lost its attachment identity')
+  previousImages = [{ ...pastedImage!, assetId: 'picture-a', name: '图 1' }, { ...pastedImage!, assetId: 'picture-b', name: '图 2' }]
+  render(null, '', 5)
+  await tick()
+  await choose('@', '@/images')
+  assert(editor.textContent === '@/images/', 'Clicking the image folder must open it')
+  await choose('截图', '图 2')
+  await choose('@/images/截图', '图 1')
+  flushSync(() => document.querySelector<HTMLButtonElement>('[aria-label="发送消息"]')!.click())
+  const ids = payload?.bodyParts?.flatMap(part => part.type === 'image_reference' ? [part.assetId] : [])
+  assert(ids?.join(',') === 'picture-b,picture-a' && !payload?.images.length, 'Same-name image references lost their chosen order')
+  render(null, payload?.text, 6, payload?.bodyParts)
+  await tick()
+  assert([...editor.querySelectorAll('[data-id]')].map(node => node.getAttribute('data-id')).join(',') === 'image:picture-b,image:picture-a', 'Editing did not restore both image references')
   root.unmount()
-  return 'Verified selection handoff appends/focuses without replacing drafts or duplicating mentions, live edits preserve intentional removal, pending handoffs survive draft reset; keyboard selection, IME, popup alignment, paths, snapshots and newline fidelity.'
+  return 'Verified path navigation, clipboard attachments and preview, chat image folder navigation and same-name references, and draft restoration.'
 }
