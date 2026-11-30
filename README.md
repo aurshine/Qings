@@ -40,6 +40,6 @@ npm run dist:win
 
 `setup:packaging` 还原仓库锁定版本的 Velopack。安装包位于 `dist/releases/<版本>/Qings-<版本>-Setup.exe`。重打同一版本前，先移走已有的 `dist/releases/<版本>/` 目录。
 
-模块入口与验证命令见 [开发索引](AGENTS.md#development-index)，正式发布与客户端更新见 [打包设计](docs/packaging-design.md)。
+模块入口见 [开发索引](docs/development-index.md)。开发、验证和打包命令见 [脚本使用指南](docs/scripts-guide.md)，正式发布与客户端更新见 [打包设计](docs/packaging-design.md)。
 
 MIT 许可证见 [LICENSE](LICENSE)。

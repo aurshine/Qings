@@ -25,7 +25,7 @@ flowchart LR
 
 | 模块 | 职责与公开入口 | 协作方与详细设计 |
 | --- | --- | --- |
-| 桌面和项目身份 | `src/main/desktop/window.ts` 持有窗口和可信 IPC 注册。`src/main/desktop/project-context.ts` 提供挂载、授权、释放和版本化资源通知 | IPC 解析 ProjectRef 后调用领域服务。项目资源生命周期交给 `src/main/project/project-lifecycle.ts)。[桌面安全与生命周期](desktop-security-design.md) |
+| 桌面和项目身份 | `src/main/desktop/window.ts` 持有窗口和可信 IPC 注册。`src/main/desktop/project-context.ts` 提供挂载、授权、释放和版本化资源通知 | IPC 解析 ProjectRef 后调用领域服务。项目资源生命周期交给 `src/main/project/project-lifecycle.ts`。[桌面安全与生命周期](desktop-security-design.md) |
 | IPC 与桥 | `src/shared/electron-api.ts` 定义 renderer 可调用的 `ElectronAPI`。`src/preload/index.ts` 发送具名请求并提供可独立解除的订阅。`src/main/ipc/` 转发授权后的操作并包装结果 | 资源写入由 `src/main/ipc/publish-resource-mutation.ts` 消费服务的变更结果。[桌面安全与生命周期](desktop-security-design.md) |
 | VFS 与资源提交 | `src/main/project/vfs/index.ts` 提供挂载、资源查询与事务。`src/main/project/project-vfs.ts` 按项目装配四区、容量和领域规则。`src/main/project/project-commit.ts` 持有磁盘提交队列和恢复，已有文件的覆盖由 `src/main/desktop/replace-resource-file.ts` 执行 | 领域服务与获准的 Agent 工具统一消费。`ResourceMutation<T>` 描述业务结果及可选变更。[VFS 设计](vfs-module-design.md) |
 | 文件树与文稿 | `src/main/project/file-tree-service.ts` 提供文件树、全 VFS 的直接目录成员、创建、移动、复制、删除、排序和定位。`src/main/project/manuscript-service.ts` 提供正文读写、签名查询、字面量搜索和另存 | `src/main/ipc/files.ts` 与 `src/main/ipc/manuscripts.ts` 对接文件面板和文稿页。useManuscript 通过签名查询识别已删除文稿并结束当前会话，也接收文件右键菜单的另存请求。[界面功能与协作接口](#界面功能与协作接口) |
@@ -34,7 +34,7 @@ flowchart LR
 | Skill 管理 | `src/main/project/skill-service.ts` 提供定义、参考资料、结构版本、调用开关和内置更新 | `src/main/ipc/skills.ts` 对接 UI，`src/main/llm/registry/skill-registry.ts` 对接本轮 Agent。[Agent、Skills 与子任务](agent-architecture.md) |
 | 搜索和计数 | `src/main/project/search/project-search-service.ts` 提供有范围约束的正则搜索及字面量入口。`src/main/project/vfs-statistics.ts` 提供正文统计 | 侧栏、幕后企划和工具复用查询，搜索与统计从 VFS 正文快照读取。[资源检索与统计](resource-search-design.md) |
 | 对话文件对比 | `src/main/project/turn-change-store.ts` 保存首尾快照，提供含虚拟资源显示路径的摘要、原文读取和历史清理 | `src/main/ipc/chat.ts` 审核项目授权，`TurnChanges.tsx` 打开 `TurnDiffViewer.tsx`，由后者展示路径和左右对比。[资源提交与对话改动](resource-changes-design.md) |
-| 项目名称、界面状态和资源资产 | `src/main/project/project-ui-state-store.ts` 提供项目名读写、UI 快照和字段更新。`src/main/project/project-background-store.ts` 与 `src/main/sessions/chat-image-assets.ts` 分别拥有背景和会话附件 | 工作台和聊天提示词读取同一项目名。界面通过项目和设置桥访问。图像校验共用 `src/main/project/image-asset.ts)。[主题与公共界面](qings-theme-design.md) · [桌面安全](desktop-security-design.md) |
+| 项目名称、界面状态和资源资产 | `src/main/project/project-ui-state-store.ts` 提供项目名读写、UI 快照和字段更新。`src/main/project/project-background-store.ts` 与 `src/main/sessions/chat-image-assets.ts` 分别拥有背景和会话附件 | 工作台和聊天提示词读取同一项目名。界面通过项目和设置桥访问。图像校验共用 `src/main/project/image-asset.ts`。[主题与公共界面](qings-theme-design.md) · [桌面安全](desktop-security-design.md) |
 | 对话服务 | `src/main/llm/conversation/index.ts` 提供生成、停止、任务查询、标题、会话列表、历史、分支、删除和附件入口 | `src/main/ipc/chat.ts` 和 `src/main/ipc/sessions.ts` 对接助手。`conversation-turn.ts` 装配每轮请求与初始提示词，`conversation-session.ts` 管理原生会话、提示词快照与分支。[AI 会话](ai-runtime.md) |
 | 会话持久化 | `src/main/sessions/` 管理 Pi 会话文件、输入元数据与图片，派生 UI 历史和上下文估算。`chat-image-references.ts` 负责资产的会话编号与本轮引用校验 | 会话服务复用存储，renderer 读取 `ChatSession` 和展示事件。[AI 会话](ai-runtime.md) |
 | 模型、凭据和用量 | `src/main/llm/models/model-settings.ts` 提供目录、配置、选择和 API 密钥操作。`src/main/llm/models/chatgpt-auth.ts` 持有 ChatGPT 账号流程和账号模型目录，`src/main/llm/models/chatgpt-reasoning.ts` 定义套餐模型的默认档位与目录声明映射。`src/main/project/llm-config-store.ts` 统一读写项目 AI 配置，`src/main/project/ai-settings-store.ts` 管理模型选择和辅助模型顺序。`src/main/project/token-usage-store.ts` 管理项目账本 | 设置和聊天消费 Qings DTO。`src/renderer/src/modelProviders.tsx` 为聊天和 `src/renderer/src/features/settings/AuxiliaryModelsPanel.tsx` 提供共同的可选模型。凭据经 `src/main/desktop/secretStore.ts`，`src/main/project/model-config-store.ts` 校验 YAML 中的模型定义并生成 Pi 运行时输入。聊天 IPC 将调用用量及 Provider ID 写入项目账本，`src/renderer/src/features/settings/UsageSection.tsx` 通过 preload 读取用量并用项目模型目录展示服务商名称。[模型配置与用量](model-design.md) |
@@ -75,4 +75,4 @@ flowchart LR
 
 模块划分借鉴 VS Code 的工作台贡献入口和文件服务，由 Qings 现有的 TypeScript 模块、显式回调与提交结果落实。[VS Code 源码组织](https://github.com/microsoft/vscode/wiki/Source-Code-Organization) · [文件服务实现](https://github.com/microsoft/vscode/blob/main/src/vs/workbench/services/workingCopy/common/workingCopyFileService.ts)
 
-实现位置和回归命令见 [开发索引](../AGENTS.md#development-index)。模块依赖、入口可达性、跨进程契约与可信 IPC 分别使用 `verify:module-boundaries`、`verify:source-reachability`、`verify:current-protocols`、`verify:trusted-ipc` 验证。
+实现位置见 [开发索引](development-index.md)。回归命令和架构验证见 [脚本使用指南](scripts-guide.md#按改动选择验证)。

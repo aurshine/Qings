@@ -10,6 +10,9 @@ dist/
 # Local requirements and development records
 /development/
 
+# Local reference documents for developers and Coding Agents
+/local-docs/
+
 # Output directory (electron-vite)
 out/
 

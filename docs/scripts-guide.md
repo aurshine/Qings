@@ -1,0 +1,77 @@
+# Qings 脚本使用指南
+
+## 准备与运行
+
+在仓库根目录使用满足 [package.json](../package.json) 中 `engines.node` 的 Node.js，先运行 `npm ci` 安装锁定依赖。它会通过 `postinstall` 安装 Electron 运行时并准备应用的原生依赖。单独补装 Electron 可运行 `npm run install:electron`。
+
+使用 `npm run <命令>` 执行 npm 脚本，使用 `npm run <命令> -- <参数>` 向脚本传参。`package.json` 的 `scripts` 定义实际命令和运行器。映射到 `electron` 的界面或原生检查需要可运行 Electron 的桌面环境。
+
+| 命令 | 用途 |
+| --- | --- |
+| `npm run dev` | 启动支持热重载的 Electron 开发环境。 |
+| `npm run typecheck` | 检查 Node/Electron 和 renderer 两套 TypeScript 项目。 |
+| `npm run build` | 将生产构建输出到 `out/`。 |
+| `npm run preview` | 构建并启动生产版本。使用 `npm run preview -- --skipBuild` 可预览已有构建。 |
+| `npm run build:icons` | 重新生成 Windows 图标和 renderer 标记。更新图标后可运行 `npm run verify:branding` 检查资源。 |
+
+## 按改动选择验证
+
+提交前运行 `npm run typecheck`、`npm run build` 和下表中受改动影响的检查。涉及交接、IPC 安全、存储、Electron fuses 或写作工作流时，运行对应的专项检查。源码入口见 [开发索引](development-index.md)。
+
+| 改动范围 | 命令 |
+| --- | --- |
+| 启动、窗口安全、单实例、IPC 桥接 | `verify:app-startup`、`verify:window-security`、`verify:single-instance`、`verify:trusted-ipc` |
+| 项目授权、切换、释放、关闭 | `verify:project-identity`、`verify:project-lifecycle`、`verify:window-close`、`verify:window-close-ui` |
+| 资源存储、改名顺序、提交、修订版本 | `verify:vfs`、`verify:atomic-write`、`verify:project-identity` |
+| 文件侧栏、文件树、文稿、分区正文搜索、统计 | `verify:vfs`、`verify:vfs-ui` |
+| 幕后企划、可编辑文件夹、伴随阅读 | `verify:vfs`、`verify:vfs-ui`、`verify:display-performance`、`verify:document-sessions` |
+| 项目记忆 | `verify:vfs`、`verify:vfs-ui`、`verify:pi-conversation`、`verify:memory-evaluation`，真实模型评测用 `evaluate:memory` |
+| Skill 管理、内置刷新、阅读、发现 | `verify:skills`、`verify:pi-skills`、`verify:vfs-ui` |
+| 小说风格分析与风格档案 | `verify:skills`，真实模型评测用 `evaluate:skill-routing` |
+| 编辑、源文件换行符、滚动条、恢复草稿、选区、阅读 | `verify:live-markdown-editor`、`verify:document-sessions`、`verify:chat-mention-ui`、`verify:reading-interactions` |
+| 工作台布局、侧栏折叠、项目名称、外观、偏好、文档位置 | `verify:project-ui-state`、`verify:vfs-ui`、`verify:workbench-design` |
+| 应用主题、公共控件、编辑器主题 | `verify:ui-system`、`verify:vfs-ui`、`verify:live-markdown-editor`、`verify:manuscript-diff-ui`、`verify:window-close-ui` |
+| 错误通知、恢复控件、本地诊断日志 | `verify:app-update-ui`、`verify:vfs-ui`、`verify:window-close`、`verify:tool-output-ui`、`verify:debug-log` |
+| 项目背景上传、自动匹配主题 | `verify:vfs-ui`、`verify:project-ui-state`、`verify:image-assets` |
+| 聊天运行、原生会话、固定会话提示、分支、附件 | `verify:pi-conversation`、`verify:pi-sessions`、`verify:system-messages`、`verify:chat-lifecycle`、`verify:chat-branches`、`verify:chat-images`、`verify:chat-errors`、`verify:chat-state` |
+| 聊天消息展开、收起与滚动 | `verify:chat-message-ui` |
+| 聊天虚拟路径补全、选区引用 | `verify:chat-mentions`、`verify:chat-mention-ui`、`verify:project-identity` |
+| 聊天图片上传、粘贴、`@/images`、预览、行内引用 | `verify:chat-images`、`verify:chat-mentions`、`verify:chat-mention-ui`、`verify:chat-branches`、`verify:current-protocols` |
+| 模型设置、辅助模型、ChatGPT、传输、缓存、用量、凭据 | `verify:llm-config`、`verify:model-catalog`、`verify:chatgpt`、`verify:pi-reasoning`、`verify:model-transports`、`verify:token-usage`、`verify:model-management-ui`、`verify:chat-usage-ui`、`verify:pi-caching`、`verify:api-keys` |
+| 辅助模型路由、标题生成、委派、用量归属 | `verify:pi-model-requests`、`verify:model-transports`、`verify:pi-subagents`、`verify:pi-conversation`、`verify:token-usage` |
+| AI 设置布局、页内服务商详情、模型表单 | `verify:model-management-ui`、`verify:ui-system` |
+| 提示装配、工具目录、子 Agent | `verify:system-messages`、`verify:pi-conversation`、`verify:pi-schemas`、`verify:tool-descriptions`、`verify:subagent-config`、`verify:pi-subagents`、`verify:subagent-output`。检查模型请求可用 `export:system-prompt`，评估 Skill 选用可用 `evaluate:skill-routing`。 |
+| 工具结果、停止边界、本轮文件差异 | `verify:tool-lifecycle`、`verify:tool-runtime-boundary`、`verify:tool-result-projections`、`verify:tool-output-ui`、`verify:manuscript-diff-ui`、`verify:vfs` |
+| Windows 打包、更新与发布 | `verify:windows-installer`、`verify:app-update`、`verify:app-update-ui`、`verify:installer-paths`、`verify:github-release`、`verify:packaged-dependencies`、`verify:fuses`、`verify:branding`、`verify:velopack-engine` |
+
+- **架构改动**运行 `verify:module-boundaries`、`verify:source-reachability`、`verify:current-protocols` 和 `verify:trusted-ipc`，分别检查模块依赖、源码入口可达性、当前协议与可信 IPC。
+- **路径、命令或指南变更**运行 `npm run verify:project-docs`，检查 README、仓库规则、开发指南和系统文档中的相对链接、Markdown 标题锚点、实现路径、命令名及文档的 Git 归档规则，包括对 `development/` 和 `local-docs/` 的忽略规则和链接约束。提示装配使用 `verify:system-messages`，聊天输入与持久化元数据使用 `verify:current-protocols`。
+- **应用启动**先运行 `npm run build`，再运行 `npm run verify:app-startup`。要验证打包后的入口，可传入资源目录，例如 `npm run verify:app-startup -- dist/win-unpacked/resources`。
+
+## 离线提示导出与本机模型评测
+
+运行 `npm run export:system-prompt` 以离线模拟请求检查实际装配的系统提示和工具声明。默认使用内置 Skills、空项目记忆，输出到 `out/prompt-export/`。其中 `full-prompt.md` 便于阅读，`request-context.json` 保留捕获的请求上下文。使用 `--out`、`--project-name`、`--memory-file` 和 `--input` 可指定输出目录、项目名、记忆文件和本轮输入。
+
+`npm run evaluate:memory` 与 `npm run evaluate:skill-routing` 使用合成项目调用本机模型。先设置 `QINGS_MEMORY_EVAL_URL` 为本机回环服务的 `/v1` 地址，再设置 `QINGS_MEMORY_EVAL_MODEL` 为模型 ID。命令默认运行整套用例，可在 `--` 后传一个用例 ID，或用 `--baseline-dir <目录>` 对照含 `prompts/` 和 `ai/` 的改动前快照。两套命令均支持 `-- --help`。
+
+评测记录写入 `out/verification/<套件>/<时间戳>/`。按评分准则人工审阅模型行为。用例和评分方式见 [项目记忆评测](../scripts/fixtures/memory/rubric.md) 和 [Skill 路由评测](../scripts/fixtures/skill-routing/rubric.md)。
+
+## Windows 打包、产物验证与发布
+
+在 Windows 上准备 .NET 10 SDK 和 .NET 8 Runtime。先运行 `npm run setup:packaging` 还原仓库锁定的 Velopack，再运行 `npm run dist:win` 构建 x64 安装器和更新产物。版本取自 `package.json` 的 `appVersion`，产物位于 `dist/releases/<版本>/`。重打同一版本前先移走已有产物目录中的文件。只需要解包应用时运行 `npm run dist:dir`。
+
+| 命令 | 前置条件与用途 |
+| --- | --- |
+| `npm run verify:packaged-dependencies` | 默认检查 `dist/win-unpacked/` 的 x64 产物依赖。可在 `--` 后依次传入解包目录和架构。 |
+| `npm run verify:fuses` | 检查 `dist/win-unpacked/Qings.exe` 中的 Electron fuse 状态，需要先打包。 |
+| `npm run verify:windows-installer` | 在 Windows 上检查安装器构建与完整性。 |
+| `npm run verify:installer-paths` | 在 Windows 上运行安装目录界面探针，截图写入 `out/verification/installer-paths-*/`。传入 `-- --artifact <安装器路径>` 可追加对生成的安装器的验证。 |
+| `npm run verify:velopack-engine` | 在 Windows 上使用 Velopack 构建测试包，验证安装、更新和卸载流程。 |
+| `npm run verify:github-release` | 使用测试数据验证发布配置、产物校验和发布顺序。 |
+| `npm run release:github` | 正式发布入口。`-- --preflight` 只校验发布配置，`-- --check` 还校验本地产物。正式发布由带 GitHub 写入令牌的 [发布工作流](../.github/workflows/release.yml) 执行。 |
+
+安装器、更新产物和发布机制见 [打包设计](packaging-design.md)。
+
+## 维护本指南
+
+修改脚本入口、参数、前置条件、产物位置或验证覆盖时，同时更新本页。实际命令以 [package.json](../package.json) 和对应的脚本实现为准。新建确定性验证时沿用 `scripts/verify-<area>.cjs` 命名。维护后运行 `npm run verify:project-docs` 检查文档。
