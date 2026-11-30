@@ -2,13 +2,14 @@ import React from 'react'
 import { createRoot } from 'react-dom/client'
 import { flushSync } from 'react-dom'
 import AISection from '../../src/renderer/src/features/settings/AISection'
+import { AuxiliaryModelsPanel } from '../../src/renderer/src/features/settings/AuxiliaryModelsPanel'
 import UsageSection from '../../src/renderer/src/features/settings/UsageSection'
 import { emptyUsage } from '../../src/shared/token-usage'
 import type { TokenUsageRecord } from '../../src/shared/usage-statistics'
 import type { AppSettingsState } from '../../src/renderer/src/global'
 import type { ElectronAPI } from '../../src/shared/electron-api'
 import type { ProviderConfiguration } from '../../src/shared/model-configuration'
-import { withModelReasoningSetting } from '../../src/shared/ai-settings'
+import { withModelReasoningSetting, type AISettingsState } from '../../src/shared/ai-settings'
 import { ToastProvider, useToast, showError, showToast } from '../../src/renderer/src/utils/toastManager'
 import { ToastContainer } from '../../src/renderer/src/components/ToastNotification'
 import type { ChatGPTStateView } from '../../src/shared/chatgpt'
@@ -17,6 +18,8 @@ import { useChatModel } from '../../src/renderer/src/features/chat/useChatModel'
 import { API_KEY_CHANGED_EVENT } from '../../src/renderer/src/constants'
 import { ModelCatalogProvider } from '../../src/renderer/src/modelProviders'
 import type { ProviderView } from '../../src/shared/model-catalog'
+import { applyAppTheme } from '../../src/renderer/src/themes/appThemes'
+import { SettingsNavigation } from '../../src/renderer/src/features/settings/SettingsNavigation'
 
 function Notifications() {
   const { toasts, dismissToast } = useToast()
@@ -24,6 +27,34 @@ function Notifications() {
 }
 
 function assert(condition: unknown, message: string): asserts condition { if (!condition) throw new Error(message) }
+
+export function mountModelSettingsPreview() {
+  const providers: ProviderView[] = [
+    { id: 'openai', name: 'OpenAI', configured: true, isCustom: false, models: [] },
+    { id: 'deepseek', name: 'DeepSeek', configured: true, isCustom: false, models: [] },
+    { id: 'chatgpt', name: 'ChatGPT 套餐', configured: true, isCustom: false, models: [] },
+    { id: 'gateway', name: '自定义代理', configured: false, isCustom: true, models: [] },
+  ]
+  for (const [provider, ids] of [['openai', ['gpt-5.4-mini', 'gpt-5.4']], ['deepseek', ['DeepSeek V4 Flash']], ['chatgpt', ['GPT-5.4']]] as const) {
+    providers.find(item => item.id === provider)!.models = ids.map(id => ({
+      id, name: id, api: 'openai-completions', baseUrl: 'https://example.test', isCustom: provider === 'openai', contextWindow: 1000, thinkingLevels: [],
+    }))
+  }
+  const settings: AppSettingsState = {
+    themeId: 'ia-light', selectedModels: Object.fromEntries(providers.map(provider => [provider.id, provider.models.map(model => model.id)])),
+    auxiliaryModels: [{ provider: 'openai', model: 'gpt-5.4-mini' }, { provider: 'deepseek', model: 'DeepSeek V4 Flash' }, { provider: 'chatgpt', model: 'GPT-5.4' }],
+  }
+  window.electronAPI = { getModelCatalog: async () => providers } as ElectronAPI
+  const bodyStyle = document.body.getAttribute('style')
+  document.body.removeAttribute('style')
+  applyAppTheme(settings.themeId)
+  const root = createRoot(document.getElementById('root')!)
+  flushSync(() => root.render(<ModelCatalogProvider root="ai-preview"><div className="app-shell" style={{ display: 'grid', gridTemplateColumns: '220px minmax(0, 1fr)', height: '100vh' }}>
+    <aside className="aw-settings-sidebar p-4"><SettingsNavigation activeSectionId="ai" onSelect={() => {}} /></aside>
+    <div className="aw-settings-content"><AISection settings={settings} onPatch={() => {}} rootPath="ai-preview" /></div>
+  </div></ModelCatalogProvider>))
+  return () => { root.unmount(); if (bodyStyle) document.body.setAttribute('style', bodyStyle) }
+}
 
 export async function verifyUsageProviders() {
   const providers: ProviderView[] = [
@@ -94,18 +125,20 @@ export async function verifyModelCatalogPreload() {
   assert(requests.join(',') === 'local,refresh', 'Catalog did not preload before opening settings')
   for (let i = 0; i < 2; i++) {
     render('project-a', true)
-    assert(content().includes('model-project-a') && content().includes('密钥已保存'), 'Opening settings did not immediately show the saved configuration')
+    assert(content().includes('project-a') && content().includes('密钥已保存'), 'Opening settings did not immediately show the saved connection')
+    flushSync(() => document.querySelector<HTMLButtonElement>('[aria-label="配置服务商 project-a"]')!.click())
+    assert(document.querySelector('.aw-ai-service-detail')?.textContent?.includes('model-project-a'), 'The preloaded models did not reach the provider details')
     render('project-a', false)
   }
   assert(requests.length === 2, 'Reopening settings fetched the model catalog again')
   render('project-b', true)
-  assert(content().includes('正在读取模型配置') && !content().includes('model-project-a') && !content().includes('请先完成自定义 Provider'), 'Project switch exposed a stale or misleading empty state')
+  assert(content().includes('正在读取模型配置') && !content().includes('project-a') && !document.querySelector('.aw-ai-service-detail'), 'Project switch exposed stale settings or kept the provider details open')
   await tick()
-  assert(content().includes('model-project-b'), 'Local configuration waited for the remote refresh')
+  assert(content().includes('project-b'), 'Local configuration waited for the remote refresh')
   remoteA.resolve(catalog('project-a'))
   remoteB.reject(new Error('远程目录不可用'))
   await tick()
-  assert(content().includes('model-project-b') && !content().includes('model-project-a'), 'A stale or failed refresh replaced the current project configuration')
+  assert(content().includes('project-b') && !content().includes('project-a'), 'A stale or failed refresh replaced the current project configuration')
   assert(document.querySelector('.aw-toast[role="alert"]')?.textContent === '读取模型目录失败', 'Refresh failure did not show a short toast')
   assert(!content().includes('远程目录不可用') && diagnostics[0]?.includes('远程目录不可用'), 'Refresh diagnostic belongs in logs')
   root.unmount()
@@ -113,43 +146,94 @@ export async function verifyModelCatalogPreload() {
 }
 
 export async function verifyPersistedChatModels() {
-  let stored = { defaultProvider: 'deepseek', defaultModel: 'model-a', selectedModels: { deepseek: [] as string[] } }
+  let stored: AISettingsState = { defaultProvider: 'deepseek', defaultModel: 'model-a', selectedModels: { deepseek: [] } }
   let configured = true
+  let failSave = false
   let patch!: (value: Partial<AppSettingsState>) => void
   window.electronAPI = {
     getAISettings: async () => structuredClone(stored),
-    saveAISettings: async (_root, value) => { stored = structuredClone(value) as typeof stored },
+    saveAISettings: async (_root, value) => {
+      if (failSave) throw new Error('Fixture write failure')
+      stored = structuredClone({ ...stored, ...value })
+    },
+    reportError: async () => {},
     getProjectUIState: async () => ({}),
     readProjectBackground: async () => null,
     getProjectName: async () => 'Selection fixture',
-    getModelCatalog: async () => [{ id: 'deepseek', name: 'DeepSeek', configured, isCustom: false, selectedModels: stored.selectedModels.deepseek,
+    getModelCatalog: async () => [{ id: 'deepseek', name: 'DeepSeek', configured, isCustom: false, selectedModels: stored.selectedModels?.deepseek,
       models: ['model-a', 'model-b'].map(id => ({ id, name: id, api: 'openai-completions', baseUrl: 'https://example.test', contextWindow: 1000, isCustom: false, thinkingLevels: [] })) }],
   } as unknown as ElectronAPI
   function Harness() {
     const appearance = useProjectAppearance('selection-fixture')
     patch = appearance.handleSettingsPatch
     const chat = useChatModel(appearance.appSettings, 'selection-fixture')
-    return <output>{chat.modelOptions.map(option => option.model).join(',')}</output>
+    return <div style={{ width: 360 }}>
+      <AuxiliaryModelsPanel settings={appearance.appSettings} onPatch={patch} rootPath="selection-fixture" />
+      <output>{chat.modelOptions.map(option => option.model).join(',')}</output>
+    </div>
   }
   const root = createRoot(document.getElementById('root')!)
   const tick = () => new Promise(resolve => setTimeout(resolve, 100))
-  flushSync(() => root.render(<ModelCatalogProvider root="selection-fixture"><Harness /></ModelCatalogProvider>))
+  const render = (key: string) => flushSync(() => root.render(<ToastProvider><ModelCatalogProvider root="selection-fixture">
+    <Harness key={key} />
+  </ModelCatalogProvider><Notifications /></ToastProvider>))
+  const button = (label: string) => document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!
+  const picker = () => button('添加辅助模型')
+  const rows = () => [...document.querySelectorAll('.aw-auxiliary-model-list li')].map(row => row.querySelector('span')?.textContent)
+  const openOptions = () => {
+    flushSync(() => picker().click())
+    return [...document.getElementById(picker().getAttribute('aria-controls')!)!.querySelectorAll<HTMLButtonElement>('[role="option"]')]
+  }
+  const add = (model: string) => {
+    const option = openOptions().find(item => item.textContent?.startsWith(model))
+    assert(option, `Auxiliary picker missing ${model}`)
+    flushSync(() => option.click())
+  }
+  render('initial')
   await tick()
-  assert(document.querySelector('output')?.textContent === '', 'Unselected models appeared in chat')
+  assert(document.querySelector('output')?.textContent === '' && picker().disabled, 'Unselected models appeared in chat or auxiliary settings')
   flushSync(() => patch({ selectedModels: { deepseek: ['model-a'] } }))
   await tick()
   assert(document.querySelector('output')?.textContent === 'model-a', 'Saving selection did not immediately refresh chat')
-  stored.selectedModels.deepseek = ['model-b']
+  const options = openOptions()
+  assert(options.length === 1 && options[0].textContent?.startsWith('model-a'), 'Auxiliary models must match the chat selection')
+  flushSync(() => options[0].click())
+  await tick()
+  assert(rows().join(',') === 'model-a' && picker().disabled, 'Added model was missing or could be added twice')
+  flushSync(() => patch({ selectedModels: { deepseek: ['model-a', 'model-b'] } }))
+  await tick()
+  add('model-b')
+  await tick()
+  assert(rows().join(',') === 'model-a,model-b', 'Adding did not append to the list')
+  assert(button('上移 DeepSeek model-a').disabled && button('下移 DeepSeek model-b').disabled, 'Moves outside the list were enabled')
+  flushSync(() => button('上移 DeepSeek model-b').click())
+  await tick()
+  assert(stored.auxiliaryModels?.map(item => item.model).join(',') === 'model-b,model-a', 'Reordered models were not saved')
+  render('reloaded')
+  await tick()
+  assert(rows().join(',') === 'model-b,model-a', 'Reload did not restore the saved order')
+  const list = document.querySelector<HTMLElement>('.aw-auxiliary-model-list')!
+  assert(list.scrollWidth <= list.clientWidth, 'Auxiliary model controls overflowed at 360 px')
+  failSave = true
+  flushSync(() => button('移除 DeepSeek model-a').click())
+  await tick()
+  assert(rows().join(',') === 'model-b,model-a' && document.querySelector('[role="alert"]')?.textContent === '保存 AI 配置失败', 'Failed save did not restore the saved list and report the error')
+  failSave = false
+  stored.selectedModels = { deepseek: ['model-b'] }
   window.dispatchEvent(new Event('focus'))
   await tick()
   assert(document.querySelector('output')?.textContent === 'model-b', 'Focus did not load externally edited selection')
+  assert(list.textContent?.includes('model-aDeepSeek · 不可选'), 'A previously saved but unchecked model was missing or still marked available')
+  flushSync(() => button('移除 DeepSeek model-a').click())
+  await tick()
+  assert(stored.auxiliaryModels?.map(item => item.model).join(',') === 'model-b', 'Unavailable auxiliary model could not be removed')
   configured = false
-  stored.selectedModels.deepseek = []
+  stored.selectedModels = { deepseek: [] }
   window.dispatchEvent(new Event(API_KEY_CHANGED_EVENT))
   await tick()
   assert(document.querySelector('output')?.textContent === '', 'Deleting a key did not remove chat models')
   root.unmount()
-  return 'Verified persisted chat selection, immediate save refresh, external edits on focus and key deletion.'
+  return 'Verified shared chat and auxiliary options, persisted ordering, duplicate prevention, reload, failed write recovery, selection refresh and key deletion.'
 }
 
 export async function verifyModelManagement() {
@@ -216,22 +300,47 @@ export async function verifyModelManagement() {
     const prototype = element instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
     flushSync(() => { Object.getOwnPropertyDescriptor(prototype, 'value')!.set!.call(element, value); element.dispatchEvent(new Event('input', { bubbles: true })) })
   }
+  const details = () => document.querySelector<HTMLElement>('.aw-ai-service-detail')!
   const click = (label: string) => {
-    const button = [...document.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === label || button.getAttribute('aria-label') === label || (button.getAttribute('role') === 'option' && button.textContent?.startsWith(label)))
+    const button = [...(details() ?? document).querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === label || button.getAttribute('aria-label') === label || (button.getAttribute('role') === 'option' && button.textContent?.startsWith(label)))
     assert(button && !button.disabled, `Missing enabled button ${label}`)
-    flushSync(() => button.click())
+    flushSync(() => { button.focus(); button.click() })
   }
+  const openProvider = (name: string) => {
+    const button = [...document.querySelectorAll<HTMLButtonElement>('.aw-ai-service-row button')].find(item => item.getAttribute('aria-label') === `配置服务商 ${name}`)
+    assert(button, `Missing service ${name}`)
+    flushSync(() => { button.focus(); button.click() })
+  }
+  const addProvider = (name: string) => { click('添加服务商'); click(name) }
+  const openKey = () => flushSync(() => document.querySelector<HTMLButtonElement>('.aw-ai-credential-toggle')!.click())
+  const closeDetails = () => click('返回')
   flushSync(() => root.render(<ModelCatalogProvider root="project-a"><Harness /></ModelCatalogProvider>))
   await tick()
-  assert(document.body.textContent?.includes('writer'), 'Catalogue did not reach settings')
-  assert(document.body.textContent?.includes('密钥按 Provider 明文保存在项目 .Qings/.llm.yaml'), 'Plaintext storage location is missing')
+  assert([...document.querySelectorAll('.aw-ai-settings-page section h3')].map(item => item.textContent).join(',') === '辅助模型,模型服务', 'The overview is not limited to the two design groups')
+  assert(!details() && !document.querySelector('input') && !document.querySelector('[aria-label="配置服务商 OpenAI"]'), 'The overview exposed an editor or an unconfigured built-in service')
+  openProvider('custom'); await tick()
+  assert(details().textContent?.includes('writer'), 'Catalogue did not reach the provider details')
+  assert(!details().querySelector('input') && !document.getElementById('root')!.inert && !document.querySelector('.aw-dialog-backdrop'), 'Provider details must remain in the settings page with fields closed')
+  assert(details().querySelector('h3') === document.activeElement, 'Opening a provider did not focus the detail heading')
+  openProvider('Google'); await tick()
+  assert(details().querySelector('h3')?.textContent === 'Google' && document.querySelector('[data-selected="true"]')?.textContent?.includes('Google'), 'Switching providers did not update the adjacent details or selected row')
+  openProvider('custom')
+  openKey()
+  assert(details().textContent?.includes('密钥以明文保存在项目 .Qings/.llm.yaml'), 'Plaintext storage location is missing')
   const keyInput = () => document.querySelector<HTMLInputElement>('.aw-key-input input')!
   assert(keyInput().value === '', 'Default reference replaced a saved key mask')
   click('读取'); await tick()
   assert(keyInput().value === 'existing-custom-key', 'Saved key could not be read')
+  openKey()
+  assert(!keyInput(), 'Collapsing the credential editor kept the revealed key mounted')
+  openKey()
+  assert(keyInput().type === 'password' && keyInput().value === '', 'Reopening credentials did not restore the mask')
+  click('读取'); await tick()
   click('隐藏'); await tick()
   assert(keyInput().value === '', 'Hiding a saved key must restore the mask')
-  flushSync(() => patch({ defaultProvider: 'openai', defaultModel: 'builtin' }))
+  flushSync(() => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+  assert(!details() && document.activeElement?.getAttribute('aria-label') === '配置服务商 custom', 'Escape did not return to the list and restore focus')
+  addProvider('OpenAI'); openKey()
   await tick()
   assert(keyInput().value === '$OPENAI_API_KEY', 'Missing key did not receive the uppercase provider reference')
   click('显示'); await tick()
@@ -252,30 +361,28 @@ export async function verifyModelManagement() {
   assert(!document.body.textContent?.includes('Temperature') && !document.body.textContent?.includes('生成参数'), 'Temperature controls survived')
   assert(!document.querySelector('input[type="range"]'), 'Sampling slider survived')
   assert(!document.body.textContent?.includes('首轮必须调用'), 'Forced tool-choice control survived')
-  flushSync(() => patch({ defaultProvider: 'deepseek', defaultModel: '' }))
-  await tick()
+  closeDetails(); addProvider('DeepSeek'); openKey(); await tick()
   assert(keyInput().value === '$DEEPSEEK_API_KEY', 'Switching providers did not replace the previous default reference')
-  flushSync(() => patch({ defaultProvider: 'google', defaultModel: `gemini-model-0-${'long-model-id-'.repeat(8)}` }))
-  await tick()
+  closeDetails(); openProvider('Google'); openKey(); await tick()
   assert(keyInput().value === '', 'Switching to a saved provider retained the previous default reference')
   const list = document.querySelector<HTMLElement>('[aria-label="模型列表"]')!
   const initialHeight = list.getBoundingClientRect().height
-  for (const width of ['100%', '420px']) {
-    document.getElementById('root')!.style.width = width
+  for (const width of ['', '360px']) {
+    details().style.width = width
     await tick()
     assert(list.scrollHeight > list.clientHeight && list.clientHeight <= 420, 'Large model catalogue is not independently scrollable')
     assert(list.scrollWidth <= list.clientWidth + 1, 'Long model metadata overflowed list width')
     assert(document.documentElement.scrollWidth <= window.innerWidth, 'Model cards overflowed the settings page')
     const card = list.querySelector<HTMLElement>('.aw-ai-model-card')!
     assert(card.getBoundingClientRect().right <= list.getBoundingClientRect().right, 'Model card escaped its container')
-    const metadata = card.querySelector('code')!
-    assert(metadata.scrollWidth > metadata.clientWidth, 'Long model details are not truncated')
-    assert(metadata.textContent === `gemini-model-0-${'long-model-id-'.repeat(8)} · google-generative-ai`, 'Model details should only show the model ID and API type')
+    const modelName = card.querySelector<HTMLElement>('.truncate')!
+    assert(modelName.scrollWidth > modelName.clientWidth, 'Long model names are not truncated')
+    assert(!card.textContent?.includes('google-generative-ai'), 'Technical API metadata is visible in the model list')
     assert(!card.querySelector('[title]'), 'Model cards should not show native hover titles')
     list.scrollTop = list.scrollHeight
     assert(list.scrollTop > 0, 'Model list cannot scroll to its last item')
   }
-  document.getElementById('root')!.style.width = '100%'
+  details().style.width = ''
   const lastModel = list.querySelector<HTMLButtonElement>('.aw-ai-model-card:last-child button')!
   flushSync(() => lastModel.click())
   await tick()
@@ -292,24 +399,24 @@ export async function verifyModelManagement() {
   assert(Math.abs(list.getBoundingClientRect().height - initialHeight) < 1, 'Selection changed model list height')
   assert(!document.querySelector('[aria-label="思考强度"]'), 'Reasoning configuration is not separate from the scroll region')
   assert(!document.body.textContent?.includes('Pi'), 'Internal Pi hints remain visible')
-  flushSync(() => patch({ defaultProvider: 'custom', defaultModel: 'writer' }))
-  await tick()
+  openProvider('custom'); await tick()
   click('配置 writer'); await tick()
   assert(!document.body.textContent?.includes('高级模型能力配置') && !document.querySelector('textarea'), 'Advanced model JSON editor remains in settings')
-  assert(document.querySelector<HTMLInputElement>('input[placeholder^="请求地址（默认"]')!.value === '', 'Editing materialized the inherited provider URL')
+  assert(document.querySelector<HTMLInputElement>('input[aria-label="请求地址"]')!.value === '', 'Editing materialized the inherited provider URL')
   input('input[placeholder^="输入模型 ID"]', 'writer-edited')
   click('保存模型'); await tick()
   assert(configs.custom.models!.some(model => model.id === 'writer-edited' && model.contextWindow === 32000), 'GUI save did not retain metadata')
   assert(!Object.hasOwn(configs.custom.models!.find(model => model.id === 'writer-edited')!, 'baseUrl'), 'Blank model URL must be omitted before IPC')
   assert(settings.defaultModel === 'writer-edited' && settings.defaultProvider === 'custom', 'Selection is not provider/id')
   click('配置 writer-edited'); await tick()
-  input('input[placeholder^="请求地址（默认"]', ' https://override.example.test/v1 ')
+  input('input[aria-label="请求地址"]', ' https://override.example.test/v1 ')
   click('保存模型'); await tick()
   assert(configs.custom.models!.find(model => model.id === 'writer-edited')!.baseUrl === 'https://override.example.test/v1', 'Explicit model URL was not saved')
   click('配置 writer-edited'); await tick()
-  input('input[placeholder^="请求地址（默认"]', '   ')
+  input('input[aria-label="请求地址"]', '   ')
   click('保存模型'); await tick()
   assert(!Object.hasOwn(configs.custom.models!.find(model => model.id === 'writer-edited')!, 'baseUrl'), 'Clearing model URL retained the previous or advanced metadata override')
+  click('添加模型')
   input('input[placeholder^="输入模型 ID"]', 'inherited-model')
   click('保存模型'); await tick()
   assert(configs.custom.models!.find(model => model.id === 'inherited-model')!.contextWindow === undefined, 'New model inherited capabilities from a previous edit')
@@ -320,51 +427,47 @@ export async function verifyModelManagement() {
   assert(!document.querySelector('[aria-label="思考强度"]'), 'Thinking setting remains in settings')
   click('移除 writer-edited'); await tick()
   assert(!configs.custom.models!.some(model => model.id === 'writer-edited'), 'Remove retained custom model')
-  click('选择 Provider'); await tick()
-  const providerMenu = document.querySelector('[role="listbox"][aria-label="选择 Provider"]')!
+  closeDetails(); click('添加服务商'); await tick()
+  const providerMenu = document.querySelector('[role="listbox"][aria-label="添加服务商"]')!
   const groups = [...providerMenu.querySelectorAll('.aw-select-group')]
-  assert(groups.map(group => group.textContent).join(',') === '订阅服务,内置,自定义 Provider,新建', 'Subscription services must appear first in the Provider menu')
+  assert(groups.map(group => group.textContent).join(',') === '订阅服务,内置服务,自定义', 'Subscription services must appear first in the provider directory')
   assert(groups[0].nextElementSibling?.querySelector('[role="option"]')?.textContent?.includes('ChatGPT 套餐'), 'ChatGPT must appear in the subscription group')
-  click('添加自定义 Provider…'); await tick()
-  input('input[placeholder="Provider ID（小写字母）"]', 'new-provider')
+  assert(!providerMenu.textContent?.includes('Google'), 'Configured providers should be managed from the overview')
+  click('创建自定义服务商'); await tick()
+  input('input[placeholder="服务商 ID（小写字母）"]', 'new-provider')
   input('input[placeholder="https://example.com/v1"]', 'https://new.example.test/v1')
   click('创建'); await tick()
   assert(configs['new-provider']?.baseUrl === 'https://new.example.test/v1', 'Create did not use native provider config')
-  assert(document.body.textContent?.includes('new-provider · 模型'), 'Async catalogue refresh lost provider selection')
+  assert(details().querySelector('h3')?.textContent === 'new-provider', 'Async catalogue refresh lost provider selection')
+  openKey()
   assert(keyInput().value === '$NEW_PROVIDER_API_KEY', 'Custom provider reference did not normalize punctuation')
   assert(writes === 6, 'Unexpected model configuration mutations')
-  assert(!document.querySelector('[aria-label^="删除 Provider"]'), 'Provider deletion still lives outside the dropdown')
-  click('选择 Provider'); await tick()
-  assert(document.querySelectorAll('[aria-label^="删除 Provider"]').length === 2, 'Only custom providers should have row deletion actions')
-  assert(!document.querySelector('button button'), 'Provider action is nested inside a selection button')
+  closeDetails()
+  assert(document.querySelector('[aria-label="配置服务商 new-provider"]')?.closest('li')?.textContent?.includes('未配置密钥'), 'Unconfigured custom providers are hidden from the overview')
+  openProvider('custom')
   allowDelete = false
-  click('删除 Provider custom'); await tick()
+  click('删除服务商'); await tick()
   assert(configs.custom && settings.defaultProvider === 'new-provider' && writes === 6, 'Cancelled deletion changed configuration or selection')
   allowDelete = true
   failDelete = true
-  click('选择 Provider'); await tick()
-  click('删除 Provider custom'); await tick()
+  click('删除服务商'); await tick()
   assert(configs.custom && settings.defaultProvider === 'new-provider' && deletedKeys.length === 0, 'Failed deletion changed selection or deleted credentials')
   failDelete = false
-  click('选择 Provider'); await tick()
-  click('删除 Provider custom'); await tick()
+  click('删除服务商'); await tick()
   assert(!configs.custom && settings.defaultProvider === 'new-provider' && settings.defaultModel === '', 'Deleting another provider changed the current selection')
-  assert(document.body.textContent?.includes('new-provider · 模型'), 'Deleting another row changed the open provider')
+  assert(!details(), 'Deleting the open provider did not dismiss its details')
+  openProvider('new-provider'); click('添加模型')
   input('input[placeholder^="输入模型 ID"]', 'stale-draft')
-  click('选择 Provider'); await tick()
-  click('删除 Provider new-provider'); await tick()
+  click('删除服务商'); await tick()
   assert(!configs['new-provider'] && String(settings.defaultProvider) === 'openai' && String(settings.defaultModel) === 'builtin', 'Deleting the active provider did not select the fallback provider and model')
-  assert(document.body.textContent?.includes('OpenAI · 模型'), 'Deleted provider remained open')
-  assert(document.querySelector<HTMLInputElement>('input[placeholder^="输入模型 ID"]')!.value === '', 'Deleted provider model draft leaked to the fallback')
+  assert(!details(), 'Deleted provider remained open')
+  assert(!document.querySelector('[aria-label="配置服务商 new-provider"]'), 'Deleted provider remained in the overview')
+  addProvider('OpenAI'); click('添加模型')
+  assert(document.querySelector<HTMLInputElement>('input[placeholder^="输入模型 ID"]')!.value === '', 'Deleted provider model draft leaked to the next provider')
   assert(deletedKeys.join(',') === 'custom,new-provider', 'Deletion did not clean up the targeted provider credentials')
-  click('选择 Provider'); await tick()
-  assert(!document.querySelector('[aria-label^="删除 Provider"]'), 'Deleted providers remain in the dropdown')
-  click('选择 Provider'); await tick()
-  flushSync(() => patch({ defaultProvider: 'google', defaultModel: `gemini-model-0-${'long-model-id-'.repeat(8)}` }))
-  await tick()
-  document.querySelector('[aria-label="模型列表"]')!.closest('section')!.scrollIntoView({ block: 'start' })
+  assert(!details().textContent?.includes('删除服务商'), 'Deleting a built-in provider was offered')
   assert(!document.body.textContent?.includes('测试当前模型'), 'Connection test remains visible')
-  flushSync(() => patch({ defaultProvider: 'chatgpt', defaultModel: '' })); await tick()
+  closeDetails(); addProvider('ChatGPT 套餐'); await tick()
   assert(document.body.textContent?.includes('Continue with ChatGPT'), 'ChatGPT sign-in is missing')
   assert(!document.querySelector('input[placeholder^="输入 API Key"]') && !document.querySelector('input[placeholder^="输入模型 ID"]'), 'ChatGPT must not offer key or endpoint overrides')
   click('Continue with ChatGPT'); await tick(); await tick()
@@ -388,7 +491,7 @@ export async function verifyModelManagement() {
   assert(selectedAccounts.at(-1) === 'account-1', 'Keyboard selection did not restore the selected account')
   accountKey('Enter'); await tick(); accountKey('Escape'); await tick()
   assert(accountPicker().getAttribute('aria-expanded') === 'false' && document.activeElement === accountPicker(), 'Escape must close the account picker and return focus')
-  click('套餐模型plan-model · openai-responses'); await tick()
+  click('套餐模型'); await tick()
   assert(settings.selectedModels?.chatgpt?.includes('plan-model'), 'Account model was not selectable for chat')
   click('管理 ChatGPT 用量'); await tick()
   assert(usageOpened === 1, 'Usage action did not reach the trusted bridge')
@@ -404,7 +507,7 @@ export async function verifyModelManagement() {
   assert(document.body.textContent?.includes('登录已取消'), 'Cancelled sign-in did not recover')
   holdLogin = false
   click('Continue with ChatGPT'); await tick()
-  document.querySelector('[aria-label="ChatGPT 账号"]')!.closest('section')!.scrollIntoView({ block: 'center' })
+  document.querySelector('[aria-label="ChatGPT 账号设置"]')!.scrollIntoView({ block: 'center' })
   const clearNotifications = async () => {
     document.querySelectorAll<HTMLButtonElement>('[aria-label="关闭通知"]').forEach(button => button.click())
     await new Promise(resolve => setTimeout(resolve, 350))

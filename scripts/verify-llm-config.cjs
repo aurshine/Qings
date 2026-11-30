@@ -36,6 +36,23 @@ async function main() {
     assert.deepEqual(provider.selectedModels, ['deepseek-flash'])
     assert(!JSON.stringify(catalog).includes('fixture-key'), 'Catalog must not expose credentials')
     assert.deepEqual(api.readAISettings(root).selectedModels.deepseek, ['deepseek-flash'])
+    assert.deepEqual(api.readAISettings(root).auxiliaryModels, [])
+    const auxiliaryModels = [
+      { provider: 'deepseek', model: 'deepseek-flash' },
+      { provider: 'custom', model: 'deepseek-flash' },
+    ]
+    api.saveAISettings(root, { ...api.readAISettings(root), auxiliaryModels })
+    assert.deepEqual(parse(fs.readFileSync(file, 'utf8')).settings.auxiliaryModels, auxiliaryModels)
+    assert.deepEqual(api.readAISettings(other).auxiliaryModels, [], 'Auxiliary models must be scoped to the project')
+    for (const [invalid, error] of [
+      [[auxiliaryModels[0], auxiliaryModels[0]], /辅助模型不能重复/],
+      [[{ provider: 'deepseek', model: ' ' }], /辅助模型必须包含/],
+      [[{ ...auxiliaryModels[0], API_KEY: 'unexpected' }], /辅助模型必须包含/],
+      [null, /辅助模型必须是列表/],
+    ]) {
+      assert.throws(() => api.saveAISettings(root, { ...api.readAISettings(root), auxiliaryModels: invalid }), error)
+      assert.deepEqual(api.readAISettings(root).auxiliaryModels, auxiliaryModels)
+    }
 
     const edited = parse(fs.readFileSync(file, 'utf8'))
     edited.llm[0].url = 'https://example.test/edited'
@@ -73,6 +90,9 @@ async function main() {
     assert.equal((await api.getModelCatalog(root)).find(entry => entry.id === 'deepseek').configured, false)
     await api.saveAISettings(root, { defaultProvider: 'deepseek', defaultModel: '', selectedModels: { deepseek: ['deepseek-flash'] } })
     assert.deepEqual(api.readLLMConfig(root), [], 'A stale settings save must not resurrect deleted keys')
+    assert.deepEqual(api.readAISettings(root).auxiliaryModels, auxiliaryModels, 'Other settings saves must preserve the ordered list')
+    api.saveAISettings(root, { ...api.readAISettings(root), auxiliaryModels: [] })
+    assert.deepEqual(parse(fs.readFileSync(file, 'utf8')).settings.auxiliaryModels, [])
     for (const invalid of [
       'llm: [secret-in-invalid-source: [',
       stringify({ llm: [{ ...edited.llm[0], API_KEY: '' }] }),

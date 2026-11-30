@@ -45,7 +45,7 @@
 
 当前角色使用 `search` 与 `read`，正文、企划、Skill 为只读，记忆权限为 `none`。工具对外接收 `agent` 和 `task`，依次执行独立任务。需要较大范围的取证或有独立产物的专业阶段时，主会话可选择对应角色。已有充分资料的局部编辑和小范围查证由主会话处理。`task` 交接问题、范围、预期产物、版本、阅读截止与必要摘录及虚拟地址。主会话核对报告中的关键依据，整合成果并负责向作者交付。
 
-`tools/subagent.ts` 与 `subagents/upstream/` 分派，`subagents/agent-access.ts` 计算角色申请与父工具和逐分区权限的交集。 `desktop/pi-subagent-process.ts` 用 Electron utilityProcess 启动 Pi CLI，`subagent-runtime.ts` 绑定同项目、同模型的宿主模型和工具桥。凭据留在父进程，子进程只启用批准工具，父会话持有原生记录及用量。
+`tools/subagent.ts` 与 `subagents/upstream/` 分派，`subagents/agent-access.ts` 计算角色申请与父工具和逐分区权限的交集。`desktop/pi-subagent-process.ts` 用 Electron utilityProcess 启动 Pi CLI。`subagent-runtime.ts` 按项目辅助模型顺序选择初始模型，父进程模型桥在同一子任务中续用成功候选。模型请求失败切换时，子进程接收最终尝试的响应，已有工具结果继续参与后续请求。凭据留在父进程，子进程只启用批准工具，父会话用实际模型标识记录用量。全部模型调用失败时，子任务返回失败回执和已有阶段报告。 [模型路由与用量](model-design.md)
 
 ## 验证与参考
 

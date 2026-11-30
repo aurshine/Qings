@@ -7,7 +7,8 @@ import './chat-workspace.css'
 import { chatFailureMessage, isChatGPTUsageLimit, buildChatRequest } from './chat-request';
 import { useChatSession } from './useChatSession';
 import { useChatStream } from './useChatStream';
-import { useChatModel, modelSelectionKey } from './useChatModel';
+import { useChatModel } from './useChatModel';
+import { modelSelectionKey } from '../../modelProviders';
 import { genId, createEmptySession, normalizeLoadedSession, getMessageText, attachedChatImages, prepareUserTurn, turnReviewAnchors, type ChatSessionCommand } from './chat-state'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, Bot, MessageSquare, Pencil, Trash2 } from 'lucide-react';

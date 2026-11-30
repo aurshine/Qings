@@ -7,6 +7,8 @@ import { useChatStream } from '../../src/renderer/src/features/chat/useChatStrea
 import { createEmptySession, prepareUserTurn } from '../../src/renderer/src/features/chat/chat-state'
 import { ToolMessage } from '../../src/renderer/src/features/chat/ToolMessage'
 import { ChatMessage } from '../../src/renderer/src/features/chat/ChatMessage'
+import { ToastContainer } from '../../src/renderer/src/components/ToastNotification'
+import { ToastProvider, useToast } from '../../src/renderer/src/utils/toastManager'
 import type { ElectronAPI } from '../../src/shared/electron-api'
 import type { AiChatStreamEventData, AiChatStreamEndData, UsageReport } from '../../src/shared/ai-contracts'
 
@@ -28,6 +30,7 @@ export async function verifyChatLifecycle() {
   let abortWait: Promise<void> | undefined
   let titleWait: Promise<Awaited<ReturnType<ElectronAPI['aiGenerateChatTitle']>>> | undefined
   const titleWrites: string[] = []
+  const diagnostics: string[] = []
   let titleCalls = 0
   window.electronAPI = {
     onAiChatStreamChunk: callback => { chunks.add(callback); return () => { chunks.delete(callback) } },
@@ -40,16 +43,18 @@ export async function verifyChatLifecycle() {
     aiChatAbort: async id => { aborted.push(id); await abortWait; return abortUsage },
     aiGenerateChatTitle: async () => { titleCalls++; return titleWait ?? { success: true, title: '生成的标题' } },
     chatUpdateSessionTitle: async (_root, _id, title) => { titleWrites.push(title); return { success: true } },
+    reportError: async (_area, detail) => { diagnostics.push(detail) },
   } as ElectronAPI
   let state: ReturnType<typeof useChatSession>
   let stream: ReturnType<typeof useChatStream>
   function Harness({ project }: { project: string }) {
     state = useChatSession(project)
     stream = useChatStream(project, state)
-    return null
+    const { toasts, dismissToast } = useToast()
+    return <ToastContainer toasts={toasts} onDismiss={dismissToast} />
   }
   const root = createRoot(document.getElementById('root')!)
-  const render = (project: string) => flushSync(() => root.render(<StrictMode><Harness project={project} /></StrictMode>))
+  const render = (project: string) => flushSync(() => root.render(<StrictMode><ToastProvider><Harness project={project} /></ToastProvider></StrictMode>))
   const tick = () => new Promise(resolve => setTimeout(resolve, 0))
   render('project-a')
   assert(chunks.size === 1 && endings.size === 1, 'StrictMode duplicated subscriptions')
@@ -176,6 +181,9 @@ export async function verifyChatLifecycle() {
   flushSync(() => state.setSession(prepared))
   await state.startSession(prepared, { provider: 'fixture', model: 'fixture' })
   assert(state.sessionRef.current.title === 'hello' && titleWrites.length === 1, 'A failed title generation discarded the usable fallback')
+  await tick()
+  assert(document.querySelector('[role="alert"]')?.textContent === 'AI 标题生成失败，已使用消息摘要', 'Failed title generation did not display the fallback notification')
+  assert(diagnostics.some(detail => detail.includes('AI 标题生成失败')), 'Failed title generation notification was not logged')
   titleWait = undefined
   const imageOnly = { ...prepared, title: '图片对话（1 张）', messages: [{ ...prepared.messages[0], content: '' }] }
   const beforeImage = titleCalls
@@ -210,10 +218,7 @@ export async function verifyChatLifecycle() {
   assert(document.body.textContent?.includes('确切搜索词'), 'Current search lost invocation keyword')
   const diagnostic = 'AI 回复失败：opencode API error (403): {"type":"FreeTierError","message":"OpenCode\'s free tier can only be used from within OpenCode"}\n附加诊断：' + 'long-diagnostic-'.repeat(80)
   flushSync(() => cards.render(<div style={{ width: 280 }}><ChatMessage message={{ id: 'error', role: 'error', message: diagnostic, timestamp: 1 }} onCopyMessage={() => {}} onRetryMessage={() => {}} onEditMessage={() => {}} /></div>))
-  const errorText = document.querySelector('#root > div > div') as HTMLElement
-  assert(errorText.textContent === diagnostic, 'Error UI discarded provider diagnostics or interpreted them as markup')
-  assert(errorText.scrollWidth <= errorText.clientWidth, 'Long diagnostic overflowed the compact chat width')
-  assert(errorText.getBoundingClientRect().height > 50, 'Diagnostic lines did not wrap')
+  assert(document.getElementById('root')?.textContent === '', 'Historical diagnostics must not render inline in the chat')
   flushSync(() => cards.unmount())
-  return 'Verified real React chat lifecycle: duplicate sends, batched chunks, usage, stale callbacks, project changes, persistence failures, subscription cleanup and compact detailed error wrapping.'
+  return 'Verified real React chat lifecycle: duplicate sends, batched chunks, usage, stale callbacks, title failure notification, project changes, persistence failures and subscription cleanup.'
 }

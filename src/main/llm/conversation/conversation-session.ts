@@ -17,6 +17,7 @@ import { toolDisplayDetails } from '../../../shared/tool-display'
 import { projectContextTokens, projectContextBreakdown } from '../../sessions/pi-context-usage'
 import { redactDiagnostic } from '../../../shared/diagnostic-text'
 import type { ProjectModel } from '../models/model-resolver'
+import type { ProjectModelRef } from '../../../shared/model-catalog'
 import { runPiSession } from '../runtime/pi-agent-runtime'
 
 const owners = new Map<string, ConversationSession>()
@@ -32,10 +33,10 @@ interface ConversationRunOptions {
   projectMemory: string
   input: UserMessage
   tools: ToolDefinition<TObject>[]
-  createDelegation?: (recordUsage: (usage: UsageReport) => void) => ToolDefinition<TObject> | undefined
+  createDelegation?: (recordUsage: (usage: UsageReport, model: ProjectModelRef) => void) => ToolDefinition<TObject> | undefined
   signal?: AbortSignal
   onChunk?: (chunk: ChatStreamChunk) => void
-  onUsage?: (usage: UsageReport) => void
+  onUsage?: (usage: UsageReport, model?: ProjectModelRef) => void
 }
 
 /** Project binding and business metadata. Native messages/tree remain the sole history. */
@@ -111,14 +112,14 @@ export class ConversationSession {
     onChunk?.({ type: 'phase', phase: 'reading' })
     // Per-turn model credentials and tool closures require a fresh SDK runtime. The journal stays open.
     this.disposeRuntime()
-    const reportUsage = (usage: UsageReport) => {
-      onUsage?.(usage)
+    const reportUsage = (usage: UsageReport, identity?: ProjectModelRef) => {
+      onUsage?.(usage, identity)
       onChunk?.({ type: 'usage', usage })
     }
-    const delegation = createDelegation?.(usage => {
+    const delegation = createDelegation?.((usage, identity) => {
       // The child process has no access to the parent's journal, including on failure or stop.
-      for (const item of usage.stages) this.manager.appendUsage(item.stage, model.model.provider, model.model.id, item.usage)
-      reportUsage(usage)
+      for (const item of usage.stages) this.manager.appendUsage(item.stage, identity.provider, identity.model, item.usage)
+      reportUsage(usage, identity)
     })
     const result = await runPiSession(model, prompt.text, input, tools, event => {
       this.observe(event)

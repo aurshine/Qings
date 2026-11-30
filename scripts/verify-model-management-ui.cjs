@@ -10,13 +10,17 @@ app.setPath('sessionData', fixtureData)
 app.disableHardwareAcceleration()
 protocol.registerSchemesAsPrivileged([{ scheme: 'qings-test', privileges: { standard: true, secure: true } }])
 app.whenReady().then(async () => {
-  const window = new BrowserWindow({ show: false, width: 1200, height: 850, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, offscreen: true } })
+  const window = new BrowserWindow({
+    show: false, width: 1200, height: 850,
+    titleBarStyle: 'hidden', titleBarOverlay: { color: '#00000000', symbolColor: '#888888', height: 32 },
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, offscreen: true },
+  })
   window.webContents.on('console-message', event => { if (event.level === 'error') console.error(event.message) })
   try {
     const project = path.resolve(__dirname, '..')
     const bundle = await esbuild.build({
       absWorkingDir: project,
-      stdin: { contents: "import { verifyModelCatalogPreload, verifyModelManagement, verifyPersistedChatModels, verifyUsageProviders } from './scripts/fixtures/model-management'; window.verifyModelCatalogPreload = verifyModelCatalogPreload; window.verifyModelManagement = verifyModelManagement; window.verifyPersistedChatModels = verifyPersistedChatModels; window.verifyUsageProviders = verifyUsageProviders;", resolveDir: project, loader: 'ts' },
+      stdin: { contents: "import * as fixtures from './scripts/fixtures/model-management'; Object.assign(window, fixtures);", resolveDir: project, loader: 'ts' },
       bundle: true, platform: 'browser', format: 'iife', write: false, jsx: 'automatic',
       loader: { '.css': 'empty' },
       plugins: [{ name: 'unused-diff-editor', setup(build) {
@@ -30,10 +34,40 @@ app.whenReady().then(async () => {
     protocol.handle('qings-test', () => new Response(`<!doctype html><html><head><style>${css}</style></head><body style="--aw-bg:#17191f;--aw-panel-bg:#20232b;--aw-border:#363b46;--aw-hover-bg:#303641;background:var(--aw-bg);color:#e1e5ec"><div id="root" style="height:100vh"></div></body></html>`, { headers: { 'Content-Type': 'text/html' } }))
     await window.loadURL('qings-test://app/index.html')
     await window.webContents.executeJavaScript(bundle.outputFiles[0].text)
+    const verifyDetailsLayout = async compact => {
+      const bounds = await window.webContents.executeJavaScript(`(() => {
+        const overlay = navigator.windowControlsOverlay;
+        const surface = document.querySelector('.aw-ai-service-detail');
+        const overview = document.querySelector('.aw-ai-overview');
+        const settings = surface.closest('.aw-settings-content');
+        settings.scrollTop = 0;
+        return { titleBottom: overlay?.getTitlebarAreaRect().bottom ?? 0,
+          detailsTop: surface.getBoundingClientRect().top, detailsLeft: surface.getBoundingClientRect().left,
+          detailsRight: surface.getBoundingClientRect().right, settingsRight: settings.getBoundingClientRect().right,
+          overviewVisible: overview.getClientRects().length > 0, overviewRight: overview.getBoundingClientRect().right };
+      })()`)
+      if (process.platform === 'win32' && bounds.titleBottom <= 0) throw new Error('Electron did not expose the Windows titlebar overlay')
+      if (bounds.detailsTop < bounds.titleBottom || bounds.detailsRight > bounds.settingsRight + 1 ||
+          bounds.overviewVisible === compact || (!compact && bounds.overviewRight > bounds.detailsLeft)) {
+        throw new Error(`Provider details do not fit the settings area: ${JSON.stringify(bounds)}`)
+      }
+    }
+    if (process.env.QINGS_VERIFY_SCREENSHOT) {
+      const output = path.join(project, 'out/verification')
+      fs.mkdirSync(output, { recursive: true })
+      await window.webContents.executeJavaScript('window.unmountPreview = window.mountModelSettingsPreview(); true')
+      await window.webContents.executeJavaScript('new Promise(resolve => setTimeout(resolve, 250))')
+      const capture = async name => fs.writeFileSync(path.join(output, name), (await window.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })).toPNG())
+      await capture('ai-settings-overview.png')
+      await window.webContents.executeJavaScript(`document.querySelector('[aria-label="配置服务商 OpenAI"]').click(); new Promise(resolve => setTimeout(resolve, 350))`)
+      await capture('ai-settings-provider-detail.png')
+      await window.webContents.executeJavaScript('window.unmountPreview()')
+    }
     console.log(await window.webContents.executeJavaScript('window.verifyModelCatalogPreload()'))
     console.log(await window.webContents.executeJavaScript('window.verifyPersistedChatModels()'))
     console.log(await window.webContents.executeJavaScript('window.verifyUsageProviders()'))
     console.log(await window.webContents.executeJavaScript('window.verifyModelManagement()'))
+    await verifyDetailsLayout(false)
     if (process.env.QINGS_VERIFY_SCREENSHOT) {
       const output = path.join(project, 'out/verification/chatgpt-settings.png')
       fs.mkdirSync(path.dirname(output), { recursive: true })
@@ -49,6 +83,7 @@ app.whenReady().then(async () => {
     }
     window.setSize(360, 850)
     await window.webContents.executeJavaScript('new Promise(resolve => setTimeout(resolve, 350))')
+    await verifyDetailsLayout(true)
     const toastFits = await window.webContents.executeJavaScript(`(() => {
       const toast = document.querySelector('[role="alert"]');
       const rect = toast.getBoundingClientRect();
@@ -77,6 +112,13 @@ app.whenReady().then(async () => {
       await window.webContents.executeJavaScript(`document.querySelectorAll('.aw-toast-stack').forEach(node => { node.style.visibility = 'hidden' })`)
       fs.writeFileSync(path.join(project, 'out/verification/chatgpt-account-menu-compact.png'), (await window.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })).toPNG())
     }
+    const returned = await window.webContents.executeJavaScript(`(async () => {
+      document.querySelector('.aw-ai-detail-heading button').click();
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      return !document.querySelector('.aw-ai-service-detail') && document.querySelector('.aw-ai-overview').getClientRects().length > 0 &&
+        document.activeElement.getAttribute('aria-label') === '添加服务商';
+    })()`)
+    if (!returned) throw new Error('Returning from compact provider details did not restore the overview and its focus')
     window.destroy()
     app.quit()
   } catch (error) {

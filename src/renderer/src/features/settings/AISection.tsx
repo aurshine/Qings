@@ -1,329 +1,164 @@
-import { Button, Input, Select, IconButton } from '../../components/ui/controls'
-import React from 'react'
-import {
-  Check,
-  Eye,
-  KeyRound,
-  Plus,
-  Trash2,
-  Unplug,
-} from 'lucide-react'
+import { useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
+import { ChevronLeft, Trash2 } from 'lucide-react'
 import type { SectionProps } from './AppSettings'
-import {
-  API_KEY_CHANGED_EVENT,
-} from '../../constants'
+import { Button, Input, Select } from '../../components/ui/controls'
+import { DropdownSelect } from '../../components/ui/DropdownSelect'
+import { API_KEY_CHANGED_EVENT } from '../../constants'
 import { showError, showToast } from '../../utils/toastManager'
-import { ModelSelect } from '../../components/ModelSelect'
 import { useModelCatalog } from '../../modelProviders'
-import { GUI_MODEL_APIS } from '../../../../shared/model-catalog'
-import { withModelReasoningSetting } from '../../../../shared/ai-settings'
+import { GUI_MODEL_APIS, type ProviderView } from '../../../../shared/model-catalog'
+import type { ProviderConfiguration } from '../../../../shared/model-configuration'
 import { CHATGPT_PROVIDER_ID } from '../../../../shared/chatgpt'
 import { ChatGPTAccountPanel } from './ChatGPTAccountPanel'
+import { AuxiliaryModelsPanel } from './AuxiliaryModelsPanel'
+import { ProviderKeyPanel } from './ProviderKeyPanel'
+import { ProviderModelsPanel } from './ProviderModelsPanel'
+import './ai-settings.css'
 
-const NEW_PROVIDER_VALUE = '__new_provider__'
+const NEW_PROVIDER = '__new_provider__'
 
-const defaultApiKeyReference = (provider: string) => `$${provider.toUpperCase().replace(/[^A-Z0-9_]/g, '_')}_API_KEY`
-
-const AISection: React.FC<SectionProps> = ({ settings, onPatch, rootPath }) => {
-  const currentModel = settings.defaultModel?.trim() ?? ''
-  const currentEndpoint = settings.defaultProvider?.trim() || 'openai'
-  const { providers, loading: catalogLoading, error: catalogError } = useModelCatalog()
-
-  const [managedEndpoint, setManagedEndpoint] = React.useState(currentEndpoint)
-  React.useEffect(() => { setManagedEndpoint(currentEndpoint) }, [currentEndpoint, rootPath])
-  const managedProvider = providers.find(provider => provider.id === managedEndpoint)
-  const isChatGPT = managedEndpoint === CHATGPT_PROVIDER_ID
-  const [apiKey, setApiKeyInput] = React.useState('')
-  const [showKey, setShowKey] = React.useState(false)
-  const [keyLoaded, setKeyLoaded] = React.useState(false)
-  const keySaved = !isChatGPT && Boolean(managedProvider?.configured)
-  const [saving, setSaving] = React.useState(false)
-  const [modelInput, setModelInput] = React.useState('')
-  const [modelApiInput, setApiInput] = React.useState('openai-completions')
-  const [modelBaseUrlInput, setModelBaseUrlInput] = React.useState('')
-  const [editingModel, setEditingModel] = React.useState<{ rootPath: typeof rootPath; provider: string; id: string } | null>(null)
-  const activeRoot = React.useRef(rootPath)
-  activeRoot.current = rootPath
-  const [providerNameInput, setProviderNameInput] = React.useState('')
-  const [providerEndpointInput, setProviderEndpointInput] = React.useState('')
-  const [providerApiInput, setProviderApiInput] = React.useState('openai-completions')
-  const keyRefreshIdRef = React.useRef(0)
-  const modelEditRevision = React.useRef(0)
-  const deletingProviderRef = React.useRef(false)
-  const [deletingProvider, setDeletingProvider] = React.useState(false)
-  const selectionRef = React.useRef({ managedEndpoint, currentEndpoint, providers })
-  selectionRef.current = { managedEndpoint, currentEndpoint, providers }
-
-  React.useEffect(() => {
-    if (managedProvider) setApiInput(managedProvider.api ?? managedProvider.models[0]?.api ?? 'openai-completions')
-  }, [managedProvider?.id])
-
-  React.useEffect(() => {
-    if (!catalogLoading && managedEndpoint !== NEW_PROVIDER_VALUE && !providers.some(provider => provider.id === managedEndpoint)) {
-      setManagedEndpoint(providers[0]?.id ?? 'openai')
-    }
-  }, [managedEndpoint, providers, catalogLoading])
-
-  const keyProvider = isChatGPT ? undefined : managedProvider?.id
-  React.useLayoutEffect(() => {
-    setApiKeyInput(keyProvider && !keySaved ? defaultApiKeyReference(keyProvider) : '')
-    setShowKey(false)
-    setKeyLoaded(false)
-    return () => { keyRefreshIdRef.current += 1 }
-  }, [keyProvider, keySaved, rootPath])
-  const providerOptions = [
-    ...[
-      ...providers.filter(provider => provider.id === CHATGPT_PROVIDER_ID),
-      ...providers.filter(provider => provider.id !== CHATGPT_PROVIDER_ID && !provider.isCustom),
-      ...providers.filter(provider => provider.id !== CHATGPT_PROVIDER_ID && provider.isCustom),
-    ].map(provider => ({
-      value: provider.id,
-      label: provider.name,
-      provider: provider.id === CHATGPT_PROVIDER_ID ? '订阅服务' : provider.isCustom ? '自定义 Provider' : '内置',
-      description: provider.id,
-      action: provider.isCustom ? {
-        label: `删除 Provider ${provider.name}`,
-        icon: <Trash2 size={16} />,
-        onClick: () => { void handleDeleteProvider(provider.id) },
-        disabled: deletingProvider,
-      } : undefined,
-    })),
-    {
-      value: NEW_PROVIDER_VALUE,
-      label: '添加自定义 Provider…',
-      provider: '新建',
-      description: '配置标识、请求地址与 API 类型',
-    },
-  ]
-
-  const mutateConfig = async (provider: string, change: (config: import('../../../../shared/model-configuration').ProviderConfiguration) => import('../../../../shared/model-configuration').ProviderConfiguration | null) => {
-    if (!rootPath) return
-    try {
-      const current = await window.electronAPI.getModelConfig(rootPath, provider) ?? {}
-      await window.electronAPI.updateModelConfig(rootPath, provider, change(current))
-      if (activeRoot.current !== rootPath) return false
-      window.dispatchEvent(new Event('qings:models-changed'))
-      return true
-    } catch (error) { showError('模型配置保存失败', error); return false }
-  }
-
-  const handleProviderSelect = (endpoint: string) => {
-    modelEditRevision.current += 1
-    setManagedEndpoint(endpoint)
-    setModelInput('')
-    setModelBaseUrlInput('')
-    setEditingModel(null)
-    const provider = providers.find(item => item.id === endpoint)
-    if (provider) setApiInput(provider.api ?? provider.models[0]?.api ?? 'openai-completions')
-  }
-
-  const handleAddProvider = async () => {
-    const id = providerNameInput.trim()
-    const baseUrl = providerEndpointInput.trim()
-    if (providers.some(provider => provider.id === id)) { showToast('error', 'Provider ID 已存在'); return }
-    if (await mutateConfig(id, () => ({ baseUrl, api: providerApiInput, models: [] }))) {
-      setManagedEndpoint(id)
-      onPatch({ defaultProvider: id, defaultModel: '' })
-      setProviderNameInput(''); setProviderEndpointInput('')
-    }
-  }
-  const handleDeleteProvider = async (id: string) => {
-    const provider = providers.find(item => item.id === id)
-    if (deletingProviderRef.current || !provider?.isCustom || !window.confirm(`删除 Provider“${provider.name}”及其模型配置？`)) return
-    deletingProviderRef.current = true
-    setDeletingProvider(true)
-    try {
-      if (!await mutateConfig(id, () => null)) return
-      const selection = selectionRef.current
-      const fallback = selection.providers.find(provider => provider.id !== id)
-      if (selection.managedEndpoint === id) {
-        modelEditRevision.current += 1
-        setManagedEndpoint(fallback?.id ?? 'openai')
-        setModelInput('')
-        setModelBaseUrlInput('')
-        setEditingModel(null)
-      }
-      if (selection.currentEndpoint === id) onPatch({ defaultProvider: fallback?.id ?? 'openai', defaultModel: fallback?.models[0]?.id ?? '' })
-      await window.electronAPI.deleteApiKey(rootPath, id)
-      if (activeRoot.current === rootPath) window.dispatchEvent(new CustomEvent(API_KEY_CHANGED_EVENT, { detail: { endpoint: id } }))
-    } catch (error) {
-      showError('Provider 密钥清理失败', error)
-    } finally {
-      deletingProviderRef.current = false
-      setDeletingProvider(false)
-    }
-  }
-  const handleAddModel = async () => {
-    if (!managedProvider || !modelInput.trim()) return
-    const id = modelInput.trim()
-    if (await mutateConfig(managedProvider.id, config => {
-      const models = config.models ?? []
-      const source = editingModel?.rootPath === rootPath && editingModel?.provider === managedProvider.id
-        ? models.find(model => model.id === editingModel.id)
-        : undefined
-      const model = { ...models.find(model => model.id === id), ...source, id, api: modelApiInput }
-      const baseUrl = modelBaseUrlInput.trim()
-      if (baseUrl) model.baseUrl = baseUrl
-      else delete model.baseUrl
-      return { ...config, models: [...(config.models ?? []).filter(model => model.id !== id), model] }
-    })) {
-      onPatch({ defaultModel: id, defaultProvider: managedProvider.id })
-      setModelInput(''); setModelBaseUrlInput(''); setEditingModel(null)
-    }
-  }
-  const handleRemoveModel = async (id: string) => {
-    if (!managedProvider) return
-    if (!await mutateConfig(managedProvider.id, config => ({ ...config, models: (config.models ?? []).filter(model => model.id !== id) }))) return
-    if (currentModel === id && currentEndpoint === managedProvider.id) onPatch({ defaultModel: managedProvider.models.find(model => model.id !== id)?.id ?? '' })
-    onPatch({ modelThinkingLevels: withModelReasoningSetting(settings, managedProvider.id, id, 'auto'), selectedModels: { ...settings.selectedModels, [managedProvider.id]: (settings.selectedModels?.[managedProvider.id] ?? []).filter(modelId => modelId !== id) } })
-  }
-
-  const handleEditModel = async (model: NonNullable<typeof managedProvider>['models'][number]) => {
-    const revision = ++modelEditRevision.current
-    setEditingModel(managedProvider ? { rootPath, provider: managedProvider.id, id: model.id } : null)
-    setModelInput(model.id)
-    setApiInput(model.api)
-    setModelBaseUrlInput(model.baseUrl)
-    if (rootPath && managedProvider) {
-      try {
-        const config = await window.electronAPI.getModelConfig(rootPath, managedProvider.id)
-        if (activeRoot.current === rootPath && modelEditRevision.current === revision) {
-          const definition = config?.models?.find(item => item.id === model.id)
-          setModelBaseUrlInput(definition?.baseUrl ?? '')
-        }
-      } catch (error) { showError('读取模型配置失败', error) }
-    }
-  }
-
-  const handleSaveKey = async () => {
-    if (!managedProvider || !apiKey.trim()) return
-    setSaving(true)
-    const result = await window.electronAPI.setApiKey(rootPath, managedProvider.id, apiKey.trim())
-    if (activeRoot.current !== rootPath) return
-    if (result.ok) {
-      setApiKeyInput('')
-      setShowKey(false)
-      setKeyLoaded(false)
-      window.dispatchEvent(new CustomEvent(API_KEY_CHANGED_EVENT, { detail: { endpoint: managedProvider.id } }))
-    } else {
-      showError('API Key 保存失败', result.error)
-    }
-    setSaving(false)
-  }
-
-  const handleClearKey = async () => {
-    if (!managedProvider) return
-    try {
-      if (!await window.electronAPI.deleteApiKey(rootPath, managedProvider.id)) { showError('API Key 清除失败'); return }
-    } catch (error) { showError('API Key 清除失败', error); return }
-    setApiKeyInput(defaultApiKeyReference(managedProvider.id))
-    setShowKey(false)
-    setKeyLoaded(false)
-    window.dispatchEvent(new CustomEvent(API_KEY_CHANGED_EVENT, { detail: { endpoint: managedProvider.id } }))
-  }
-
-  const handleViewKey = async () => {
-    if (!managedProvider) return
-    if (showKey) {
-      setShowKey(false)
-      if (keyLoaded) {
-        setApiKeyInput('')
-        setKeyLoaded(false)
-      }
-      return
-    }
-    if (apiKey) {
-      setShowKey(true)
-      return
-    }
-    if (!keySaved) return
-    const refreshId = keyRefreshIdRef.current
-    const result = await window.electronAPI.getApiKey(rootPath, managedProvider.id)
-    if (refreshId !== keyRefreshIdRef.current) return
-    if (result.key) {
-      setApiKeyInput(result.key)
-      setKeyLoaded(true)
-      setShowKey(true)
-    }
-  }
-
-  const inputBaseClass = 'w-full'
-  const sectionClass = 'aw-settings-card'
-  const canAddManagedModel = Boolean(rootPath && managedProvider)
-
-  return (
-    <div className="aw-settings-page aw-ai-settings-page">
-      <header className="aw-page-heading"><h2>AI 设置</h2><p>连接模型服务，为当前作品配置写作助手。</p></header>
-
-      {providers.length === 0 && catalogLoading ? <p role="status">正在读取模型配置…</p> : null}
-      {(providers.length > 0 || (!catalogLoading && !catalogError)) && <div className="flex flex-col gap-5">
-        <section className={sectionClass}>
-          <div className="aw-settings-card-head">
-            <div className="min-w-0">
-              <h3 className="aw-settings-card-title">Provider</h3>
-              <p className="aw-settings-card-description">选择模型服务，或添加支持多种 API 的服务</p>
-            </div>
-          </div>
-          <ModelSelect value={managedEndpoint} options={providerOptions} onChange={handleProviderSelect} disabled={deletingProvider} placeholder="选择 Provider" />
-          {managedProvider && <div className="aw-settings-inset mt-3 flex items-center gap-2 px-3 py-2 text-xs aw-text-muted"><span className="h-1.5 w-1.5 shrink-0 rounded-full bg-success" /><code className="truncate">{managedProvider.id}</code></div>}
-          {managedEndpoint === NEW_PROVIDER_VALUE && <div className="aw-settings-inset mt-4 p-4">
-            <div className="mb-3 text-sm font-medium">新建自定义 Provider</div>
-            <div className="grid gap-2 md:grid-cols-[minmax(0,0.8fr)_minmax(0,1.4fr)_auto]">
-              <Input value={providerNameInput} onChange={event => setProviderNameInput(event.target.value)} placeholder="Provider ID（小写字母）" className={inputBaseClass} />
-              <Input value={providerEndpointInput} onChange={event => setProviderEndpointInput(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) handleAddProvider() }} placeholder="https://example.com/v1" className={inputBaseClass} />
-              <Button variant="primary" type="button" onClick={handleAddProvider} disabled={!providerNameInput.trim() || !providerEndpointInput.trim()}><Plus size={15} />创建</Button>
-            </div>
-            <Select value={providerApiInput} onChange={event => setProviderApiInput(event.target.value)} className={`${inputBaseClass} mt-2`} aria-label="Provider 默认 API 类型">{GUI_MODEL_APIS.map(api => <option key={api} value={api}>{api}</option>)}</Select>
-          </div>}
-        </section>
-
-        <section className={sectionClass}>
-          <div className="aw-settings-card-head">
-            <div className="min-w-0">
-              <h3 className="aw-settings-card-title">{isChatGPT ? 'ChatGPT 账号' : 'API 密钥'}</h3>
-              <p className="aw-settings-card-description">{isChatGPT ? '登录并授权使用 ChatGPT 套餐' : '密钥按 Provider 明文保存在项目 .Qings/.llm.yaml'}</p>
-            </div>
-          </div>
-          {isChatGPT ? <ChatGPTAccountPanel rootPath={rootPath} /> : !managedProvider ? <div className="aw-settings-inset flex items-center gap-2 p-4 text-sm aw-text-muted"><Unplug size={17} />请先完成自定义 Provider 的添加</div> : <>
-            <div className="aw-key-controls flex flex-wrap gap-2">
-              <div className="aw-key-input min-w-0 flex-1"><Input type={showKey ? 'text' : 'password'} value={apiKey} onChange={event => { setApiKeyInput(event.target.value); setKeyLoaded(false) }} placeholder={keySaved ? '••••••••••••••••' : '输入 API Key 或 $环境变量名'} className={inputBaseClass} /></div>
-              <Button type="button" variant="secondary" onClick={handleViewKey} disabled={!apiKey && !keySaved} aria-label={showKey ? '隐藏 API Key' : '显示 API Key'}><Eye size={15} />{showKey ? '隐藏' : keySaved && !apiKey ? '读取' : '显示'}</Button>
-              <Button variant="primary" type="button" onClick={handleSaveKey} disabled={!apiKey.trim() || saving}><KeyRound size={15} />{saving ? '保存中…' : '保存'}</Button>
-              {keySaved && <Button type="button" variant="danger" onClick={handleClearKey}><Trash2 size={15} />清除</Button>}
-            </div>
-            <div className={`mt-3 flex items-center gap-2 text-xs ${keySaved ? 'text-success' : 'aw-text-muted'}`}><span className={`h-1.5 w-1.5 rounded-full ${keySaved ? 'bg-success' : 'bg-current'}`} />{keySaved ? '密钥已保存' : '尚未配置密钥'}</div>
-            <p className="aw-settings-hint mt-1">也可输入 {defaultApiKeyReference(managedProvider.id)}；保存时读取环境变量并保存实际密钥。</p>
-          </>}
-        </section>
-
-        <section className={sectionClass}>
-          <div className="aw-settings-card-head">
-            <div className="min-w-0">
-              <h3 className="aw-settings-card-title">{managedProvider?.name ?? 'Provider'} · 模型</h3>
-              <p className="aw-settings-card-description">{isChatGPT ? '登录后读取当前账号可用的模型，勾选后即可在聊天中使用' : '勾选的模型才会出现在聊天列表中；请求地址留空使用 Provider 默认地址'}</p>
-            </div>
-          </div>
-          {!managedProvider ? <div className="aw-settings-inset rounded-xl p-4 text-sm aw-text-muted">添加 Provider 后即可配置模型</div> : <>
-            {!isChatGPT && <><div className="flex gap-2"><Input value={modelInput} onChange={event => setModelInput(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229 && canAddManagedModel) handleAddModel() }} disabled={!canAddManagedModel} placeholder={canAddManagedModel ? '输入模型 ID，如 gpt-5.4-mini' : '请先保存此 Provider 的 API Key'} className={inputBaseClass} /><Button variant="primary" type="button" onClick={handleAddModel} disabled={!canAddManagedModel || !modelInput.trim()} className="shrink-0"><Plus size={15} />保存模型</Button></div>
-            <div className="mt-2 grid gap-2 md:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]"><Select value={modelApiInput} onChange={event => setApiInput(event.target.value)} className={inputBaseClass} aria-label="模型 API 类型">{GUI_MODEL_APIS.map(api => <option key={api} value={api}>{api}</option>)}</Select><Input value={modelBaseUrlInput} onChange={event => setModelBaseUrlInput(event.target.value)} placeholder={`请求地址（默认 ${managedProvider.baseUrl ?? managedProvider.models[0]?.baseUrl ?? ''}）`} className={inputBaseClass} /></div></>}
-            <div key={managedProvider.id} className="aw-ai-model-list mt-3" role="region" aria-label="模型列表" tabIndex={0}>
-              {managedProvider.models.length === 0 ? <div className="aw-settings-inset rounded-xl p-5 text-center text-sm aw-text-muted">尚未添加模型</div> : managedProvider.models.map(model => {
-                const selected = settings.selectedModels?.[managedProvider.id] ?? []
-                const active = selected.includes(model.id)
-                return <div key={model.id} className={`aw-ai-model-card group border px-3.5 py-3 transition-all ${active ? 'border-accent/45 bg-accent/10' : 'border-transparent hover:border-default hover:bg-panel'}`}>
-                  <div className="flex items-center gap-2">
-                    <Button type="button" role="checkbox" aria-checked={active} disabled={!managedProvider.configured} className="flex min-w-0 flex-1 items-center gap-3 text-left" onClick={() => onPatch({ selectedModels: { ...settings.selectedModels, [managedProvider.id]: active ? selected.filter(id => id !== model.id) : [...selected, model.id] } })}><span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full transition-colors ${active ? 'bg-accent text-on-accent' : 'border border-current opacity-25'}`}>{active && <Check size={13} strokeWidth={3} />}</span><span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{model.name}</span><code className="mt-0.5 block truncate text-xs aw-text-muted">{model.id} · {model.api}</code></span></Button>
-                    {!!model.isCustom && <Button type="button" variant="secondary" onClick={() => handleEditModel(model)} aria-label={`配置 ${model.id}`}>配置</Button>}
-                    {!!model.isCustom && <IconButton label={`移除 ${model.id}`} type="button" onClick={() => handleRemoveModel(model.id)} className="rounded-lg p-2 text-muted opacity-0 transition-all hover:bg-danger/10 hover:text-danger group-hover:opacity-100 group-focus-within:opacity-100" aria-label={`移除 ${model.id}`}><Trash2 size={14} /></IconButton>}
-                  </div>
-                </div>
-              })}
-            </div>
-          </>}
-        </section>
-      </div>}
-    </div>
-  )
+export default function AISection(props: SectionProps) {
+  return <ProjectAISettings key={props.rootPath} {...props} />
 }
 
-export default AISection
+function ProjectAISettings({ settings, onPatch, rootPath }: SectionProps) {
+  const { providers, loading, error } = useModelCatalog()
+  const servicesId = useId()
+  const detailId = useId()
+  const detailTitleId = useId()
+  const [selectedService, setSelectedService] = useState<string | null>(null)
+  const [deleting, setDeleting] = useState(false)
+  const mounted = useRef(false)
+  const directoryRef = useRef<HTMLDivElement>(null)
+  const detailTitle = useRef<HTMLHeadingElement>(null)
+  const returnFocus = useRef<HTMLButtonElement | null>(null)
+  useLayoutEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
+  useLayoutEffect(() => {
+    if (selectedService) { detailTitle.current?.focus(); return }
+    const previous = returnFocus.current
+    if (!previous) return
+    returnFocus.current = null
+    const target = previous.getClientRects().length ? previous : directoryRef.current?.querySelector('button')
+    target?.focus()
+  }, [selectedService])
+  const openDetails = (id: string, trigger: HTMLButtonElement | null) => {
+    returnFocus.current = trigger
+    if (id === selectedService) detailTitle.current?.focus()
+    else setSelectedService(id)
+  }
+  const provider = providers.find(item => item.id === selectedService)
+  const services = providers.filter(item => item.configured || item.isCustom)
+  const directory = providers.filter(item => !item.configured && !item.isCustom)
+  const addOptions = [
+    ...directory.filter(item => item.id === CHATGPT_PROVIDER_ID).map(item => ({ value: item.id, label: item.name, group: '订阅服务' })),
+    ...directory.filter(item => item.id !== CHATGPT_PROVIDER_ID).map(item => ({ value: item.id, label: item.name, group: '内置服务' })),
+    { value: NEW_PROVIDER, label: '创建自定义服务商', group: '自定义' },
+  ]
+
+  const mutate = async (id: string, change: (config: ProviderConfiguration) => ProviderConfiguration | null) => {
+    if (!rootPath) return false
+    try {
+      const current = await window.electronAPI.getModelConfig(rootPath, id) ?? {}
+      await window.electronAPI.updateModelConfig(rootPath, id, change(current))
+      window.dispatchEvent(new Event('qings:models-changed'))
+      return true
+    } catch (cause) { if (mounted.current) showError('模型配置保存失败', cause); return false }
+  }
+  const createProvider = async (id: string, config: ProviderConfiguration) => {
+    if (providers.some(item => item.id === id)) { showToast('error', '服务商 ID 已存在'); return }
+    if (!await mutate(id, () => config) || !mounted.current) return
+    onPatch({ defaultProvider: id, defaultModel: '' })
+    setSelectedService(current => current === NEW_PROVIDER ? id : current)
+  }
+  const deleteProvider = async (target: ProviderView) => {
+    if (!rootPath || deleting || !target.isCustom || !window.confirm(`删除服务商“${target.name}”及其模型配置？`)) return
+    setDeleting(true)
+    try {
+      const removed = await mutate(target.id, () => null)
+      if (!removed) return
+      if (mounted.current && settings.defaultProvider === target.id) {
+        const fallback = providers.find(item => item.id !== target.id)
+        onPatch({ defaultProvider: fallback?.id ?? 'openai', defaultModel: fallback?.models[0]?.id ?? '' })
+      }
+      setSelectedService(current => current === target.id ? null : current)
+      if (!await window.electronAPI.deleteApiKey(rootPath, target.id)) throw new Error('无法清除服务商密钥')
+      window.dispatchEvent(new CustomEvent(API_KEY_CHANGED_EVENT, { detail: { endpoint: target.id } }))
+    } catch (cause) { showError('服务商密钥清理失败', cause) }
+    finally { setDeleting(false) }
+  }
+
+  return <div className="aw-settings-page aw-ai-settings-page" data-detail-open={!!selectedService}>
+    <header className="aw-page-heading"><h2>AI 设置</h2></header>
+    {rootPath && <div className="aw-ai-workspace">
+      <div className="aw-ai-overview">
+        <AuxiliaryModelsPanel settings={settings} onPatch={onPatch} rootPath={rootPath} />
+        <section className="aw-ai-group" aria-labelledby={servicesId}>
+          <div className="aw-ai-group-heading">
+            <h3 id={servicesId}>模型服务</h3>
+            <div ref={directoryRef}>
+              <DropdownSelect value="" compact add placeholder="添加服务商" options={addOptions}
+                onChange={id => openDetails(id, directoryRef.current?.querySelector('button') ?? null)} disabled={loading && !providers.length} />
+            </div>
+          </div>
+          {services.length ? <ul className="aw-ai-list aw-ai-service-list">
+            {services.map(item => {
+              const isChatGPT = item.id === CHATGPT_PROVIDER_ID
+              const status = item.configured ? isChatGPT ? '账号已授权' : '密钥已保存' : '未配置密钥'
+              const selection = settings.selectedModels?.[item.id] ?? item.selectedModels ?? []
+              const count = item.configured ? item.models.filter(model => selection.includes(model.id)).length : 0
+              const active = selectedService === item.id
+              return <li key={item.id} className="aw-ai-service-row" data-selected={active}>
+                <span className="aw-ai-service-name truncate">{item.name}</span>
+                <span className="aw-ai-service-state" data-configured={item.configured}><i aria-hidden="true" />{status}</span>
+                <span className="aw-ai-service-count">已启用 {count} 个模型</span>
+                <Button variant="secondary" aria-label={`配置服务商 ${item.name}`} aria-expanded={active} aria-controls={active ? detailId : undefined}
+                  onClick={event => openDetails(item.id, event.currentTarget)}>配置</Button>
+              </li>
+            })}
+          </ul> : <p className="aw-ai-empty" role="status">{loading ? '正在读取模型配置…' : error || '暂无已配置的服务商'}</p>}
+        </section>
+      </div>
+      {selectedService && <aside className="aw-ai-service-detail" key={selectedService} id={detailId} aria-labelledby={detailTitleId}
+        onKeyDown={event => {
+          if (event.key !== 'Escape' || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 || event.defaultPrevented) return
+          event.preventDefault(); event.stopPropagation(); setSelectedService(null)
+        }}>
+        <header className="aw-ai-group-heading aw-ai-detail-heading">
+          <h3 ref={detailTitle} id={detailTitleId} tabIndex={-1}>{selectedService === NEW_PROVIDER ? '创建自定义服务商' : provider?.name ?? selectedService}</h3>
+          <Button onClick={() => setSelectedService(null)}><ChevronLeft size={15} aria-hidden="true" />返回</Button>
+        </header>
+        {selectedService === NEW_PROVIDER ? <NewProviderForm onCreate={createProvider} /> : provider ? <div className="aw-ai-provider-detail">
+          {provider.id === CHATGPT_PROVIDER_ID ? <div role="region" aria-label="ChatGPT 账号设置"><ChatGPTAccountPanel rootPath={rootPath} /></div>
+            : <ProviderKeyPanel rootPath={rootPath} provider={provider.id} configured={provider.configured} />}
+          <ProviderModelsPanel provider={provider} canEdit={provider.id !== CHATGPT_PROVIDER_ID} rootPath={rootPath} settings={settings} onPatch={onPatch}
+            mutate={async change => await mutate(provider.id, change) && mounted.current} />
+          {provider.isCustom && <div className="aw-ai-provider-actions">
+            <Button variant="danger" disabled={deleting} onClick={() => { void deleteProvider(provider) }}><Trash2 size={15} aria-hidden="true" />删除服务商</Button>
+          </div>}
+        </div> : <p className="aw-ai-empty" role="status">{error || '正在读取服务商…'}</p>}
+      </aside>}
+    </div>}
+  </div>
+}
+
+function NewProviderForm({ onCreate }: { onCreate: (id: string, config: ProviderConfiguration) => Promise<void> }) {
+  const [id, setId] = useState('')
+  const [baseUrl, setBaseUrl] = useState('')
+  const [api, setApi] = useState(GUI_MODEL_APIS[0])
+  const [saving, setSaving] = useState(false)
+  const submit = async (event: FormEvent) => {
+    event.preventDefault()
+    if (saving || !id.trim() || !baseUrl.trim()) return
+    setSaving(true)
+    try { await onCreate(id.trim(), { baseUrl: baseUrl.trim(), api, models: [] }) }
+    finally { setSaving(false) }
+  }
+  return <form className="aw-ai-editor" onSubmit={submit}>
+    <label>服务商 ID<Input value={id} placeholder="服务商 ID（小写字母）" disabled={saving} onChange={event => setId(event.target.value)} /></label>
+    <label>请求地址<Input value={baseUrl} placeholder="https://example.com/v1" disabled={saving} onChange={event => setBaseUrl(event.target.value)} /></label>
+    <label>默认 API 类型<Select value={api} disabled={saving} onChange={event => setApi(event.target.value)}>
+      {GUI_MODEL_APIS.map(option => <option key={option} value={option}>{option}</option>)}
+    </Select></label>
+    <div className="aw-ai-form-actions"><Button type="submit" variant="primary" disabled={saving || !id.trim() || !baseUrl.trim()}>创建</Button></div>
+  </form>
+}

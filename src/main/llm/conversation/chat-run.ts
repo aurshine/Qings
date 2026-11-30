@@ -4,6 +4,7 @@ import { randomUUID } from 'crypto'
 import { serializeAIError } from '../ai-error'
 import { REQUEST_ID_PREFIX } from './constants'
 import type { AiChatParams, AiChatResult, UsageReport, AiChatStreamEventData, AiChatStreamEndData } from '../../../shared/ai-contracts'
+import type { ProjectModelRef } from '../../../shared/model-catalog'
 import { addTokenUsage } from '../../../shared/token-usage'
 import { ConversationSession } from './conversation-session'
 import { prepareConversationTurn } from './conversation-turn'
@@ -25,7 +26,7 @@ export function hasRunningChats(): boolean {
 }
 
 export async function chat(currentRootPath: string | null, params: AiChatParams, send: ChatEventSink,
-  persistUsage?: (requestId: string, usage: UsageReport) => void): Promise<AiChatResult> {
+  persistUsage?: (requestId: string, usage: UsageReport, model: ProjectModelRef) => void): Promise<AiChatResult> {
   const requestId = params.requestId || REQUEST_ID_PREFIX + randomUUID()
   const startedAt = Date.now()
   logInfo('agent.chat.start', { requestId, sessionId: params.sessionId, model: params.model, provider: params.provider, stream: !!params.stream,  hasProject: !!currentRootPath })
@@ -35,6 +36,11 @@ export async function chat(currentRootPath: string | null, params: AiChatParams,
   const controller = new AbortController()
   let registered = false
   let observedUsage: UsageReport | undefined
+  const mainModel = { provider: params.provider, model: params.model }
+  const usageByModel = new Map<string, { model: ProjectModelRef; usage: UsageReport }>()
+  const saveUsage = () => {
+    for (const { model, usage } of usageByModel.values()) persistUsage?.(requestId, usage, model)
+  }
   let finishRun!: (usage: UsageReport | undefined) => void
   const completion = new Promise<UsageReport | undefined>(resolve => { finishRun = resolve })
   try {
@@ -51,7 +57,11 @@ export async function chat(currentRootPath: string | null, params: AiChatParams,
       params, input, onFilesCommitted: turnChanges.record,
       signal: controller.signal,
       onResourceChange: payload => send('ai:resource-changed', payload),
-      onUsage: usage => { observedUsage = addTokenUsage(observedUsage, usage) },
+      onUsage: (usage, model = mainModel) => {
+        observedUsage = addTokenUsage(observedUsage, usage)
+        const key = JSON.stringify([model.provider, model.model])
+        usageByModel.set(key, { model, usage: addTokenUsage(usageByModel.get(key)?.usage, usage) })
+      },
     })
 
     if (!params.stream) {
@@ -60,7 +70,7 @@ export async function chat(currentRootPath: string | null, params: AiChatParams,
       turnChanges.finish(status)
       await session.finish(status)
       sessionStarted = false
-      if (observedUsage) persistUsage?.(requestId, observedUsage)
+      saveUsage()
       activeStreams.delete(requestId)
       finishRun(observedUsage)
       logInfo('agent.chat.end', { requestId, status, durationMs: Date.now() - startedAt, toolCalls: toolCallsExecuted })
@@ -91,7 +101,7 @@ export async function chat(currentRootPath: string | null, params: AiChatParams,
         if (!controller.signal.aborted && activeStreams.has(requestId)) {
           send('ai:chat-stream:chunk', { requestId, chunk: { type: 'phase', phase: 'finalizing' } })
         }
-        try { if (finalUsage) persistUsage?.(requestId, finalUsage) }
+        try { saveUsage() }
         catch (error) {
           failed = true; logError('agent.chat.usage', error, { requestId })
           failureMessage = [failureMessage, formatDiagnosticMessage(error, '保存用量失败')].filter(Boolean).join('\n')
@@ -128,7 +138,7 @@ export async function chat(currentRootPath: string | null, params: AiChatParams,
       catch (saveError) { logError('agent.session.finish', saveError, { requestId }) }
     }
     logError('agent.chat', error, { requestId, model: params.model, provider: params.provider })
-    if (typeof observedUsage !== 'undefined') persistUsage?.(requestId, observedUsage)
+    saveUsage()
     if (registered) activeStreams.delete(requestId)
     finishRun(observedUsage)
     return { stream: false, response: null, error: { type: aiError.type, message: failureMessage } }

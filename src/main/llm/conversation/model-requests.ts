@@ -1,11 +1,12 @@
 import { getPromptLoader } from '../prompt-loader'
 import { AIError, classifyError } from '../ai-error'
-import { resolveClientConfig } from '../models/model-resolver'
+import { createAuxiliaryModelRouter } from '../models/auxiliary-model-router'
 import { chatGPTStreamIntent } from '../models/chatgpt-provider'
 import { TITLE_MAX_LENGTH } from '../../../shared/title-constants'
 import { getSupportedThinkingLevels, type Model, type Api } from '@earendil-works/pi-ai'
 import { stageUsage } from '../../../shared/token-usage'
 import type { UsageReport } from '../../../shared/ai-contracts'
+import type { ProjectModelRef } from '../../../shared/model-catalog'
 import { logError, logInfo } from '../../desktop/debug-log'
 import { CHAT_TITLE_MAX_INPUT_CHARACTERS, CHAT_TITLE_MAX_OUTPUT_TOKENS, CHAT_TITLE_TIMEOUT_MS } from './constants'
 
@@ -48,7 +49,8 @@ function titlePayload(payload: unknown, model: Model<Api>): unknown {
   return body
 }
 
-export async function generateChatTitle(rootPath: string | null, params: { provider: string; model: string; userPrompt: string; timeout?: number }, onUsage?: (usage: UsageReport) => void) {
+export async function generateChatTitle(rootPath: string | null, params: ProjectModelRef & { userPrompt: string; timeout?: number },
+  onUsage?: (usage: UsageReport, model: ProjectModelRef) => void) {
   const startedAt = Date.now()
   const timeout = typeof params.timeout === 'number' && Number.isFinite(params.timeout) && params.timeout > 0
     ? Math.min(params.timeout, CHAT_TITLE_TIMEOUT_MS) : CHAT_TITLE_TIMEOUT_MS
@@ -63,25 +65,29 @@ export async function generateChatTitle(rootPath: string | null, params: { provi
   try {
     const userPrompt = typeof params?.userPrompt === 'string' ? params.userPrompt.trim() : ''
     if (!userPrompt) throw new Error('用户提问不能为空')
-    const response = await Promise.race([(async () => {
-      const config = await resolveClientConfig(rootPath, { ...params, timeout, max_tokens: CHAT_TITLE_MAX_OUTPUT_TOKENS })
-      const levels = getSupportedThinkingLevels(config.model)
+    const title = await Promise.race([(async () => {
       const message = Array.from(userPrompt).slice(0, CHAT_TITLE_MAX_INPUT_CHARACTERS).join('')
         .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
       const titlePrompt = await getPromptLoader().resolvePrompt('chat-title', { userPrompt: message })
       controller.signal.throwIfAborted()
-      return config.runtime.completeSimple(config.model, {
-        messages: [{ role: 'user', timestamp: Date.now(), content: titlePrompt }],
-      }, { ...config.options, maxTokens: CHAT_TITLE_MAX_OUTPUT_TOKENS, timeoutMs: timeout, maxRetries: 0,
-        signal: controller.signal, onPayload: titlePayload,
-        ...chatGPTStreamIntent('off'),
-        reasoning: levels.includes('off') ? undefined : levels.includes('minimal') ? 'minimal' : levels.includes('low') ? 'low' : undefined })
+      const router = createAuxiliaryModelRouter(rootPath, params, { timeout, max_tokens: CHAT_TITLE_MAX_OUTPUT_TOKENS })
+      return router.run(async (config, signal, timeoutMs) => {
+        const levels = getSupportedThinkingLevels(config.model)
+        const response = await config.runtime.completeSimple(config.model, {
+          messages: [{ role: 'user', timestamp: Date.now(), content: titlePrompt }],
+        }, { ...config.options, maxTokens: CHAT_TITLE_MAX_OUTPUT_TOKENS, timeoutMs, maxRetries: 0,
+          signal, onPayload: titlePayload, ...chatGPTStreamIntent('off'),
+          reasoning: levels.includes('off') ? undefined : levels.includes('minimal') ? 'minimal' : levels.includes('low') ? 'low' : undefined })
+        const identity = { provider: config.model.provider, model: config.model.id }
+        onUsage?.(stageUsage(response.usage, 'title'), identity)
+        signal?.throwIfAborted()
+        if (response.stopReason !== 'stop') throw new Error(response.errorMessage ?? `标题生成未完成（stopReason: ${response.stopReason}, outputTokens: ${response.usage.output}）`)
+        const title = normalizeGeneratedChatTitle(response.content.filter(block => block.type === 'text').map(block => block.text).join(''))
+        if (!title) throw new Error(`模型未生成有效的对话标题（stopReason: ${response.stopReason}, outputTokens: ${response.usage.output}）`)
+        logInfo('agent.title.end', { ...identity, durationMs: Date.now() - startedAt, outputTokens: response.usage.output })
+        return title
+      }, controller.signal)
     })(), deadline])
-    onUsage?.(stageUsage(response.usage, 'title'))
-    if (response.stopReason !== 'stop') throw new Error(response.errorMessage ?? `标题生成未完成（stopReason: ${response.stopReason}, outputTokens: ${response.usage.output}）`)
-    const title = normalizeGeneratedChatTitle(response.content.filter(block => block.type === 'text').map(block => block.text).join(''))
-    if (!title) throw new Error(`模型未生成有效的对话标题（stopReason: ${response.stopReason}, outputTokens: ${response.usage.output}）`)
-    logInfo('agent.title.end', { model: params.model, durationMs: Date.now() - startedAt, outputTokens: response.usage.output })
     return { success: true, title } as const
   } catch (err) {
     logError('agent.title', err, { provider: params.provider, model: params.model })

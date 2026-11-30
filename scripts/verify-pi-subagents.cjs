@@ -4,6 +4,7 @@ const path = require('node:path')
 const os = require('node:os')
 const { pathToFileURL } = require('node:url')
 const { randomUUID } = require('node:crypto')
+const { createServer } = require('node:http')
 const { app } = require('electron')
 app.commandLine.appendSwitch('disable-gpu')
 app.commandLine.appendSwitch('in-process-gpu')
@@ -12,7 +13,22 @@ let timer = setTimeout(timedOut, 60000)
 async function main() {
   await app.whenReady()
   const artifact = path.resolve('out/main/verify-subagent.mjs')
-  await require('esbuild').build({ stdin: { contents: "export { discoverAgents } from './src/main/llm/subagents/upstream/agents'; export { configureProjectVfs, getProjectVfs } from './src/main/project/project-vfs'; export { createSubagentTool } from './src/main/llm/tools/subagent'; export { initializeRuntimeConfiguration } from './src/main/llm/runtime/runtime-config'; export { initializeToolRegistryConfiguration, createProjectTools } from './src/main/llm/registry/tool-registry'; export { beginTurnChanges, getTurnChangeSummary } from './src/main/project/turn-change-store'; export { runPiSession } from './src/main/llm/runtime/pi-agent-runtime'; export { projectPiSession } from './src/main/sessions/pi-session-projection';", resolveDir: process.cwd(), loader: 'ts' }, outfile: artifact, platform: 'node', format: 'esm', bundle: true, packages: 'external', plugins: [require('./module-path-fixture.cjs').modulePathPlugin()], define: { __dirname: process.env.QINGS_VERIFY_PACKAGED === '1' ? JSON.stringify(path.resolve('dist/win-unpacked/resources/app.asar/out/main')) : 'import.meta.dirname' } })
+  await require('esbuild').build({ stdin: { contents: `
+    export { discoverAgents } from './src/main/llm/subagents/upstream/agents';
+    export { configureProjectVfs, getProjectVfs } from './src/main/project/project-vfs';
+    export { createSubagentTool } from './src/main/llm/tools/subagent';
+    export { initializeRuntimeConfiguration } from './src/main/llm/runtime/runtime-config';
+    export { initializeToolRegistryConfiguration, createProjectTools } from './src/main/llm/registry/tool-registry';
+    export { beginTurnChanges, getTurnChangeSummary } from './src/main/project/turn-change-store';
+    export { runPiSession } from './src/main/llm/runtime/pi-agent-runtime';
+    export { projectPiSession } from './src/main/sessions/pi-session-projection';
+    export { chat } from './src/main/llm/conversation/chat-run';
+    export { ConversationSession } from './src/main/llm/conversation/conversation-session';
+    export { initPromptLoader } from './src/main/llm/prompt-loader';
+    export { setApiKey } from './src/main/desktop/secretStore';
+    export { saveAISettings } from './src/main/project/ai-settings-store';
+    export { updateModelConfig } from './src/main/project/model-config-store';
+  `, resolveDir: process.cwd(), loader: 'ts' }, outfile: artifact, platform: 'node', format: 'esm', bundle: true, packages: 'external', plugins: [require('./module-path-fixture.cjs').modulePathPlugin()], define: { __dirname: process.env.QINGS_VERIFY_PACKAGED === '1' ? JSON.stringify(path.resolve('dist/win-unpacked/resources/app.asar/out/main')) : 'import.meta.dirname' } })
   const runtime = await import(pathToFileURL(artifact).href)
   const { modelFixture, projectModelFixture } = require('./pi-verification-fixture.cjs')
   const fixture = await modelFixture()
@@ -351,7 +367,65 @@ async function main() {
     const childReceipt = waited.messages.find(m => m.role === 'toolResult' && m.toolCallId === 'waiting-child')
     assert.equal(childReceipt.isError, false)
     assert.equal(childReceipt.details.receipt.data.report, '子任务完整完成')
+    await verifyAuxiliaryDelegation(runtime, root, queryRole)
     console.log('Verified discovered Pi CLI roles, Markdown-only policy changes, source reports, permission intersection, no built-in fallback, configured memory writes, isolation, usage and stopping. Scripted models do not evaluate understanding or citation quality.')
   } finally {await fs.promises.rm(root,{recursive:true,force:true,maxRetries:20,retryDelay:100});await fs.promises.rm(aiFixture,{recursive:true,force:true,maxRetries:20,retryDelay:100});fs.rmSync(artifact,{force:true})}
+}
+
+async function verifyAuxiliaryDelegation(runtime, root, role) {
+  const calls = []
+  const server = createServer(async (request, response) => {
+    let content = ''
+    for await (const chunk of request) content += chunk
+    const { model, messages } = JSON.parse(content)
+    const toolResult = messages.find(message => message.role === 'tool')
+    calls.push({ model, toolResult })
+    if (model === 'first' && toolResult) {
+      response.writeHead(503, { 'content-type': 'application/json' })
+      response.end(JSON.stringify({ error: { message: 'Fixture service unavailable' } }))
+      return
+    }
+    const tool = model === 'main' && !toolResult
+      ? { name: 'subagent', arguments: { agent: role, task: '核对原文' } }
+      : model === 'first' ? { name: 'read', arguments: { requests: [{ path: '/fiction/chapter.md' }] } } : undefined
+    const delta = tool ? { tool_calls: [{ index: 0, id: `call_${tool.name}`, type: 'function', function: { name: tool.name, arguments: JSON.stringify(tool.arguments) } }] }
+      : { content: model === 'second' ? '辅助模型核对完成' : '主模型总结完成' }
+    const envelope = { id: `fixture-${calls.length}`, object: 'chat.completion.chunk', model, created: 1 }
+    response.writeHead(200, { 'content-type': 'text/event-stream' })
+    response.write(`data: ${JSON.stringify({ ...envelope, choices: [{ index: 0, delta, finish_reason: null }] })}\n\n`)
+    response.end(`data: ${JSON.stringify({ ...envelope, choices: [{ index: 0, delta: {}, finish_reason: tool ? 'tool_calls' : 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 2, total_tokens: 12 } })}\n\ndata: [DONE]\n\n`)
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  try {
+    const baseUrl = `http://127.0.0.1:${server.address().port}/v1`
+    for (const [provider, ids] of [['main-fixture', ['main']], ['aux-fixture', ['first', 'second']]]) {
+      await runtime.updateModelConfig(root, provider, { api: 'openai-completions', baseUrl, models: ids.map(id => ({ id })) })
+      assert.equal(runtime.setApiKey(provider, 'fixture-key', root, baseUrl).ok, true)
+    }
+    runtime.saveAISettings(root, { defaultProvider: 'main-fixture', defaultModel: 'main',
+      selectedModels: { 'main-fixture': ['main'], 'aux-fixture': ['first', 'second'] },
+      auxiliaryModels: ['first', 'second'].map(model => ({ provider: 'aux-fixture', model })) })
+    runtime.initPromptLoader(process.cwd())
+    const usage = []
+    const result = await runtime.chat(root, { provider: 'main-fixture', model: 'main', sessionId: 'auxiliary-check',
+      userMessageId: 'request', requestId: 'auxiliary-check', input: { content: '核对原文' }, stream: false }, () => {},
+    (_id, report, model) => usage.push({ ...model, tokens: report.usage.totalTokens }))
+    assert.equal(result.error, undefined)
+    assert.deepEqual(calls.map(call => call.model), ['main', 'first', 'first', 'first', 'second', 'main'])
+    assert.match(calls[2].toolResult?.content, /<qings_read>.*\/fiction\/chapter\.md/s)
+    assert.deepEqual(calls[2].toolResult, calls[3].toolResult)
+    assert.deepEqual(calls[2].toolResult, calls[4].toolResult, 'Failover lost the tool result from the ongoing task')
+    assert.match(JSON.stringify(calls.at(-1).toolResult), /辅助模型核对完成/)
+    assert.deepEqual(usage, [{ provider: 'main-fixture', model: 'main', tokens: 24 },
+      { provider: 'aux-fixture', model: 'first', tokens: 12 }, { provider: 'aux-fixture', model: 'second', tokens: 12 }])
+    assert.equal(result.response.usage.usage.totalTokens, 48)
+    const session = await runtime.ConversationSession.open(root, 'auxiliary-check')
+    assert.deepEqual(session.manager.getEntries().filter(entry => entry.type === 'usage').map(entry => [entry.provider, entry.model, entry.usage.totalTokens]),
+      [['aux-fixture', 'first', 12], ['aux-fixture', 'first', 0], ['aux-fixture', 'first', 0], ['aux-fixture', 'second', 12]])
+    console.log('Verified actual Pi CLI auxiliary failover after a tool call, native usage attribution and separate project ledger totals.')
+  } finally {
+    server.closeAllConnections()
+    await new Promise(resolve => server.close(resolve))
+  }
 }
 main().then(()=>{clearTimeout(timer);app.exit(0)},error=>{console.error(error);clearTimeout(timer);app.exit(1)})

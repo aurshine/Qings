@@ -1,32 +1,17 @@
 import { loadProjectUIState, queueProjectUIState } from '../../hooks/project-ui-state'
 import { useEffect, useMemo, useState } from 'react'
 import type { AppSettingsState } from '../../global'
-import { useModelCatalog } from '../../modelProviders'
+import type { ProjectModelRef } from '../../../../shared/model-catalog'
+import { getSelectableProjectModels, modelSelectionKey, useModelCatalog, type ProjectModelOption } from '../../modelProviders'
 
-interface ChatModelSelection {
-  model: string;
-  provider: string;
-}
-
-interface ChatModelOption extends ChatModelSelection {
-  label: string;
-  providerName: string;
-  contextWindow: number;
-  thinkingLevels: import('../../../../shared/model-catalog').ReasoningEffort[];
-}
-
-export function modelSelectionKey(selection: ChatModelSelection) {
-  return `${selection.provider}::${selection.model}`;
-}
-
-function parseStoredModelSelection(value: { model?: unknown; provider?: unknown } | undefined): ChatModelSelection | null {
+function parseStoredModelSelection(value: { model?: unknown; provider?: unknown } | undefined): ProjectModelRef | null {
   return typeof value?.model === 'string' && typeof value.provider === 'string' && value.model && value.provider
     ? { model: value.model, provider: value.provider }
     : null;
 }
 
 export function useChatModel(appSettings: AppSettingsState, rootPath: string | null) {
-  const [selectedModel, setSelectedModel] = useState<ChatModelSelection | null>(null);
+  const [selectedModel, setSelectedModel] = useState<ProjectModelRef | null>(null);
   const { providers, loading: modelsLoading } = useModelCatalog();
   useEffect(() => {
     setSelectedModel(null);
@@ -38,11 +23,9 @@ export function useChatModel(appSettings: AppSettingsState, rootPath: string | n
     return () => { active = false; };
   }, [rootPath]);
 
-  const modelOptions = useMemo<ChatModelOption[]>(() => providers.flatMap(provider => provider.configured
-    ? provider.models.filter(model => (provider.selectedModels ?? appSettings.selectedModels?.[provider.id])?.includes(model.id)).map(model => ({ label: model.name, provider: provider.id, providerName: provider.name, model: model.id, contextWindow: model.contextWindow, thinkingLevels: model.thinkingLevels }))
-    : []), [providers, appSettings.selectedModels]);
+  const modelOptions = useMemo(() => getSelectableProjectModels(providers, appSettings.selectedModels), [providers, appSettings.selectedModels]);
 
-  const activeModelSelection = useMemo<ChatModelOption | null>(() => {
+  const activeModelSelection = useMemo<ProjectModelOption | null>(() => {
     if (selectedModel && modelOptions.some(option => modelSelectionKey(option) === modelSelectionKey(selectedModel))) {
       return modelOptions.find(option => modelSelectionKey(option) === modelSelectionKey(selectedModel)) ?? null;
     }

@@ -1,5 +1,9 @@
 export type ReasoningEffort = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 export type ReasoningSetting = 'auto' | ReasoningEffort
+export interface ProjectModelRef {
+  provider: string
+  model: string
+}
 // Explicit GUI choices only. Pi's runtime supports its complete Api type.
 export const GUI_MODEL_APIS = ['openai-completions', 'openai-responses', 'anthropic-messages', 'google-generative-ai']
 export const REASONING_EFFORT_LABELS: Record<ReasoningSetting, string> = {

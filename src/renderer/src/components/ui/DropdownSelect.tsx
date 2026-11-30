@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useRef, useState } from 'react'
-import { Check, ChevronDown } from 'lucide-react'
+import { Check, ChevronDown, Plus } from 'lucide-react'
 import { Button, IconButton } from './controls'
 import { useDismissableLayer } from './useDismissableLayer'
 
@@ -8,8 +8,8 @@ export interface SelectOption {
   action?: { label: string; icon: React.ReactNode; onClick: () => void; disabled?: boolean }
 }
 
-export function DropdownSelect({ value, options, onChange, disabled, compact, placeholder = '请选择', label }: {
-  value: string; options: SelectOption[]; onChange: (value: string) => void; disabled?: boolean; compact?: boolean; placeholder?: string; label?: string
+export function DropdownSelect({ value, options, onChange, disabled, compact, placeholder = '请选择', label, add }: {
+  value: string; options: SelectOption[]; onChange: (value: string) => void; disabled?: boolean; compact?: boolean; placeholder?: string; label?: string; add?: boolean
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
@@ -28,7 +28,7 @@ export function DropdownSelect({ value, options, onChange, disabled, compact, pl
   }
   const show = () => { setActive(Math.max(0, selected)); setOpen(true) }
   const select = (index: number) => { if (options[index]) onChange(options[index].value); setOpen(false); trigger.current?.focus() }
-  return <div ref={ref} className="aw-select" onBlur={event => {
+  return <div ref={ref} className={add ? 'aw-select aw-select-add' : 'aw-select'} onBlur={event => {
     if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOpen(false)
   }}>
     <Button ref={trigger} className="aw-select-trigger" density={compact ? 'compact' : 'comfortable'} disabled={disabled || !options.length}
@@ -47,9 +47,10 @@ export function DropdownSelect({ value, options, onChange, disabled, compact, pl
           if (index >= 0) { event.preventDefault(); if (!open) show(); move(index) }
         }
       }}>
+      {add && <Plus size={15} aria-hidden="true" />}
       <span className="min-w-0 flex-1 truncate">{options[selected]?.label ?? placeholder}</span>
       {options[selected]?.group && <span className="aw-text-muted truncate max-w-[35%]">{options[selected].group}</span>}
-      <ChevronDown size={16} aria-hidden="true" className={open ? 'rotate-180' : ''} />
+      {!add && <ChevronDown size={16} aria-hidden="true" className={open ? 'rotate-180' : ''} />}
     </Button>
     {open && <div className="aw-popover aw-select-popup"><div id={listId} role="listbox" aria-label={label ?? placeholder} className="aw-select-options">
       {options.map((option, index) => <React.Fragment key={option.value}>

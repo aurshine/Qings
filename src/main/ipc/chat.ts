@@ -21,8 +21,8 @@ export function registerChatHandlers(): void {
   handleTrustedIpc('ai:turnChangeFile', (_event, projectRef: string, id: string, path: string) => readTurnChangeFile(requireOpenedProjectPath(projectRef), id, path))
   handleTrustedIpc('ai:generateChatTitle', (_event, params: import('../../shared/ai-contracts').GenerateChatTitleParams) => {
     const root = requireOpenedProjectPath(params.projectPath)
-    return withProjectLogContext(root, () => generateChatTitle(root, params, usage => {
-      safelyRecordUsage(root, { id: `title:${randomUUID()}`, occurredAt: Date.now(), provider: params.provider, model: params.model, source: 'title', usage })
+    return withProjectLogContext(root, () => generateChatTitle(root, params, (usage, model) => {
+      safelyRecordUsage(root, { id: `title:${randomUUID()}`, occurredAt: Date.now(), ...model, source: 'title', usage })
     }))
   })
   handleTrustedIpc('ai:chat', (event, params: AiChatParams) => {
@@ -33,8 +33,10 @@ export function registerChatHandlers(): void {
         return
       }
       if (!event.sender.isDestroyed()) event.sender.send(channel, payload)
-    }, (requestId, usage) => {
-      safelyRecordUsage(projectRoot, { id: `chat:${requestId}`, occurredAt: Date.now(), provider: params.provider, model: params.model, source: 'chat', usage })
+    }, (requestId, usage, model) => {
+      const id = model.provider === params.provider && model.model === params.model
+        ? `chat:${requestId}` : `chat-model:${JSON.stringify([requestId, model.provider, model.model])}`
+      safelyRecordUsage(projectRoot, { id, occurredAt: Date.now(), ...model, source: 'chat', usage })
     }))
   })
   handleTrustedIpc('ai:chat:abort', (_event, requestId: string) => abortChat(requestId))

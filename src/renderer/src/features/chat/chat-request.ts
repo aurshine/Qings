@@ -42,17 +42,17 @@ export function buildChatRequest({ projectPath, model, settings, session, reques
   }
 }
 
-export async function generateSessionTitle(projectPath: string, model: ModelSelection, session: ChatSession): Promise<string> {
+export async function generateSessionTitle(projectPath: string, model: ModelSelection, session: ChatSession): Promise<{ title: string; failed?: boolean }> {
   const userPrompt = session.messages.find(message => message.role === 'user')?.content.trim() ?? ''
-  if (!userPrompt) return fallbackTitleFromMessages(session.messages)
+  if (!userPrompt) return { title: fallbackTitleFromMessages(session.messages) }
   try {
     const result = await window.electronAPI.aiGenerateChatTitle({
       provider: model.provider, model: model.model, projectPath, userPrompt,
     })
-    if (result.success) return result.title
+    if (result.success) return { title: result.title }
     console.warn('[Chat] title generation failed:', result.error.message)
   } catch (error) {
     console.warn('[Chat] title generation failed:', error)
   }
-  return fallbackTitleFromMessages(session.messages)
+  return { title: fallbackTitleFromMessages(session.messages), failed: true }
 }

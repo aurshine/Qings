@@ -31,6 +31,19 @@ function isMapping(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value)
 }
 
+function validateAuxiliaryModels(value: unknown): void {
+  if (value === undefined) return
+  if (!Array.isArray(value)) throw new Error('辅助模型必须是列表')
+  const references = new Set<string>()
+  for (const entry of value) {
+    if (!isMapping(entry) || Object.keys(entry).length !== 2 || typeof entry.provider !== 'string' || !entry.provider.trim()
+      || typeof entry.model !== 'string' || !entry.model.trim()) throw new Error('辅助模型必须包含服务商和模型 ID')
+    const key = JSON.stringify([entry.provider, entry.model])
+    if (references.has(key)) throw new Error('辅助模型不能重复')
+    references.add(key)
+  }
+}
+
 function validateSettings(settings: unknown): void {
   if (settings === undefined) return
   if (!isMapping(settings) || (settings.defaultProvider !== undefined && typeof settings.defaultProvider !== 'string')
@@ -40,6 +53,7 @@ function validateSettings(settings: unknown): void {
   const levels = settings.modelThinkingLevels
   if (levels !== undefined && (!isMapping(levels) || Object.entries(levels).some(([key, level]) =>
     key.indexOf('/') <= 0 || typeof level !== 'string' || !THINKING_LEVELS.includes(level)))) throw new Error('模型思考强度无效')
+  validateAuxiliaryModels(settings.auxiliaryModels)
 }
 
 function validateChatGPT(value: unknown): void {

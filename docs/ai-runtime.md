@@ -8,7 +8,7 @@
 | `listChatSessions`、`loadChatSession`、`setChatSessionTitle`、`deleteChatSession` | 项目及会话 ID，返回会话摘要、展示快照或操作结果 | `conversation/index.ts` 和 `sessions/` |
 | `forkChatBranch`、`selectChatBranch` | 当前用户消息的原生 ID 或目标分支 ID，返回所选分支的展示快照 | `conversation/conversation-session.ts` |
 | `saveChatAssets` | 绑定项目和会话的上传图片 | `sessions/chat-session-store.ts`、`sessions/chat-image-assets.ts` |
-| `generateChatTitle` | 首条用户输入和模型标识，返回有效标题或失败诊断 | `conversation/model-requests.ts` |
+| `generateChatTitle` | 首条用户输入和当前对话模型标识，经辅助模型路由返回有效标题或失败诊断 | `conversation/model-requests.ts` |
 
 调用从 `src/main/ipc/chat.ts` 和 `src/main/ipc/sessions.ts` 进入 `src/main/llm/conversation/index.ts`。IPC 将 ProjectRef 解析为授权项目根。会话按项目根与会话 ID 管理，当前轮次通过 `AiChatParams` 和 `ChatTurnInput` 提交。主进程校验当前用户输入、会话状态和请求 ID，历史由会话日志重建。跨进程 DTO 定义在 `src/shared/ai-contracts.ts`、`src/shared/app-contracts.ts` 和 `src/shared/electron-api.ts`。
 
@@ -24,6 +24,7 @@
 - 输入 `@` 可查看 VFS 根分区、选区和聊天图片目录 `@/images`。点击图片目录或按 Enter、Tab 进入，还可直接输入 `@/images/`。目录从当前聊天的可引用附件和草稿读取图片，支持按图号或文件名筛选。选中图片会插入带资产 ID 的引用。新聊天的目录从空列表开始。VFS 路径继续按名称开头和包含匹配筛选，点击或按 Enter 引用候选，按 Tab 或点击展开箭头进入目录。路径含空白或 `@` 时自动加引号，例如 `@"/fiction/第一 卷/开场.md"`。
 - 消息携带完整虚拟路径，资源正文由本轮获准的工具按需读取。`@selectedText` 在发送时将选区的来源虚拟路径、文字与一基正文行范围冻结在本轮用户输入的 `<SelectedText path="..." offset="..." limit="...">` 中。缺少来源路径时需重新选择。重试复用快照，具体写权限由宿主执行。
 - 压缩窗口参数由 `runtime/constants.ts` 管理。主轮次用会话标识与短缓存，压缩和子任务关闭缓存。原生模型用量、当前分支上下文估算以及跨会话账本各有独立的统计范围。 [模型配置与用量](model-design.md)
+- 标题生成的 15 秒总期限覆盖模板准备、候选调用和重试，候选请求分配各自的尝试时间以留出回退机会。全部尝试失败后，当前会话使用首条消息摘要并提示生成失败。
 
 ## 流式事件与收尾
 

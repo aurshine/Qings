@@ -12,14 +12,16 @@ let capturedContext
 let capturedConfig
 let capturedOptions
 let completeOverride
+let settings = {}
 const originalLoad = Module._load
 Module._load = function (name, ...args) {
   if (name === '@earendil-works/pi-ai') return { getSupportedThinkingLevels: model => model.levels }
   if (name === '../models/chatgpt-provider') return { chatGPTStreamIntent: () => ({}) }
-  if (name === '../models/model-resolver') return { resolveClientConfig: async (_root, config) => {
+  if (name === '../../project/ai-settings-store') return { readAISettings: () => settings }
+  if (name === './model-resolver') return { resolveClientConfig: async (_root, config) => {
     capturedConfig = config
-    return { model: { levels: config.provider === 'opencode' ? ['low', 'medium'] : ['off', 'high'] }, options: { maxTokens: config.max_tokens }, runtime: { completeSimple: async (_model, context, options) => {
-      capturedContext = context; capturedOptions = options; return completeOverride ? completeOverride(options) : nextResponse
+    return { model: { provider: config.provider, id: config.model, levels: config.provider === 'opencode' ? ['low', 'medium'] : ['off', 'high'] }, options: { maxTokens: config.max_tokens }, runtime: { completeSimple: async (model, context, options) => {
+      capturedContext = context; capturedOptions = options; return completeOverride ? completeOverride(options, model) : nextResponse
     } } }
   } }
   if (name === '../prompt-loader') return { getPromptLoader: () => promptLoader }
@@ -99,6 +101,29 @@ async function main() {
   assert.equal((await generateChatTitle(null, { provider: 'test', model: 'test', userPrompt: 'hello', timeout: 25 })).success, false)
   assert(capturedOptions.signal.aborted, 'The total deadline must abort the underlying request even when no stream data arrives')
   completeOverride = undefined
-  console.log('Verified single-user title templates, literal input substitution and escaping, bounded input/output, explicit local thinking control, Unicode normalization, failed usage and total deadlines.')
+
+  settings = {
+    selectedModels: { aux: ['first', 'second'] },
+    auxiliaryModels: ['unchecked', 'first', 'second'].map(model => ({ provider: 'aux', model })),
+  }
+  const titleArgs = ['fixture-project', { provider: 'test', model: 'test', userPrompt: 'hello' }]
+  const success = { role: 'assistant', content: [{ type: 'text', text: '备用标题' }], usage, stopReason: 'stop' }
+  for (const [outcomes, expected, succeeded] of [
+    [[503, 0], ['first', 'first'], true],
+    [[503, 503, 0], ['first', 'first', 'second'], true],
+    [[403, 400, 0], ['first', 'second', 'test'], true],
+    [[403, 400, 401], ['first', 'second', 'test'], false],
+  ]) {
+    const calls = [], accounting = []
+    completeOverride = (_options, model) => {
+      calls.push(model.id)
+      const status = outcomes[calls.length - 1]
+      return status ? { ...success, content: [], stopReason: 'error', errorMessage: `${status}: Fixture error` } : success
+    }
+    assert.equal((await generateChatTitle(...titleArgs, (_usage, model) => accounting.push(model))).success, succeeded)
+    assert.deepEqual(calls, expected)
+    assert.deepEqual(accounting, expected.map(model => ({ provider: model === 'test' ? 'test' : 'aux', model })))
+  }
+  console.log('Verified title templates, reasoning, budgets, ordered retries and fallback, all-attempt failure, and actual model attribution.')
 }
 main().catch(error => { console.error(error); process.exitCode = 1 })

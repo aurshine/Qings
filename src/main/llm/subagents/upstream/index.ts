@@ -74,8 +74,8 @@ async function runAgent(agent: AgentConfig, task: string, cwd: string, model: st
   args.push(`任务：${task}`)
   let cancelled = false
   try {
+    const process = await spawnPi(args, cwd, agent.access)
     result.exitCode = await new Promise<number>(resolve => {
-      const process = spawnPi(args, cwd, agent.access)
       // Node's stream decoder carries incomplete UTF-8 characters between chunks.
       process.stdout.setEncoding('utf8')
       process.stderr.setEncoding('utf8')

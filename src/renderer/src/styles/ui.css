@@ -267,6 +267,9 @@ input[type='range'] { height: 20px; }
 .aw-select-trigger[aria-expanded='true'] { border-color: var(--aw-active-fg); box-shadow: var(--aw-focus-ring); }
 .aw-select-trigger[aria-expanded='true'] > svg { color: var(--aw-active-fg); }
 .aw-select-popup { position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 80; padding: 6px; }
+.aw-select-add { width: auto; }
+.aw-select-add .aw-select-trigger { gap: 6px; }
+.aw-select-add .aw-select-popup { left: auto; width: min(320px, calc(100vw - 32px)); }
 .aw-select-options { max-height: min(360px, 45vh); overflow: auto; overscroll-behavior: contain; }
 .aw-select-group {
   display: flex;
@@ -575,28 +578,6 @@ input[type='range'] { height: 20px; }
 .aw-background-scale { display: flex; justify-content: space-between; margin-top: 2px; color: var(--aw-tertiary-fg); font-size: var(--aw-text-caption); }
 .aw-background-control input[type='range'] { width: 100%; }
 
-/* Search / AI settings */
-.aw-ai-model-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  height: clamp(240px, 45vh, 420px);
-  min-width: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
-  overscroll-behavior-y: contain;
-  scrollbar-gutter: stable;
-  padding: 6px;
-  border: 1px solid var(--aw-border);
-  border-radius: var(--aw-radius-card);
-  background-color: color-mix(in srgb, var(--aw-bg) 55%, transparent);
-}
-.aw-ai-model-card { flex-shrink: 0; min-width: 0; border-radius: var(--aw-radius-control); }
-.aw-ai-model-card .aw-button[role='checkbox'] { background: transparent; }
-.aw-ai-model-card .aw-button[role='checkbox']:focus-visible { outline: none; box-shadow: none; }
-.aw-ai-model-card:has(.aw-button[role='checkbox']:focus-visible) { outline: 2px solid var(--aw-focus); outline-offset: 2px; }
-.aw-ai-settings-page :is(input, select, textarea):focus-visible { outline: none; box-shadow: var(--aw-focus-ring); border-color: var(--aw-focus); }
-
 /* Lists, search fields and skill rows */
 .aw-list-item { display: block; width: 100%; text-align: left; }
 .aw-search-field {
@@ -697,11 +678,10 @@ input[type='range'] { height: 20px; }
 }
 
 @container (max-width: 560px) {
-  .aw-settings-page section { padding: 20px; }
+  .aw-settings-page section:not(.aw-ai-group) { padding: 20px; }
   .aw-settings-page .aw-theme-section { padding: 0; }
   .aw-settings-page .aw-background-section { padding: 20px; }
   .aw-settings-page section .grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  .aw-key-input { flex-basis: 100%; }
   .aw-background-controls { grid-template-columns: minmax(0, 1fr); gap: 18px; }
   .aw-background-row { align-items: flex-start; }
 }

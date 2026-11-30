@@ -1,6 +1,7 @@
 import type { UserMessage } from '@earendil-works/pi-ai'
 import type { AiChatParams, ChatStreamChunk, UsageReport } from '../../../shared/ai-contracts'
 import type { ResourceChange } from '../../../shared/project-ref'
+import type { ProjectModelRef } from '../../../shared/model-catalog'
 import { getProjectName } from '../../project/project-ui-state-store'
 import { readMemoryForPrompt } from '../../project/memory-service'
 import { resolveClientConfig } from '../models/model-resolver'
@@ -17,7 +18,7 @@ interface PrepareTurnOptions {
   onFilesCommitted: NonNullable<AiToolExecutionContext['onFilesCommitted']>
   signal: AbortSignal
   onResourceChange: (change: ResourceChange) => void
-  onUsage: (usage: UsageReport) => void
+  onUsage: (usage: UsageReport, model?: ProjectModelRef) => void
 }
 
 /** Resolve the project inputs before opening a stream, then bind tools for execution. */
