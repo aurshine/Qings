@@ -9,7 +9,7 @@ import { parseSchema } from '../../shared/pi-schema'
 import { resolveProjectPath, ProjectPathError } from './project-path-guard'
 import { validName } from './vfs'
 
-export interface ProjectFileCommit { path: string; before: string | null; after: string | null }
+export interface ProjectFileCommit { path: string; before: string | null; after: string | null; checkOnly?: true }
 
 export type ProjectCommitResult = { status: 'committed' } | { status: 'unchanged' } | {
   status: 'conflict' | 'invalid' | 'missing' | 'failed' | 'pending' | 'rolled_back'; operationId?: string; committedPaths: string[]; message: string
@@ -48,7 +48,7 @@ function target(root: string, relative: string, recovering = false): string {
     return file
   }
   // Pending journals made before turn reviews moved outside the commit queue may include this file.
-  if (!/^\.Qings\/manuscripts\/changes\/[a-zA-Z0-9_-]{1,160}\.json$/.test(relative)) throw new Error('提交路径不属于已接入的资源领域')
+  if (!/^\.Qings\/(?:turn-changes|manuscripts\/changes)\/[a-zA-Z0-9_-]{1,160}\.json$/.test(relative)) throw new Error('提交路径不属于已接入的资源领域')
   return resolveProjectPath(root, relative, { mustExist: false, allowMissingParents: true, expect: 'file' })
 }
 function read(root: string, relative: string): string | null {
@@ -260,7 +260,7 @@ export function commitProjectPlan(root: string, plan: ProjectFileCommit[]): Prom
     try {
       assertProjectCommitsReady(root)
       if (!validatePlanBaseline(root, plan)) return { status: 'conflict', committedPaths, message: '资源已被外部修改' }
-      const writes = plan.filter(entry => entry.before !== entry.after || entry.path.startsWith('vfs:'))
+      const writes = plan.filter(entry => !entry.checkOnly && (entry.before !== entry.after || entry.path.startsWith('vfs:')))
       if (!writes.length) return { status: 'unchanged' }
       if (writes.length > 1) {
         journal = buildCommitJournal(root, operationId, plan)

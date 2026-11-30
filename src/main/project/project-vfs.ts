@@ -3,7 +3,7 @@ import path from 'node:path'
 import { logError } from '../desktop/debug-log'
 import { writeBinaryFileAtomic } from '../desktop/atomic-write'
 import { assertProjectCommitsReady, commitProjectPlan, ProjectCommitError, type ProjectFileCommit } from './project-commit'
-import type { TurnFileChange } from '../../shared/turn-changes'
+import type { RecordedTurnChange } from './turn-change-store'
 import { workspaceAreas } from '../../shared/workspace-area'
 import { RESOURCE_BYTE_LIMITS } from '../../shared/resource-limits'
 import { childPath, formatAttribute, formatContent, parseResourceText, segments, DIRECTORY_FILE, Vfs, VfsError, type Change, type Child, type ResourceTransaction } from './vfs'
@@ -24,13 +24,19 @@ function ready(root: string): void {
   }
 }
 
-async function persistVfs(root: string, changes: readonly Change[]): Promise<void> {
-  const files: ProjectFileCommit[] = changes.map(change => ({
-    path: 'vfs:' + path.relative(root, change.physicalPath).split(path.sep).join('/'),
-    before: change.before,
-    after: change.after,
-  }))
-  const result = await commitProjectPlan(root, files)
+export function vfsCommitAddress(root: string, physicalPath: string): string {
+  return 'vfs:' + path.relative(root, physicalPath).split(path.sep).join('/')
+}
+
+async function persistVfs(root: string, changes: readonly Change[], additional: readonly ProjectFileCommit[] = []): Promise<void> {
+  const files = new Map(additional.map(file => [file.path, file]))
+  for (const change of changes) {
+    const address = vfsCommitAddress(root, change.physicalPath)
+    const guard = files.get(address)
+    if (guard && guard.before !== change.before) throw new VfsError('CONFLICT', '资源已被外部修改', change.path)
+    files.set(address, { path: address, before: change.before, after: change.after })
+  }
+  const result = await commitProjectPlan(root, [...files.values()])
   if (result.status !== 'committed' && result.status !== 'unchanged') {
     logError('project.vfs.commit', new ProjectCommitError(result), { operationId: result.operationId })
     throw new VfsError(result.status === 'conflict' || result.status === 'pending' ? 'CONFLICT' : 'IO_ERROR',
@@ -40,9 +46,10 @@ async function persistVfs(root: string, changes: readonly Change[]): Promise<voi
 
 type FileView = Pick<ResourceTransaction, 'peek'>
 
-async function changedFiles(changes: readonly Change[], before: FileView, after: FileView): Promise<TurnFileChange[]> {
+async function changedFiles(changes: readonly Change[], before: FileView, after: FileView): Promise<RecordedTurnChange[]> {
   const visited = new Set<string>()
-  const files: TurnFileChange[] = []
+  const files: RecordedTurnChange[] = []
+  const staged = new Map(changes.map(change => [change.path, change.after]))
   async function compare(address: string): Promise<void> {
     if (visited.has(address)) return
     visited.add(address)
@@ -52,7 +59,8 @@ async function changedFiles(changes: readonly Change[], before: FileView, after:
     const newText = current?.raw ?? null
     if (oldText !== newText) {
       const filePath = (current ?? previous)?.kind === 'directory' ? childPath(address, DIRECTORY_FILE) : address
-      files.push({ path: filePath, before: oldText, after: newText })
+      const detached = !current && previous ? { detached: staged.get(address) ?? previous.raw } : {}
+      files.push({ path: filePath, before: oldText, after: newText, ...detached })
     }
     // Declarations can attach or detach files without writing their contents.
     const oldChildren = new Map(previous?.children.map(child => [child.name, child.kind]))
@@ -117,7 +125,7 @@ export function validateManuscriptContent(content: unknown): asserts content is 
 }
 
 export async function changeResources<T>(root: string, addresses: readonly string[], action: (tx: ResourceTransaction) => Promise<T>,
-  options: { onFilesCommitted?: (files: readonly TurnFileChange[]) => void; signal?: AbortSignal } = {},
+  options: { onFilesCommitted?: (files: readonly RecordedTurnChange[]) => void; signal?: AbortSignal; additionalFiles?: () => readonly ProjectFileCommit[] } = {},
 ): Promise<{ value: T; changed: boolean }> {
   const pool = await getProjectVfs(root)
   let changed = false
@@ -131,7 +139,7 @@ export async function changeResources<T>(root: string, addresses: readonly strin
     async commit(changes, view, baseline) {
       const files = options.onFilesCommitted ? await changedFiles(changes, baseline, view) : undefined
       if (options.signal?.aborted) throw new VfsError('CANCELLED', '资源操作已取消')
-      await persistVfs(root, changes)
+      await persistVfs(root, changes, options.additionalFiles?.())
       changed = changes.some(change => change.before !== change.after)
       if (files?.length) {
         try { options.onFilesCommitted?.(files) }

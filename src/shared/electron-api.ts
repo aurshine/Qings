@@ -40,6 +40,7 @@ export interface ElectronAPI {
   reportError: (area: string, message: string) => Promise<void>
   getTurnChangeSummary: (id: string, projectRef: ProjectRef) => Promise<import('./turn-changes').TurnChangeSummary | null>
   readTurnChangeFile: (id: string, path: string, projectRef: ProjectRef) => Promise<import('./turn-changes').TurnFileChange>
+  revertTurnChanges: (id: string, projectRef: ProjectRef, path?: string) => Promise<import('./turn-changes').TurnChangeRevertResult>
   readManuscript: (path: string, rootPath: ProjectRef) => Promise<ProjectResourceSnapshot<ManuscriptSnapshot>>
   saveManuscript: (path: string, content: string, digest: string, rootPath: ProjectRef) => Promise<ProjectResourceSnapshot<ManuscriptSnapshot>>
   getManuscriptSignature: (path: string, rootPath: ProjectRef) => Promise<string | null>

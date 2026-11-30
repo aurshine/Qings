@@ -67,6 +67,11 @@ export function editorDiscardPending(root: string, key: string) {
   return discardedDrafts.get(JSON.stringify([root, key]))?.cleanup
 }
 
+export async function persistProjectEditorDrafts(root: string): Promise<void> {
+  await settleEditorInputs()
+  await Promise.all([...activeSaves].filter(document => document.root === root).map(document => document.persist()))
+}
+
 export async function flushEditorSaves(): Promise<void> {
   await settleEditorInputs()
   const saves = [...activeSaves].map(async document => {

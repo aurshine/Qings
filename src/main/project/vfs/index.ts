@@ -34,9 +34,11 @@ export interface ResourceTransaction {
   exist(path: string): Promise<boolean>
   snapshot(path: string): Promise<Snapshot>
   peek(path: string): Promise<Snapshot | null>
+  storedFile(path: string, kind: ResourceKind): Promise<{ physicalPath: string; raw: string | null }>
   walk(path: string): AsyncIterable<Snapshot>
   usage(path: string): AsyncIterable<{ path: string; size: number }>
   edit(path: string, raw: string): Promise<void>
+  writeRestored(path: string, raw: string): Promise<void>
   patch(path: string, oldText: string, newText: string): Promise<void>
   content(path: string, content: string, expectedRaw?: string): Promise<void>
   document(path: string, content: string, attributes: Record<string, AttributeValue>): Promise<void>
@@ -336,6 +338,13 @@ class Session implements ResourceTransaction {
     return this.project(path, kind, (await this.load(path, kind, false)).resource)
   }
 
+  async storedFile(path: string, kind: ResourceKind) {
+    this.checkCancelled()
+    const physicalPath = this.mounts.locate(path, kind).filename
+    const raw = await loadText(this.root, physicalPath, path, false, this.options.readLimit?.(path, kind))
+    return { physicalPath, raw }
+  }
+
   private project(path: string, kind: ResourceKind, resource: Resource): Snapshot {
     const { attributes, error } = resource.properties()
     return {
@@ -421,6 +430,7 @@ class Session implements ResourceTransaction {
   }
 
   edit(path: string, raw: string): Promise<void> { return this.change(path, () => raw) }
+  writeRestored(path: string, raw: string): Promise<void> { return this.change(path, () => raw, true) }
   append(path: string, raw: string): Promise<void> { return this.change(path, current => current.raw + raw) }
   patch(path: string, oldText: string, newText: string): Promise<void> {
     return this.change(path, current => replaceUnique(current.raw, oldText, newText, path))

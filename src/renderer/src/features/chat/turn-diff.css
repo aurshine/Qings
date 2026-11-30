@@ -10,6 +10,8 @@
 }
 .turn-diff-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 8px 0 24px; }
 .turn-diff-header h2 { font-size: var(--aw-text-title); font-weight: var(--aw-weight-semibold); }
+.turn-diff-actions { display: flex; align-items: center; gap: 8px; }
+.turn-diff-error { margin: 0 0 12px; color: var(--aw-danger); overflow-wrap: anywhere; }
 .turn-diff-close { display: flex; align-items: center; gap: 8px; padding: 8px 14px; border: 1px solid var(--aw-border); border-radius: var(--aw-radius-control); background: var(--aw-panel-bg); font-size: var(--aw-text-control); transition: background var(--aw-duration) var(--aw-ease), border-color var(--aw-duration) var(--aw-ease); flex-shrink: 0; }
 .turn-diff-close:hover { background: var(--aw-hover-bg); border-color: var(--aw-border-strong); }
 .turn-diff-shell button:focus-visible { outline: 2px solid var(--aw-active-fg); outline-offset: 3px; }
@@ -22,8 +24,11 @@
 .turn-diff-kind { flex-shrink: 0; border-radius: var(--aw-radius-xs); padding: 1px 5px; font-size: var(--aw-text-caption); color: var(--aw-active-fg); background: color-mix(in srgb, var(--aw-active-fg) 10%, transparent); }
 .turn-diff-kind-created { color: var(--aw-success); background: color-mix(in srgb, var(--aw-success) 10%, transparent); }
 .turn-diff-kind-deleted { color: var(--aw-danger); background: color-mix(in srgb, var(--aw-danger) 10%, transparent); }
+.turn-diff-kind-reverted { color: var(--aw-secondary-fg); background: var(--aw-hover-bg); }
 .turn-diff-main { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; overflow: hidden; border: 1px solid var(--aw-border); border-radius: var(--aw-radius-panel); background: var(--aw-panel-bg); }
-.turn-diff-path { padding: 14px 18px; font-size: var(--aw-text-control); border-bottom: 1px solid var(--aw-border-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.turn-diff-resource { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px 8px 18px; border-bottom: 1px solid var(--aw-border-soft); }
+.turn-diff-resource button { flex-shrink: 0; }
+.turn-diff-path { font-size: var(--aw-text-control); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .turn-diff-sides { display: grid; grid-template-columns: 1fr 1fr; border-bottom: 1px solid var(--aw-border-soft); font-size: var(--aw-text-caption); color: var(--aw-secondary-fg, inherit); }
 .turn-diff-sides span { padding: 8px 20px; }
 .turn-diff-sides span + span { border-left: 1px solid var(--aw-border-soft); }

@@ -20,24 +20,37 @@ const data: Record<string, { before: string | null; after: string | null }> = { 
 let reads = 0
 let finished = false
 let cleared = false
+let failRevert = false
+const reverted = new Set<string>()
+const revertRequests: Array<string | undefined> = []
 let end: Parameters<ElectronAPI['onAiChatStreamEnd']>[0]
 let resource: Parameters<ElectronAPI['onAiResourceChanged']>[0]
-window.electronAPI = {
-  getTurnChangeSummary: async () => finished && !cleared ? {
+const getSummary: ElectronAPI['getTurnChangeSummary'] = async () => finished && !cleared ? {
     id: 'turn', status: 'stopped',
     files: Object.entries(data).map(([path, file]) => ({
       path,
       displayPath: path === directorySnapshot ? directory : path,
       kind: file.before === null ? 'created' : file.after === null ? 'deleted' : 'modified',
+      ...(reverted.has(path) ? { reverted: true } : {}),
     })),
-  } : null,
+  } : null
+window.electronAPI = {
+  getTurnChangeSummary: getSummary,
   readTurnChangeFile: async (_id, path) => { reads++; return { path, ...data[path] } },
+  revertTurnChanges: async (id, root, path) => {
+    revertRequests.push(path)
+    if (failRevert) return { error: '资源在本轮之后已变化' }
+    for (const key of path ? [path] : Object.keys(data)) reverted.add(key)
+    return { summary: await getSummary(id, root) }
+  },
   onAiChatStreamEnd: listener => { end = listener; return () => {} },
   onAiResourceChanged: listener => { resource = listener; return () => {} },
-} as Pick<ElectronAPI, 'getTurnChangeSummary' | 'readTurnChangeFile' | 'onAiChatStreamEnd' | 'onAiResourceChanged'> as ElectronAPI
+} as Pick<ElectronAPI, 'getTurnChangeSummary' | 'readTurnChangeFile' | 'revertTurnChanges' | 'onAiChatStreamEnd' | 'onAiResourceChanged'> as ElectronAPI
 ;(window as any).diffTest = {
   models: () => monaco.editor.getModels().map(model => model.getValue()),
   reads: () => reads,
+  requests: () => revertRequests,
+  failRevert: (fail: boolean) => { failRevert = fail },
   finish: () => { finished = true; end({ requestId: 'turn', status: 'stopped' }) },
   clear: () => { cleared = true; resource({ projectRef: 'book', resourceId: 'turn-change-history', scope: 'workspace', kind: 'deleted', revision: 1 }) },
 }

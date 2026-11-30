@@ -37,6 +37,6 @@ export function TurnChanges({ rootPath, requestId, themeId }: { rootPath: string
     <Button className="mt-2 rounded-sm border px-3 py-2 text-xs" style={{ borderColor: 'var(--aw-border)' }} onClick={() => setOpen(true)}>
       {changeStatusLabels[summary.status]}改动 {summary.files.length} 项 · 查看改动
     </Button>
-    {open && <Suspense fallback={<span role="status">正在加载改动对照…</span>}><TurnDiffViewer rootPath={rootPath} summary={summary} themeId={themeId} onClose={() => setOpen(false)} /></Suspense>}
+    {open && <Suspense fallback={<span role="status">正在加载改动对照…</span>}><TurnDiffViewer rootPath={rootPath} summary={summary} themeId={themeId} onSummaryChange={setSummary} onClose={() => setOpen(false)} /></Suspense>}
   </>
 }

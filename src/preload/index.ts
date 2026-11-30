@@ -20,6 +20,7 @@ const electronAPI: ElectronAPI = {
   reportError: (area, message) => ipcRenderer.invoke('app:reportError', area, message),
   getTurnChangeSummary: (id, projectRef) => ipcRenderer.invoke('ai:turnChangeSummary', projectRef, id),
   readTurnChangeFile: (id, path, projectRef) => ipcRenderer.invoke('ai:turnChangeFile', projectRef, id, path),
+  revertTurnChanges: (id, projectRef, path) => ipcRenderer.invoke('ai:revertTurnChanges', projectRef, id, path),
   readManuscript: (path, rootPath) => ipcRenderer.invoke('manuscript:read', path, rootPath),
   saveManuscript: (path, content, digest, rootPath) => ipcRenderer.invoke('manuscript:save', { path, content, digest, rootPath }),
   getManuscriptSignature: (path, rootPath) => ipcRenderer.invoke('manuscript:signature', path, rootPath),

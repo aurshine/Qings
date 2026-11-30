@@ -1,5 +1,7 @@
 import { getTurnChangeSummary, readTurnChangeFile } from '../project/turn-change-store'
+import { revertTurnChanges } from '../project/revert-turn-changes'
 import type { AiChatParams } from '../../shared/ai-contracts'
+import type { TurnChangeRevertResult } from '../../shared/turn-changes'
 import { handleTrustedIpc } from '../desktop/window'
 import { abortChat, chat, generateChatTitle } from '../llm/conversation'
 import { requireOpenedProjectPath, publishProjectResourceChanged } from '../desktop/project-context'
@@ -19,6 +21,13 @@ function safelyRecordUsage(root: string | null, record: Parameters<typeof record
 export function registerChatHandlers(): void {
   handleTrustedIpc('ai:turnChangeSummary', (_event, projectRef: string, id: string) => getTurnChangeSummary(requireOpenedProjectPath(projectRef), id))
   handleTrustedIpc('ai:turnChangeFile', (_event, projectRef: string, id: string, path: string) => readTurnChangeFile(requireOpenedProjectPath(projectRef), id, path))
+  handleTrustedIpc('ai:revertTurnChanges', async (event, projectRef: string, id: string, path?: string): Promise<TurnChangeRevertResult> => {
+    const root = requireOpenedProjectPath(projectRef)
+    return revertTurnChanges(root, id, path).then(({ summary, notifications }) => {
+      for (const change of notifications) publishProjectResourceChanged(event.sender, projectRef, change)
+      return { summary }
+    }, error => ({ error: error instanceof Error ? error.message : String(error) }))
+  })
   handleTrustedIpc('ai:generateChatTitle', (_event, params: import('../../shared/ai-contracts').GenerateChatTitleParams) => {
     const root = requireOpenedProjectPath(params.projectPath)
     return withProjectLogContext(root, () => generateChatTitle(root, params, (usage, model) => {

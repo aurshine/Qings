@@ -11,6 +11,8 @@ const { createTreeEntry, moveTreeEntry, projectTree, renameTreeEntry, reorderFil
 const { listMemoryDocuments, readCreativeMemory, readMemoryForPrompt, saveCreativeMemory } = require('../src/main/project/memory-service.ts')
 const { setVfsSkillEnabled, listVfsSkills } = require('../src/main/project/skill-service.ts')
 const { beginTurnChanges, clearTurnChanges, getTurnChangeSummary, readTurnChangeFile } = require('../src/main/project/turn-change-store.ts')
+const { revertTurnChanges } = require('../src/main/project/revert-turn-changes.ts')
+const { saveDocumentDraft } = require('../src/main/project/editor-draft-store.ts')
 const { ProjectSkillResources } = require('../src/main/llm/registry/skill-registry.ts')
 const { initializeRuntimeConfiguration } = require('../src/main/llm/runtime/runtime-config.ts')
 const { initializeToolRegistryConfiguration, createProjectTools } = require('../src/main/llm/registry/tool-registry.ts')
@@ -427,6 +429,102 @@ async function verifyMovePublication() {
   assert.equal(await pool.exist(to + '/extra.md'), false)
   assert.deepEqual((await projectTree(root, '/fiction')).map(item => item.path), [to, guard])
   assert.equal(raw(root, 'to/extra.md'), 'unlisted extra')
+
+  await reject(() => revertTurnChanges(root, 'directory-move', source), 'CONFLICT')
+  fs.writeFileSync(path.join(root, 'to/chapter.md'), 'later external edit')
+  await reject(() => revertTurnChanges(root, 'directory-move'), 'CONFLICT')
+  assert.equal(raw(root, 'to/chapter.md'), 'later external edit')
+  assert.equal(raw(root, 'from-notes.md'), 'updated sibling', 'A conflict blocks the whole reversal')
+  assert.deepEqual(getTurnChangeSummary(root, 'directory-move').files, reviewed)
+  fs.writeFileSync(path.join(root, 'to/chapter.md'), 'new chapter')
+
+  saveDocumentDraft(root, destination, { content: 'later draft', digest: 'draft', baseline: 'new chapter' })
+  await reject(() => revertTurnChanges(root, 'directory-move', destination), 'CONFLICT')
+  assert.equal(await pool.exist(destination), true)
+  saveDocumentDraft(root, destination, null)
+
+  const single = await revertTurnChanges(root, 'directory-move', destination)
+  assert.deepEqual(single.summary.files.filter(file => file.reverted).map(file => file.path), [destination])
+  assert.deepEqual(single.notifications[0].resourceIds, [destination, to])
+  assert.equal(await pool.exist(destination), false)
+  assert.equal(await pool.exist(to), true)
+  assert.equal(raw(root, 'to/chapter.md'), 'new chapter', 'Undeclaring a resource retains its file on disk')
+  assert.equal(raw(root, 'from-notes.md'), 'updated sibling')
+
+  try {
+    fs.renameSync = (file, target) => {
+      if (target === path.join(root, 'from-notes.md')) throw new Error('injected revert publication failure')
+      return rename(file, target)
+    }
+    await reject(() => revertTurnChanges(root, 'directory-move'), 'IO_ERROR')
+  } finally { fs.renameSync = rename }
+  assert.deepEqual(getTurnChangeSummary(root, 'directory-move'), single.summary)
+  assert.deepEqual((await projectTree(root, '/fiction')).map(item => item.path), [to, guard])
+  assert.equal(raw(root, 'from-notes.md'), 'updated sibling')
+
+  const all = await revertTurnChanges(root, 'directory-move')
+  assert.ok(all.summary.files.every(file => file.reverted))
+  assert.equal(raw(root, 'from-notes.md'), 'original guard')
+  assert.equal(await pool.exist(to), false)
+  assert.equal((await pool.read(source)).text, 'new chapter')
+  assert.deepEqual((await projectTree(root, '/fiction')).map(item => item.path), [from, guard])
+  assert.equal(readTurnChangeFile(root, 'directory-move', guard).after, 'updated sibling')
+  assert.deepEqual((await revertTurnChanges(root, 'directory-move')).notifications, [])
+  await releaseProjectVfs(root)
+  assert.deepEqual(getTurnChangeSummary(root, 'directory-move'), all.summary)
+}
+
+async function verifyRevertDetachedFile() {
+  const root = folder('revert-detached')
+  const file = '/fiction/scene.md'
+  const directory = '/fiction/.directory.md'
+  await changeResources(root, [file], async tx => {
+    await tx.declare(file, 'file')
+    await tx.edit(file, 'original')
+  })
+  const turn = beginTurnChanges(root, 'edited-then-deleted')
+  await changeResources(root, [file], tx => tx.edit(file, 'intermediate'), { onFilesCommitted: turn.record })
+  await changeResources(root, [file], tx => tx.delete(file), { onFilesCommitted: turn.record })
+  turn.finish('completed')
+  assert.equal(raw(root, 'scene.md'), 'intermediate')
+  fs.writeFileSync(path.join(root, 'scene.md'), 'unrelated external edit to detached file')
+  await reject(() => revertTurnChanges(root, 'edited-then-deleted', file), 'CONFLICT')
+  fs.writeFileSync(path.join(root, 'scene.md'), 'intermediate')
+  const result = await revertTurnChanges(root, 'edited-then-deleted', file)
+  assert.equal(result.summary.files.find(entry => entry.path === directory).reverted, true)
+  assert.equal(raw(root, 'scene.md'), 'original')
+  assert.equal((await readManuscript(root, file)).content, 'original')
+
+  const interleaved = beginTurnChanges(root, 'interleaved-edit')
+  await changeResources(root, [file], tx => tx.edit(file, 'agent first edit'), { onFilesCommitted: interleaved.record })
+  await changeResources(root, [file], tx => tx.edit(file, 'author edit between writes'))
+  await changeResources(root, [file], tx => tx.edit(file, 'agent second edit'), { onFilesCommitted: interleaved.record })
+  interleaved.finish('completed')
+  await reject(() => revertTurnChanges(root, 'interleaved-edit', file), 'CONFLICT')
+  assert.equal(raw(root, 'scene.md'), 'agent second edit')
+
+  const prologue = '/fiction/prologue.md'
+  const newFile = '/fiction/new.md'
+  await changeResources(root, [prologue], async tx => {
+    await tx.declare(prologue, 'file', 0)
+    await tx.edit(prologue, 'original prologue')
+  })
+  const structure = beginTurnChanges(root, 'restore-order')
+  await changeResources(root, [file, prologue, newFile], async tx => {
+    await tx.delete(file)
+    await tx.declare(newFile, 'file')
+    await tx.edit(newFile, 'new chapter')
+    await tx.edit(prologue, 'edited prologue')
+  }, { onFilesCommitted: structure.record })
+  structure.finish('completed')
+  await revertTurnChanges(root, 'restore-order', file)
+  assert.deepEqual((await projectTree(root, '/fiction')).map(item => item.path), [prologue, file, newFile])
+  const directoryOnly = await revertTurnChanges(root, 'restore-order', directory)
+  assert.deepEqual(directoryOnly.summary.files.filter(entry => !entry.reverted).map(entry => entry.path), [prologue])
+  assert.deepEqual((await projectTree(root, '/fiction')).map(item => item.path), [prologue, file])
+  assert.equal(raw(root, 'prologue.md'), 'edited prologue')
+  await revertTurnChanges(root, 'restore-order', prologue)
+  assert.equal(raw(root, 'prologue.md'), 'original prologue')
   await releaseProjectVfs(root)
 }
 
@@ -442,7 +540,8 @@ async function main() {
   await verifyProject()
   await verifyRecovery()
   await verifyMovePublication()
-  console.log('Verified isolated VFS, provider and hooks, turn file comparisons, shared Qings adapters, Skill lifecycle and current-body search/statistics.')
+  await verifyRevertDetachedFile()
+  console.log('Verified isolated VFS, provider and hooks, turn comparisons and reversal, shared Qings adapters, Skill lifecycle and current-body search/statistics.')
 }
 main().catch(error => { console.error(error); process.exitCode = 1 }).finally(() => {
   assert.equal(path.dirname(path.resolve(sandbox)), path.resolve(temp))

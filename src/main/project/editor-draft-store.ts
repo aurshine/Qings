@@ -30,6 +30,10 @@ export function readEditorDraft(root: string, key: string): string | null {
   return fs.readFileSync(file, 'utf8')
 }
 
+export function hasEditorDraft(root: string, key: string): boolean {
+  return fs.existsSync(draftPath(root, key))
+}
+
 export function saveEditorDraft(root: string, key: string, content: string | null): void {
   const file = draftPath(root, key)
   if (content === null) { fs.rmSync(file, { force: true }); return }
