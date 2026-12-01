@@ -2,50 +2,24 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { AgentToolResult } from '@earendil-works/pi-agent-core'
-import type { Message } from '@earendil-works/pi-ai'
-import type { ExtensionAPI } from '@earendil-works/pi-coding-agent'
+import type { AgentSessionEvent, ExtensionAPI } from '@earendil-works/pi-coding-agent'
 import { withFileMutationQueue } from '@earendil-works/pi-coding-agent'
 import { Type } from 'typebox'
 import { spawnPi } from '../subagent-runtime'
 import { discoverAgents, formatAgentList, type AgentConfig } from './agents'
-
-interface UsageStats {
-  input: number
-  output: number
-  cacheRead: number
-  cacheWrite: number
-  cost: number
-  contextTokens: number
-  turns: number
-}
+import { recordSubagentTool } from '../subagent-trace'
+import type { SubagentStep } from '../../../../shared/app-contracts'
+import type { SubagentTrace } from '../../../../shared/tool-result'
 
 interface SubagentResult {
-  agent: string
-  task: string
   status: 'completed' | 'failed' | 'cancelled'
   exitCode: number
-  messages: Message[]
   stderr: string
-  usage: UsageStats
-  model?: string
+  trace: SubagentTrace
+  lastText: string
+  latestNonEmptyText: string
   stopReason?: string
   errorMessage?: string
-}
-
-interface SubagentDetails {
-  agent: string
-  status: SubagentResult['status']
-  result: SubagentResult
-}
-
-function finalOutput(messages: Message[], allowStageFallback = false): string {
-  for (let index = messages.length - 1; index >= 0; index--) {
-    const message = messages[index]
-    if (message.role !== 'assistant') continue
-    const report = message.content.filter(part => part.type === 'text').map(part => part.text).join('\n')
-    if (report || !allowStageFallback) return report
-  }
-  return ''
 }
 
 async function writePrompt(agent: AgentConfig): Promise<{ directory: string; filePath: string }> {
@@ -56,17 +30,15 @@ async function writePrompt(agent: AgentConfig): Promise<{ directory: string; fil
 }
 
 async function runAgent(agent: AgentConfig, task: string, cwd: string, model: string | undefined, thinking: string | undefined,
-  signal: AbortSignal | undefined, onUpdate: ((result: AgentToolResult<SubagentDetails>) => void) | undefined): Promise<SubagentResult> {
+  signal: AbortSignal | undefined, onUpdate: ((result: AgentToolResult<{ subagentStep: SubagentStep }>) => void) | undefined): Promise<SubagentResult> {
   const prompt = await writePrompt(agent)
   const result: SubagentResult = {
-    agent: agent.name,
-    task,
     status: 'completed',
     exitCode: 0,
-    messages: [],
     stderr: '',
-    usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, contextTokens: 0, turns: 0 },
-    model,
+    trace: { steps: [], reads: [] },
+    lastText: '',
+    latestNonEmptyText: '',
   }
   const args = ['--mode', 'json', '-p', '--no-session', '--system-prompt', prompt.filePath, '--tools', agent.tools.join(',')]
   if (model) args.push('--model', model)
@@ -80,30 +52,32 @@ async function runAgent(agent: AgentConfig, task: string, cwd: string, model: st
       process.stdout.setEncoding('utf8')
       process.stderr.setEncoding('utf8')
       let buffer = ''
-      const publish = () => onUpdate?.({
-        content: [{ type: 'text', text: finalOutput(result.messages) || '(running...)' }],
-        details: { agent: agent.name, status: result.status, result },
-      })
+      const publish = (step: SubagentStep) => onUpdate?.({ content: [], details: { subagentStep: step } })
+      let pendingNote = ''
+      const publishNote = () => {
+        if (!pendingNote.trim()) return
+        const step: SubagentStep = { role: 'assistant', id: 'note:' + result.trace.steps.length, content: pendingNote }
+        pendingNote = ''
+        result.trace.steps.push(step)
+        publish(step)
+      }
       const processLine = (line: string) => {
         if (!line.trim()) return
-        let event: { type?: string; message?: Message }
+        let event: AgentSessionEvent
         try { event = JSON.parse(line) as typeof event } catch { return }
-        if (event.type === 'message_end' && event.message) {
-          result.messages.push(event.message)
-          if (event.message.role === 'assistant') {
-            result.usage.turns++
-            const usage = event.message.usage
-            result.usage.input += usage.input || 0
-            result.usage.output += usage.output || 0
-            result.usage.cacheRead += usage.cacheRead || 0
-            result.usage.cacheWrite += usage.cacheWrite || 0
-            result.usage.cost += usage.cost?.total || 0
-            result.usage.contextTokens = usage.totalTokens || 0
-            result.model ||= event.message.model
-            result.stopReason = event.message.stopReason
-            result.errorMessage = event.message.errorMessage
-          }
-          publish()
+        if (event.type === 'message_end' && event.message.role === 'assistant') {
+          publishNote()
+          const { content, stopReason, errorMessage } = event.message
+          result.lastText = content.flatMap(part => part.type === 'text' ? [part.text] : []).join('\n')
+          result.latestNonEmptyText = result.lastText || result.latestNonEmptyText
+          result.stopReason = stopReason
+          result.errorMessage = errorMessage
+          pendingNote = result.lastText
+        }
+        if (event.type === 'tool_execution_start' || event.type === 'tool_execution_end') {
+          publishNote()
+          const step = recordSubagentTool(result.trace, event)
+          if (step) publish(step)
         }
       }
       process.stdout.on('data', data => {
@@ -125,6 +99,8 @@ async function runAgent(agent: AgentConfig, task: string, cwd: string, model: st
     })
     result.status = cancelled || result.stopReason === 'aborted' ? 'cancelled'
       : result.exitCode !== 0 || result.stopReason === 'error' ? 'failed' : 'completed'
+    result.trace.steps = result.trace.steps.map(step => step.role === 'tool' && step.status === 'running'
+      ? { ...step, status: 'error', error: '执行中断，未收到工具回执' } : step)
     return result
   } finally {
     await fs.promises.rm(prompt.directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
@@ -151,13 +127,12 @@ export default function registerSubagent(pi: ExtensionAPI) {
         signal, onUpdate)
       const fallback = result.status === 'cancelled' ? 'Subagent was aborted'
         : result.status === 'failed' ? 'Subagent failed without output' : '(no output)'
-      const report = finalOutput(result.messages, result.status !== 'completed')
+      const report = result.status === 'completed' ? result.lastText : result.latestNonEmptyText
       // Cancellation owns the outcome; incidental runtime warnings remain in details.stderr.
       const diagnostic = result.errorMessage || (result.status === 'cancelled' ? fallback : result.stderr || fallback)
       const output = result.status === 'completed' ? report : [diagnostic, report].filter(Boolean).join('\n\n阶段报告：\n')
-      const details: SubagentDetails = { agent: agent.name, status: result.status, result }
-      if (result.status !== 'completed') throw Object.assign(new Error(output), { details })
-      return { content: [], details: { agent: agent.name, report: output } }
+      return { content: [{ type: 'text', text: output }], isError: result.status !== 'completed',
+        details: { agent: agent.name, report, subagent: result.trace } }
     },
   })
 }

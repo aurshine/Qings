@@ -1,4 +1,5 @@
 import type { ChatToolTextPage } from './app-contracts'
+import type { ToolResultDetails } from './tool-result'
 
 // Display-only policy shared by current native tool events and the renderer.
 const TOOL_DETAIL_PREVIEW_CHARS = 240
@@ -17,7 +18,11 @@ export function toolTextPage(value: string, offset: number): ChatToolTextPage {
 
 /** Native details retain the complete receipt; renderer transport uses its projection. */
 export function toolDisplayDetails(details: unknown): unknown {
-  if (details && typeof details === 'object' && 'receipt' in details && 'display' in details) return details.display
+  if (details && typeof details === 'object' && 'receipt' in details && 'display' in details) {
+    const { receipt, display } = details as ToolResultDetails
+    if (receipt?.ok && receipt.tool_name === 'subagent') return { agent: receipt.data.agent, report: receipt.data.report }
+    return display
+  }
   return details
 }
 
@@ -34,6 +39,10 @@ function compactDetails(toolName: string, value: unknown, readBudget: { remainin
   const result: Record<string, unknown> = {}
   for (const [key, item] of Object.entries(source)) {
     if (OMITTED_FIELDS.has(key) || item === undefined) continue
+    if (toolName === 'search' && key === 'message' && typeof source.code === 'string') {
+      result[key] = item
+      continue
+    }
     if (typeof item === 'string' && (BODY_FIELDS.has(key) || (item.length > TOOL_DETAIL_PREVIEW_CHARS && !['query', 'path', 'error', 'question'].includes(key)))) {
       if (toolName === 'read' && ['content', 'information', 'text', 'systemPrompt'].includes(key)) {
         const limit = Math.min(TOOL_TEXT_PAGE_CHARS, readBudget.remaining)

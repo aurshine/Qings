@@ -25,15 +25,17 @@
 
 - 模型文本使用 `qings_read`、`qings_search`、`qings_edit`、`qings_write`、`qings_move` 或 `qings_subagent` 外层。读取返回 `resource` 中的原文和分页，搜索按 `resource` 分组并用 `hit` 的 `line` 表示一基行号。写入返回成功与诊断，子任务使用 `qings_report` 返回完整报告。分项失败携带 `error`，未知工具返回实际可用名单。
 - 原生回执保留完整结果与调用关联。 `runtime/pi-tool-result-boundary.ts` 对齐 completion 和原生日志中的 `toolResult`，包括进入执行之前的错误。该适配同时用于主会话和 CLI 子进程，依赖锁定版本的 Pi 事件边界。
-- 工具卡收起时显示工具名称和目标虚拟路径。读取卡标题统一显示请求的资源数量，例如「读取 · 1 个资源」，具体路径在展开后查看。展开后可查看执行状态、结果摘要以及按资源排列的原文、命中行或差异。读取显示本次正文行范围，界面预览每项最多 8,000 字符、每次调用合计最多 48,000 字符。其余原文按页读取当前会话分支中的完整回执。搜索详情显示搜索词、检索范围、返回命中数和分项失败，命中摘录围绕搜索工作线程记录的首个匹配位置展示。
+- 工具卡收起时显示操作、目标和执行状态。主时间线的读取卡显示请求的资源数，子 Agent 时间线的单资源读取也显示资源名和已知行范围。展开后显示本次返回的原文、命中行、差异或移动路径。读取预览每项最多 8,000 字符、每次调用合计最多 48,000 字符。其余原文按页读取当前会话分支中的完整回执。搜索详情显示搜索词、检索范围和返回命中数，命中摘录围绕搜索工作线程记录的首个匹配位置展示。
 - 编辑和写入由 VFS 的事务结果确认是否发生变更。确认变化后，界面用该次调用的精确替换参数或追加、覆盖内容展示结果。编辑卡显示删除和新增片段，失败状态单独呈现目标与原因。整轮文件前后状态从[本轮改动](resource-changes-design.md#每轮文件对比)查看。
 - 搜索卡标题按路径去重显示返回结果中的命中资源数。同一资源命中多行时只计一次。命中行分多页返回时，标题标明本页命中数。
-- 实时事件和重新加载的会话共享 `details.display`。历史结果缺失时显示当前记录的可用部分。按需加载源自原生工具回执，不查询当前资源。预览上限由 `src/shared/tool-display.ts` 管理。
+- 失败卡显示返回给 Agent 的错误正文和回执中的错误码。读取与搜索的分项错误跟随对应资源，成功项仍可查看。缺少完成回执时，卡片标记执行中断。
+- 子 Agent 卡展开后显示委派任务、按发生顺序排列的工具步骤和过程说明。步骤实时更新，并复用普通工具详情。完整任务报告在时间线末尾可展开阅读，执行失败时也保留已发生的步骤。子 Agent 运行中可查看读取节选，委派结束后可按页展开剩余原文。
+- 实时事件和重新加载的会话从工具回执投影展示。子 Agent 过程和子步骤已读取的原文随父调用结果保存，主 Agent 收到的工具消息仍使用原有的报告或错误格式。按需加载只访问选中分支里的记录。预览上限由 `src/shared/tool-display.ts` 管理。
 
 ## 取消与改动审阅
 
 `runtime/pi-agent-runtime.ts` 在工具进入 execute 时检查轮次信号。已经开始的工具使用独立执行信号，取消主轮次后仍可完成提交、子任务和用量上报。 `conversation/chat-run.ts` 等待真实结果、保存用量并保存本轮文件前后快照，随后发出终态。失败结果保存可证实的变更和脱敏诊断。 [会话运行细节](ai-runtime.md)
 
-`verify:tool-descriptions`、`verify:pi-schemas` 检查公开目录和输入，`verify:vfs` 核验真实资源操作。`verify:tool-result-projections`、`verify:tool-runtime-boundary` 检查模型、回执和日志的入口边界。`verify:tool-lifecycle`、`verify:pi-subagents` 覆盖开始执行后的停止和持久化，`verify:tool-output-ui` 检查展开、预览和部分失败展示。
+`verify:tool-descriptions`、`verify:pi-schemas` 检查公开目录和输入，`verify:vfs` 核验真实资源操作。`verify:tool-result-projections`、`verify:tool-runtime-boundary` 检查模型、回执和日志的入口边界。`verify:tool-lifecycle`、`verify:pi-subagents` 覆盖开始执行后的停止和持久化，`verify:subagent-output` 核对实时与重开会话的子任务过程和分支分页，`verify:tool-output-ui` 检查展开、预览和错误原文。
 
 界面按需展开详情的设计参考渐进披露。 [渐进披露](https://www.nngroup.com/articles/progressive-disclosure/)

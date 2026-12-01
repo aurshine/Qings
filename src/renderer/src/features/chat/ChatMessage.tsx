@@ -7,7 +7,7 @@ import { MarkdownContent } from '../../components/MarkdownContent';
 import { ToolMessage } from './ToolMessage';
 import { attachedChatImages } from './chat-state';
 import { ChatImagePreview } from './ChatImagePreview';
-import { resourceName, type ReadToolPage } from './ToolResourceDetails';
+import { resourceName, type ReadToolPageLoader } from './ToolResourceDetails';
 
 interface ChatMessageProps {
   message: ChatMessageType;
@@ -17,7 +17,7 @@ interface ChatMessageProps {
   versions?: Extract<ChatMessageType, { role: 'user' }>['versions'];
   versionsDisabled?: boolean;
   onSelectVersion?: (branchId: string) => void;
-  loadReadPage?: ReadToolPage;
+  loadReadPage?: ReadToolPageLoader;
 }
 
 
@@ -210,7 +210,7 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({ message, onCopyMessage
         <div className="min-w-0">
           <div className="chat-message-byline">
             <span className="chat-assistant-mark"><Sparkles size={14} aria-hidden="true" /></span>
-            <strong>Qings 写作助手</strong>
+            <strong>Qings</strong>
             <time dateTime={new Date(message.timestamp).toISOString()}>{formatMessageTime(message.timestamp)}</time>
             {message.isStreaming && <span className="flex items-center gap-1 text-xs text-accent"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />生成中</span>}
           </div>

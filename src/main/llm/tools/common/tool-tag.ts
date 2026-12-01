@@ -1,4 +1,4 @@
-import type { ToolPayload } from './tool-result'
+import type { ToolPayload } from '../../../../shared/tool-result'
 
 function attribute(value: unknown): string {
   const text = typeof value === 'object' && value !== null ? JSON.stringify(value) : String(value)

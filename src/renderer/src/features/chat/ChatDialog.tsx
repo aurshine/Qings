@@ -373,6 +373,7 @@ export const ChatDialog: React.FC<ChatDialogProps> = ({
     onActiveSessionChange(session.id);
   }, [session.id, onActiveSessionChange]);
 
+  const toolOccurrences = new Map<string, number>();
   return (
     <div className="chat-workspace flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden text-sm" data-variant={variant}>
       <header className="chat-header">
@@ -410,9 +411,17 @@ export const ChatDialog: React.FC<ChatDialogProps> = ({
           <div className="chat-timeline">
           {session.messages.length === 0 ? (
             <div className="chat-empty"><MessageSquare size={28} aria-hidden="true" /><h2>暂无消息</h2></div>
-          ) : session.messages.map((message) => (
+          ) : session.messages.map((message) => {
+            let key = message.id;
+            if (message.role === 'tool') {
+              // The live message and the saved entry have distinct IDs for the same call.
+              const occurrence = (toolOccurrences.get(message.toolCallId) ?? 0) + 1;
+              toolOccurrences.set(message.toolCallId, occurrence);
+              key = JSON.stringify([rootPath, session.id, message.toolCallId, occurrence]);
+            }
+            return (
               <div
-                key={message.id}
+                key={key}
                 id={`chat-message-${message.id}`}
                 ref={element => {
                   if (element) messageElementsRef.current.set(message.id, element);
@@ -429,8 +438,8 @@ export const ChatDialog: React.FC<ChatDialogProps> = ({
                   versions={message.role === 'user' ? message.versions : undefined}
                   versionsDisabled={isStreaming || branchBusy}
                   onSelectVersion={handleSelectBranch}
-                  loadReadPage={rootPath && session.id && message.role === 'tool' && message.toolName === 'read'
-                    ? (index, offset) => window.electronAPI.chatReadToolText(rootPath, session.id, message.toolCallId, index, offset)
+                  loadReadPage={rootPath && session.id && message.role === 'tool' && (message.toolName === 'read' || message.toolName === 'subagent')
+                    ? (index, offset, childCallId) => window.electronAPI.chatReadToolText(rootPath, session.id, message.toolCallId, index, offset, childCallId)
                     : undefined}
                 />
                 {message.role === 'error' && isChatGPTUsageLimit(message.message) && <ChatGPTUsageLink rootPath={rootPath} />}
@@ -440,7 +449,8 @@ export const ChatDialog: React.FC<ChatDialogProps> = ({
                   </div>
                 )}
               </div>
-            ))}
+            );
+          })}
           </div>
         </div>
 

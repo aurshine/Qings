@@ -4,6 +4,7 @@ import type { ChatToolTextPage } from '../../../../shared/app-contracts';
 
 export type ResultFields = Record<string, unknown>;
 export type ReadToolPage = (index: number, offset: number) => Promise<ChatToolTextPage | null>;
+export type ReadToolPageLoader = (index: number, offset: number, childCallId?: string) => Promise<ChatToolTextPage | null>;
 
 export function resultFields(value: unknown): ResultFields | undefined {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as ResultFields : undefined;
@@ -19,6 +20,13 @@ export function resultItems(value: unknown): ResultFields[] {
 export const resultText = (value: unknown) => typeof value === 'string' ? value : undefined;
 export const resourceName = (path: string) => path.split('/').filter(Boolean).at(-1) || path;
 
+export function ToolError({ code, text }: { code?: string; text: string }) {
+  return <div className="chat-tool-error">
+    {code && <code>{code}</code>}
+    <p>{text}</p>
+  </div>;
+}
+
 export function readRange(item: ResultFields): string {
   if (item.kind === 'directory') return '目录描述';
   const page = resultFields(item.pagination);
@@ -27,7 +35,8 @@ export function readRange(item: ResultFields): string {
   if (typeof offset !== 'number') return '';
   if (typeof total !== 'number' || typeof limit !== 'number') return `从第 ${offset} 行读取`;
   const count = Math.max(0, Math.min(total - offset + 1, limit < 0 ? total : limit));
-  return count ? `第 ${offset}–${offset + count - 1} 行` : '本次未读到正文';
+  return count > 1 ? `第 ${offset}–${offset + count - 1} 行`
+    : count === 1 ? `第 ${offset} 行` : '本次未读到正文';
 }
 
 export function ToolExcerpt({ value, truncated, tone, fetchMore }: {
@@ -75,12 +84,13 @@ function ResultList<T>({ items, render }: { items: T[]; render: (item: T, index:
 
 export function ReadDetails({ result, requests, loadReadPage }: { result: ResultFields; requests: ResultFields[]; loadReadPage?: ReadToolPage }) {
   return <ResultList items={resultItems(result.items)} render={(item, index) => {
-    const error = typeof item.error === 'string';
+    const error = resultText(item.error);
     const path = resultText(item.path) || resultText(requests[index]?.path);
     return <div key={index} className="chat-tool-resource">
-      <div className="chat-tool-resource-heading"><span>{path || '资源'}</span><span>{error ? '读取失败' : readRange(item)}</span></div>
-      {!error && <ToolExcerpt value={resultText(item.text_preview)} truncated={item.text_preview_truncated === true}
-        fetchMore={loadReadPage && (offset => loadReadPage(index, offset))} />}
+      <div className="chat-tool-resource-heading"><span>{path || '资源'}</span><span>{error !== undefined ? '读取失败' : readRange(item)}</span></div>
+      {error !== undefined ? <ToolError code={resultText(item.code)} text={error} />
+        : <ToolExcerpt value={resultText(item.text_preview)} truncated={item.text_preview_truncated === true}
+          fetchMore={loadReadPage && (offset => loadReadPage(index, offset))} />}
     </div>;
   }} />;
 }
@@ -119,8 +129,9 @@ export function SearchDetails({ result, path }: { result: ResultFields; path?: s
       </div>} />
     </div>} />
     {errors.length > 0 && <p className="chat-tool-warning">{errors.length} 个资源未能搜索</p>}
-    <ResultList items={errors} render={(error, index) => <div key={index} className="chat-tool-resource-heading">
-      <span>{resultText(error.path)}</span><span>检索失败</span>
+    <ResultList items={errors} render={(error, index) => <div key={index} className="chat-tool-resource">
+      <div className="chat-tool-resource-heading"><span>{resultText(error.path)}</span><span>检索失败</span></div>
+      <ToolError code={resultText(error.code)} text={resultText(error.message) ?? '未记录失败原因'} />
     </div>} />
   </>;
 }

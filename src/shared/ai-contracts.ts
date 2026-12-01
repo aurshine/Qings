@@ -1,5 +1,6 @@
 import type { ProjectRef } from './project-ref'
 import type { ReasoningEffort } from './model-catalog'
+import type { SubagentStep } from './app-contracts'
 
 interface ChatTextContent { type: 'text'; text: string }
 type ChatStopReason = 'pending' | 'stop' | 'length' | 'toolUse' | 'error' | 'aborted' | 'deferred'
@@ -53,7 +54,8 @@ export type AgentRunPhase = 'reading' | 'modifying' | 'waiting_author' | 'finali
 type ChatModelEvent =
   | { type: 'message_update'; assistantMessageEvent: { type: 'text_delta' | 'thinking_delta'; delta: string } }
   | { type: 'tool_execution_start'; toolName: string; toolCallId: string; args: Record<string, unknown> }
-  | { type: 'tool_execution_end'; toolCallId: string; isError: boolean; result: { content: ChatTextContent[]; details?: unknown } }
+  | { type: 'subagent_step'; toolCallId: string; step: SubagentStep }
+  | { type: 'tool_execution_end'; toolCallId: string; isError: boolean; result: { content: ChatTextContent[]; details?: unknown; subagentSteps?: SubagentStep[] } }
   | { type: 'compaction_start' }
 export type ChatStreamChunk =
   | { type: 'session_event'; event: ChatModelEvent; presentation?: { toolDisplayName?: string; toolDescription?: string } }

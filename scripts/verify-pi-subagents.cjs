@@ -107,10 +107,14 @@ async function main() {
     assert.deepEqual(Object.keys(tool.parameters.properties).sort(),['agent','task'])
     assert.deepEqual([...tool.parameters.required].sort(),['agent','task'])
     assert.equal(tool.parameters.additionalProperties,false)
-    let result=await tool.execute('single',{agent:queryRole,task:'single'},undefined,undefined,ctx)
+    const updates = []
+    let result=await tool.execute('single',{agent:queryRole,task:'single'},undefined,update => updates.push(update.details.subagentStep),ctx)
     assert.equal(result.details.receipt.ok, true)
     assert.equal(result.details.receipt.data.agent, queryRole)
     assert.match(result.content[0].text,/evidence/)
+    assert.deepEqual(updates.map(step => [step.toolCallId, step.status]), [['read', 'running'], ['read', 'success']])
+    assert.deepEqual(result.details.subagent.steps, updates.slice(-1))
+    assert.deepEqual(result.details.subagent.reads, [{ toolCallId: 'read', items: ['project evidence'] }])
     assert.equal(modelCalls,2);assert.equal(usage,24)
     for (const scenario of ['invalid', 'unknown']) {
       mode = scenario
@@ -129,9 +133,23 @@ async function main() {
     assert.equal(result.details.receipt.data.report === largeReport + '\nFINAL BLOCK', true, 'Real CLI corrupted the full Unicode report')
     assert.ok(result.content[0].text.endsWith('FINAL BLOCK</qings_report>\n</qings_subagent>'))
     assert.ok(Buffer.byteLength(result.content[0].text,'utf8') > 50*1024)
-    mode='failure';await assert.rejects(tool.execute('failure',{agent:queryRole,task:'x'},undefined,undefined,ctx), error => /model failed/.test(error.message) && /阶段核查发现伤口矛盾/.test(error.message))
-    mode='empty-failure';await assert.rejects(tool.execute('empty-failure',{agent:queryRole,task:'x'},undefined,undefined,ctx), error => error.message === 'model failed\n\n阶段报告：\n阶段核查发现伤口矛盾\n待继续核对第二章')
-    mode='cancel';const controller=new AbortController();const ready=new Promise(resolve=>{begun=resolve});const pending=tool.execute('cancel',{agent:queryRole,task:'x'},controller.signal,undefined,ctx);await ready;controller.abort();await assert.rejects(pending,/aborted/)
+    mode = 'failure'
+    const failure = await tool.execute('failure', { agent: queryRole, task: 'x' }, undefined, undefined, ctx)
+    assert.equal(failure.isError, true)
+    assert.match(failure.content[0].text, /model failed[\s\S]*阶段核查发现伤口矛盾/)
+    mode = 'empty-failure'
+    const emptyFailure = await tool.execute('empty-failure', { agent: queryRole, task: 'x' }, undefined, undefined, ctx)
+    assert.equal(emptyFailure.isError, true)
+    assert.equal(emptyFailure.content[0].text, 'model failed\n\n阶段报告：\n阶段核查发现伤口矛盾\n待继续核对第二章')
+    mode = 'cancel'
+    const controller = new AbortController()
+    const ready = new Promise(resolve => { begun = resolve })
+    const pending = tool.execute('cancel', { agent: queryRole, task: 'x' }, controller.signal, undefined, ctx)
+    await ready
+    controller.abort()
+    const cancelled = await pending
+    assert.equal(cancelled.isError, true)
+    assert.match(cancelled.content[0].text, /aborted/)
     mode='normal'
     await pool.edit('/fiction/chapter.md', '原始正文')
     const turn = runtime.beginTurnChanges(root, 'delegated-edit')

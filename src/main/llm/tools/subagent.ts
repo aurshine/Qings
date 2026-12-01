@@ -1,10 +1,11 @@
 import type { TObject } from 'typebox'
 import type { ToolDefinition, ExtensionAPI } from '@earendil-works/pi-coding-agent'
-import { projectToolResult, toolSuccess, type ToolPayload } from './common/tool-result'
+import { projectToolResult, toolSuccess } from './common/tool-result'
 import { projectResourceError } from './common/resource-projection'
 import registerSubagent from '../subagents/upstream/index'
 import { withSubagentRuntime } from '../subagents/subagent-runtime'
 import { renderToolDescription } from './common/tool-description-loader'
+import type { SubagentTrace } from '../../../shared/tool-result'
 
 export function createSubagentTool(options: Parameters<typeof withSubagentRuntime>[0]): ToolDefinition<TObject> | undefined {
   let tool: ToolDefinition<TObject> | undefined
@@ -16,7 +17,15 @@ export function createSubagentTool(options: Parameters<typeof withSubagentRuntim
     execute: async (id, params, signal, update, ctx) => {
       try {
         const result = await subagent(registered, options, id, params, signal, update, ctx)
-        return projectToolResult(toolSuccess('subagent', id, result.details as ToolPayload))
+        const { agent, report, subagent: trace } = result.details as { agent: string; report: string; subagent: SubagentTrace }
+        if (result.isError) {
+          // The Pi boundary turns this diagnostic into the same receipt used for any failed call.
+          const diagnostic = result.content[0]
+          const text = projectResourceError(new Error(diagnostic?.type === 'text' ? diagnostic.text : ''), options.context).message
+          return { isError: true, content: [{ type: 'text', text }], details: { subagent: trace } }
+        }
+        const success = projectToolResult(toolSuccess('subagent', id, { agent, report }))
+        return { ...success, details: { ...success.details, subagent: trace } }
       } catch (error) { throw projectResourceError(error, options.context) }
     },
   }

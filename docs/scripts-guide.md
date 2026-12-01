@@ -41,7 +41,7 @@
 | 辅助模型路由、标题生成、委派、用量归属 | `verify:pi-model-requests`、`verify:model-transports`、`verify:pi-subagents`、`verify:pi-conversation`、`verify:token-usage` |
 | AI 设置布局、页内服务商详情、模型表单 | `verify:model-management-ui`、`verify:ui-system` |
 | 提示装配、工具目录、子 Agent | `verify:system-messages`、`verify:pi-conversation`、`verify:pi-schemas`、`verify:tool-descriptions`、`verify:subagent-config`、`verify:pi-subagents`、`verify:subagent-output`。检查模型请求可用 `export:system-prompt`，评估 Skill 选用可用 `evaluate:skill-routing`。 |
-| 工具结果、停止边界、本轮文件差异及撤回 | `verify:tool-lifecycle`、`verify:tool-runtime-boundary`、`verify:tool-result-projections`、`verify:tool-output-ui`、`verify:manuscript-diff-ui`、`verify:vfs`。撤回检查涵盖确认、冲突反馈、目录声明、未保存草稿、批量提交失败和状态持久化。 |
+| 工具结果、停止边界、本轮文件差异及撤回 | `verify:tool-lifecycle`、`verify:tool-runtime-boundary`、`verify:tool-result-projections`、`verify:subagent-output`、`verify:tool-output-ui`、`verify:manuscript-diff-ui`、`verify:vfs`。撤回检查涵盖确认、冲突反馈、目录声明、未保存草稿、批量提交失败和状态持久化。 |
 | Windows 打包、更新与发布 | `verify:windows-installer`、`verify:app-update`、`verify:app-update-ui`、`verify:installer-paths`、`verify:github-release`、`verify:packaged-dependencies`、`verify:fuses`、`verify:branding`、`verify:velopack-engine` |
 
 - **架构改动**运行 `verify:module-boundaries`、`verify:source-reachability`、`verify:current-protocols` 和 `verify:trusted-ipc`，分别检查模块依赖、源码入口可达性、当前协议与可信 IPC。

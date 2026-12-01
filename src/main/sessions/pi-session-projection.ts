@@ -7,18 +7,27 @@ import { formatDiagnosticMessage, redactDiagnostic } from '../../shared/diagnost
 import { loadChatImageAttachment } from './chat-image-assets'
 import { indexChatImages } from './chat-image-references'
 import type { InputMetadata } from './chat-input-schema'
-import type { ToolPayload, ToolResult } from '../llm/tools/common/tool-result'
+import type { ToolResultDetails } from '../../shared/tool-result'
 
 /** Read the exact recorded result on the active branch without consulting project files. */
-export function readRecordedToolText(manager: SessionManager, toolCallId: string, index: number, offset: number): ChatToolTextPage | null {
+export function readRecordedToolText(manager: SessionManager, toolCallId: string, index: number, offset: number, childCallId?: string): ChatToolTextPage | null {
   if (typeof toolCallId !== 'string' || !toolCallId.length || !Number.isSafeInteger(index) || index < 0 || !Number.isSafeInteger(offset) || offset < 0) return null
+  if (childCallId !== undefined && (typeof childCallId !== 'string' || !childCallId.length)) return null
   const entry = manager.getBranch().findLast(item => item.type === 'message' && item.message.role === 'toolResult'
-    && item.message.toolName === 'read' && item.message.toolCallId === toolCallId && !item.message.isError)
+    && item.message.toolCallId === toolCallId && (childCallId === undefined
+      ? item.message.toolName === 'read' && !item.message.isError
+      : item.message.toolName === 'subagent'))
   if (entry?.type !== 'message' || entry.message.role !== 'toolResult') return null
-  const receipt = (entry.message.details as { receipt?: ToolResult<ToolPayload> } | undefined)?.receipt
-  const item = receipt?.ok && receipt.tool_name === 'read' && Array.isArray(receipt.data?.items) ? receipt.data.items[index] : undefined
-  if (!item || typeof item.text !== 'string' || typeof item.error === 'string' || offset > item.text.length) return null
-  return toolTextPage(item.text, offset)
+  const details = entry.message.details as ToolResultDetails | undefined
+  let text: unknown
+  if (childCallId !== undefined) {
+    text = details?.subagent?.reads.find(read => read.toolCallId === childCallId)?.items[index]
+  } else {
+    const receipt = details?.receipt
+    const item = receipt?.ok && receipt.tool_name === 'read' && Array.isArray(receipt.data?.items) ? receipt.data.items[index] : undefined
+    if (item && typeof item.error !== 'string') text = item.text
+  }
+  return typeof text === 'string' && offset <= text.length ? toolTextPage(text, offset) : null
 }
 
 function userEntries(entries: SessionEntry[]) {
@@ -112,7 +121,7 @@ function projectBranchMessages(all: SessionEntry[], branch: SessionEntry[], root
           role: block.type === 'text' ? 'assistant' : 'thinking', content: block.type === 'text' ? block.text : block.thinking, timestamp, isStreaming: false })
         if (block.type === 'toolCall') {
           const tool: Extract<ChatMessage, { role: 'tool' }> = { id: entry.id + '-' + index, role: 'tool', toolName: block.name,
-            toolCallId: block.id, input: structuredClone(block.arguments), status: running ? 'running' : 'error', error: running ? undefined : '运行已中断，未收到工具完成记录', timestamp }
+            toolCallId: block.id, input: structuredClone(block.arguments), status: running ? 'running' : 'error', error: running ? undefined : '执行中断，未收到工具回执', timestamp }
           tools.set(block.id, tool); messages.push(tool)
         }
       })
@@ -126,7 +135,13 @@ function projectBranchMessages(all: SessionEntry[], branch: SessionEntry[], root
         tool.status = message.isError ? 'error' : 'success'
         tool.output = message.content.filter(block => block.type === 'text').map(block => block.text).join('\n')
         tool.error = message.isError ? (message.details as { receipt?: { data?: string } })?.receipt?.data ?? tool.output : undefined
-        tool.displayDetails = toolDetails.get(entry.id) ?? (message.details === undefined ? undefined : JSON.stringify(toolDisplayDetails(message.details)))
+        const nativeDisplay = () => message.details === undefined ? undefined : JSON.stringify(toolDisplayDetails(message.details))
+        if (message.toolName === 'subagent') {
+          tool.displayDetails = nativeDisplay()
+          tool.subagentSteps = (message.details as ToolResultDetails | undefined)?.subagent?.steps
+        } else {
+          tool.displayDetails = toolDetails.get(entry.id) ?? nativeDisplay()
+        }
       }
     }
   }

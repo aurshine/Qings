@@ -63,8 +63,8 @@ export class ConversationSession {
     return display
   }
 
-  readToolText(toolCallId: string, index: number, offset: number) {
-    return readRecordedToolText(this.manager, toolCallId, index, offset)
+  readToolText(toolCallId: string, index: number, offset: number, childCallId?: string) {
+    return readRecordedToolText(this.manager, toolCallId, index, offset, childCallId)
   }
 
   async setTitle(rawTitle: string) {
@@ -149,7 +149,9 @@ export class ConversationSession {
   }
 
   private observe(event: AgentSessionEvent): void {
-    if (event.type === 'tool_execution_end' && event.result.details !== undefined) this.toolDetails.set(event.toolCallId, JSON.stringify(toolDisplayDetails(event.result.details)))
+    if (event.type === 'tool_execution_end' && event.toolName !== 'subagent' && event.result.details !== undefined) {
+      this.toolDetails.set(event.toolCallId, JSON.stringify(toolDisplayDetails(event.result.details)))
+    }
   }
 
   async finish(status: AgentRunStatus, failureMessage?: string): Promise<void> {

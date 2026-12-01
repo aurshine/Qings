@@ -95,9 +95,12 @@ export interface ToolMessageUi {
   output?: string
   error?: string
   displayDetails?: string
+  subagentSteps?: SubagentStep[]
   durationMs?: number
   timestamp: number
 }
+
+export type SubagentStep = Omit<ToolMessageUi, 'subagentSteps'> | { role: 'assistant'; id: string; content: string }
 
 export interface ChatToolTextPage {
   text: string

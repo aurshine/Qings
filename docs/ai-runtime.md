@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | `chat`、`abortChat`、`hasRunningChats` | 授权项目、当前用户轮次、模型标识与事件回调。停止等待已启动任务和收尾 | `conversation/chat-run.ts` |
 | `listChatSessions`、`loadChatSession`、`setChatSessionTitle`、`deleteChatSession` | 项目及会话 ID，返回会话摘要、展示快照或操作结果 | `conversation/index.ts` 和 `sessions/` |
-| `readChatToolText` | 项目、会话和工具调用 ID、读取结果项序号、文本偏移。分页返回当前会话分支中该次读取记录的原文 | `conversation/index.ts` 和 `sessions/pi-session-projection.ts` |
+| `readChatToolText` | 项目、会话和工具调用 ID、读取结果项序号、文本偏移，以及可选的子步骤调用 ID。分页返回当前分支中该次读取记录的原文 | `conversation/index.ts` 和 `sessions/pi-session-projection.ts` |
 | `forkChatBranch`、`selectChatBranch` | 当前用户消息的原生 ID 或目标分支 ID，返回所选分支的展示快照 | `conversation/conversation-session.ts` |
 | `saveChatAssets` | 绑定项目和会话的上传图片 | `sessions/chat-session-store.ts`、`sessions/chat-image-assets.ts` |
 | `generateChatTitle` | 首条用户输入和当前对话模型标识，经辅助模型路由返回有效标题或失败诊断 | `conversation/model-requests.ts` |

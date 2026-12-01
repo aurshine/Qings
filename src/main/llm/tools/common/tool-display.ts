@@ -1,6 +1,7 @@
 import type { ResourceChange as ResourceChangedPayload } from '../../../../shared/project-ref'
 import type { AgentToolResult } from '@earendil-works/pi-agent-core'
-import { projectToolResult, toolSuccess, type ToolPayload } from './tool-result'
+import { projectToolResult, toolSuccess } from './tool-result'
+import type { ToolPayload } from '../../../../shared/tool-result'
 
 type RecordValue = Record<string, unknown>
 type Presenter = (data: RecordValue) => RecordValue

@@ -1,13 +1,8 @@
 import type { AgentToolResult } from '@earendil-works/pi-agent-core'
 import { compactToolDetails } from '../../../../shared/tool-display'
+import type { ToolPayload, ToolResult, ToolResultDetails } from '../../../../shared/tool-result'
 import { create_tag } from './tool-tag'
 
-export type ToolResult<T> =
-  | { ok: true; tool_name: string; tool_id: string; data: T }
-  | { ok: false; tool_name: string; tool_id: string; data: string }
-
-export type ToolPayload = Record<string, unknown>
-interface ToolResultDetails { receipt: ToolResult<ToolPayload>; display: unknown }
 export const TOOL_RESULT_TAGS: Record<string, string> = {
   read: 'qings_read', edit: 'qings_edit', write: 'qings_write',
   move: 'qings_move', search: 'qings_search', subagent: 'qings_subagent',

@@ -1,7 +1,8 @@
 import type { Agent, AgentEvent, AgentToolResult } from '@earendil-works/pi-agent-core'
 import { segments } from '../../project/vfs'
 import { projectResourceError } from '../tools/common/resource-projection'
-import { projectToolResult, toolFailure, TOOL_RESULT_TAGS, type ToolPayload, type ToolResult } from '../tools/common/tool-result'
+import { projectToolResult, toolFailure, TOOL_RESULT_TAGS } from '../tools/common/tool-result'
+import type { ToolPayload, ToolResult, ToolResultDetails } from '../../../shared/tool-result'
 import { create_tag } from '../tools/common/tool-tag'
 
 type Boundary = { processEvents(event: AgentEvent): Promise<void> }
@@ -10,7 +11,7 @@ function failureText(text: string, rootPath: string): string {
   return projectResourceError(new Error(text), { rootPath }).message
 }
 
-export function projectToolFailure(name: string, id: string, text: string, rootPath: string, available: string[], args?: ToolPayload): AgentToolResult<unknown> {
+export function projectToolFailure(name: string, id: string, text: string, rootPath: string, available: string[], args?: ToolPayload): AgentToolResult<ToolResultDetails> {
   const facts: ToolPayload = {}
   const target = name === 'read' ? (Array.isArray(args?.requests) && args.requests.length === 1 ? args.requests[0] as ToolPayload : undefined) : args
   if (typeof target?.path === 'string') try { segments(target.path); facts.path = target.path } catch { /* Invalid addresses are not reliable facts. */ }
@@ -42,7 +43,10 @@ export function installPiToolResultBoundary(target: Agent, rootPath: string): ()
       const source = event.result.details as ToolPayload | undefined
       let projected: AgentToolResult<unknown> | undefined
       if (event.isError && (known || !available.includes(event.toolName))) {
-        projected = projectToolFailure(event.toolName, event.toolCallId, text, rootPath, available, state.args.get(event.toolCallId))
+        const failure = projectToolFailure(event.toolName, event.toolCallId, text, rootPath, available, state.args.get(event.toolCallId))
+        const trace = event.toolName === 'subagent' ? (source as Partial<ToolResultDetails> | undefined)?.subagent : undefined
+        if (trace) failure.details.subagent = trace
+        projected = failure
       } else if (!event.isError && known && source?.receipt) {
         const receipt = source.receipt as ToolResult<ToolPayload>
         // Bridge transport IDs do not replace the native model call identity.
