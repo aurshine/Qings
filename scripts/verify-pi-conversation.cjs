@@ -192,13 +192,13 @@ async function main() {
     const initial = lastPrompt()
     for (const value of ['Project first', 'Memory first', 'Catalog first']) assert.ok(initial.includes(value), value)
     assert.deepEqual(Array.from(initial.matchAll(/^## (.+)$/gm), match => match[1]), [
-      '身份与目标', '本轮任务与交付边界', '作品依据与冲突处理', '幕后企划', '正文写作与审阅',
-      'Skill 与长期记忆', '工具与交付约定', '会话初始环境',
+      '身份与目标', '作品资源', '任务理解与资料获取', '幕后企划', '正文创作与修订',
+      'Skill', '长期记忆', '工具与交付约定', '当前项目记忆',
     ])
-    assert.match(initial, /^## Skill 与长期记忆\n[\s\S]*?\n<skills>\n[\s\S]*?\n<available_skills>\n[\s\S]*?\n<\/skills>\n\n### 长期记忆$/m)
-    assert.match(initial, /^## 工具与交付约定\n\n<cwd>\n\/\n<\/cwd>$/m)
-    assert.equal(Array.from(initial.matchAll(/^<(skills|cwd)>$/gm)).length, 2, 'Pi appended duplicate sections')
-    assert.doesNotMatch(initial, /^<qings_(?:skill_catalog|tool_context)\/>$|<name>fiction-style-analysis<\/name>/m)
+    assert.match(initial, /^## Skill\n\n<skills>\n[\s\S]*?\n<available_skills>[\s\S]*?\n<\/skills>\n\n## 长期记忆$/m)
+    assert.match(initial, /\n## 当前项目记忆\n\n<project_memory>\nMemory first\n<\/project_memory>$/)
+    assert.equal(Array.from(initial.matchAll(/^<skills>$/gm)).length, 1, 'Pi appended duplicate Skill sections')
+    assert.doesNotMatch(initial, /^<cwd>|^<qings_\w+\/>$|<name>fiction-style-analysis<\/name>/m)
     assert.ok(pi.getCurrentTools(calls.at(-1).context.messages).some(tool => tool.name === 'read' && tool.parameters.properties.requests), 'Tool schema must still reach the model')
     assert.doesNotMatch(initial, /active_file_path|\/fiction\/first\.md/)
     const modelSelection = calls.at(-1).context.messages.findLast(message => message.role === 'user')
@@ -236,16 +236,15 @@ async function main() {
     ;(await runtime.ConversationSession.open(root, 'prompt-snapshot-new')).releaseRuntime()
 
     const legacy = await runtime.ConversationSession.open(root, 'legacy-prompt')
-    const savedLegacyText = 'Saved writing rules\n\n<runtime_context>\n\n<project_memory description="/memory/memory.md 完整内容。">\nLegacy memory\n</project_memory>\n\n</runtime_context>'
+    const savedLegacyText = 'Saved writing rules\n\n<qings_tool_context/>\n\n<runtime_context>\n\n<project_memory description="/memory/memory.md 完整内容。">\nLegacy memory\n</project_memory>\n\n</runtime_context>'
     legacy.manager.appendCustomEntry('qings.system_prompt', {
       text: savedLegacyText,
       skills: [],
     })
     legacy.manager.appendMessage({ role: 'system', content: '', sections: { preamble: savedLegacyText }, timestamp: Date.now() })
     assert.equal((await send(runtime, 'legacy-prompt', 'legacy-refresh')).error, undefined)
-    assert.match(lastPrompt(), /Saved writing rules[\s\S]*<project_memory>\nMemory written in turn\n<\/project_memory>$/)
-    assert.doesNotMatch(lastPrompt(), /Legacy memory/)
-    assert.equal(lastPrompt().match(/^<project_memory\b/gm).length, 1)
+    assert.match(lastPrompt(), /^Saved writing rules/)
+    assert.doesNotMatch(lastPrompt(), /Legacy memory|Memory written in turn|<project_memory\b|<cwd>|<qings_tool_context\/>/)
     assert.doesNotMatch(JSON.stringify(calls.at(-1).context.messages.filter(message => message.role === 'system')), /Legacy memory/)
     legacy.releaseRuntime()
 

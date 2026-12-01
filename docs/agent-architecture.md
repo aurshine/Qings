@@ -4,10 +4,10 @@
 
 | 组成 | 当前权限与职责 |
 | --- | --- |
-| `prompts/main-agent.md` | 主会话依次声明身份、任务与交付边界、作品依据、幕后企划、正文写作与审阅、Skill 与记忆、工具约定、初始环境 |
+| `prompts/main-agent.md` | 声明主会话的创作职责、作品资源、工具约定和动态内容的占位符 |
 | `prompts/chat-title.md` | 标题生成模板。由 `model-requests.ts` 将转义的输入填入单条用户消息并限定输入、输出和期限 |
-| `src/main/llm/prompt-composer.ts` | 填入会话初始项目名，准备 Skill 与工具环境插入点，转义项目数据并识别旧快照中的记忆块 |
-| `src/main/llm/runtime/pi-agent-runtime.ts` | 用 Pi 扩展组装 Skill 目录、虚拟工作目录和本轮记忆简报，供实际模型请求使用 |
+| `src/main/llm/prompt-composer.ts` | 填入会话初始项目名，保留 Skill 与记忆的轮次占位符，并转义项目数据 |
+| `src/main/llm/runtime/pi-agent-runtime.ts` | 在主会话模型请求中按模板位置展开 Skill 目录与本轮记忆简报 |
 | `resources/ai/runtime.yaml`、`resources/ai/tools.yaml` | 工具目录的定位、名称、启用状态、分类和分区范围 |
 | `resources/ai/tool-descriptions/`、`src/main/llm/tools/` | 调用说明、参数 schema、执行授权、结果投影与提交 |
 | `resources/ai/skills/` | 内置任务方法、按需加载的资料与模型输入格式 |
@@ -18,7 +18,7 @@
 
 主提示按任务决定取证范围。续写、剧情推演和审阅分别跟踪幕后真相、角色认知、读者认知和叙事视角，非线性叙事同时定位故事时点与阅读位置。局部文句处理使用选区和必要上下文，保留原有动机、事件结果、伏笔及视角。专项任务依据当前交付选择 Skill。主会话主动维护有跨会话价值的项目记忆，遵从本轮只读和不保存要求。 [项目长期记忆](memory-design.md)
 
-主模板的 `{skillCatalog}` 和 `{toolContext}` 分别放在「Skill 与长期记忆」和「工具与交付约定」。Pi 的 `before_agent_start` 扩展在请求文本中就地加入经 Pi 格式化的 Skill 目录与虚拟工作目录 `/`，并将本轮非空记忆简报作为独立段落提供。会话日志继续保存 Pi 的结构化段落，用于重放及分类估算。工具定义和参数继续由 Pi 作为工具声明送给模型。无插入点的会话快照沿用 Pi 默认的 Skill 和工作目录位置。
+主模板以 `{currentProjectName}`、`{skillCatalog}` 和 `{memory}` 声明动态内容的位置。项目名在创建快照时填入。Pi 的 `before_agent_start` 扩展在请求前填入 Skill 目录和本轮记忆。主会话请求使用替换后的模板正文，工具名称、说明和参数作为工具声明发送。Pi 日志保留结构化段落，用于重放和分类估算。
 
 ## Skill 生命周期
 

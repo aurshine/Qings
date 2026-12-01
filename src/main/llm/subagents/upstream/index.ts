@@ -115,8 +115,8 @@ export default function registerSubagent(pi: ExtensionAPI) {
     label: 'Subagent',
     description: '将范围明确的独立任务委派给可用的专业角色，按角色目录选择并交接必要材料。',
     parameters: Type.Object({
-      agent: Type.String({ minLength: 1, description: `专业角色名称。可用角色：${formatAgentList(agents)}。` }),
-      task: Type.String({ minLength: 1, description: '目标、范围、预期产出与必要的项目虚拟路径。子任务不继承当前历史、记忆、图片或已加载的 Skills；传入所需摘录、叙事截止、作者决定和方法资料。需要保存资源时给出获授权的目标与范围。' }),
+      agent: Type.String({ minLength: 1, description: `选择与任务目标及预期产出匹配的专业角色。${formatAgentList(agents)}。` }),
+      task: Type.String({ minLength: 1, description: '描述子任务的目标、范围、预期产出、必要的项目虚拟路径及约束。子任务不继承主会话的对话历史、记忆、图片或已加载的 Skills。传入执行任务所需的内容摘录、故事时点、信息揭示边界、作者已确认的决定与必要的方法资料。需要写入资源时，明确已获授权的目标、修改范围及预期产物。' }),
     }, { additionalProperties: false }),
     async execute(_id, params, signal, onUpdate, context) {
       const agent = agents.find(item => item.name === params.agent)

@@ -50,7 +50,7 @@
 
 ## 离线提示导出与本机模型评测
 
-运行 `npm run export:system-prompt` 以离线模拟请求检查实际装配的系统提示和工具声明。默认使用内置 Skills、空项目记忆，输出到 `out/prompt-export/`。其中 `full-prompt.md` 便于阅读，`request-context.json` 保留捕获的请求上下文。使用 `--out`、`--project-name`、`--memory-file` 和 `--input` 可指定输出目录、项目名、记忆文件和本轮输入。
+运行 `npm run export:system-prompt` 以离线模拟请求导出实际装配的系统提示和工具声明。提示装配的自动验证由 `verify:system-messages` 等专用命令执行。导出默认使用内置 Skills、空项目记忆，输出到 `out/prompt-export/`。其中 `full-prompt.md` 便于阅读，`request-context.json` 保留捕获的请求上下文。使用 `--out`、`--project-name`、`--memory-file` 和 `--input` 可指定输出目录、项目名、记忆文件和本轮输入。
 
 `npm run evaluate:memory` 与 `npm run evaluate:skill-routing` 使用合成项目调用本机模型。先设置 `QINGS_MEMORY_EVAL_URL` 为本机回环服务的 `/v1` 地址，再设置 `QINGS_MEMORY_EVAL_MODEL` 为模型 ID。命令默认运行整套用例，可在 `--` 后传一个用例 ID，或用 `--baseline-dir <目录>` 对照含 `prompts/` 和 `ai/` 的改动前快照。两套命令均支持 `-- --help`。
 

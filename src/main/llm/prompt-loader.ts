@@ -1,13 +1,13 @@
 import { readFileSync, existsSync } from 'fs'
 import { join } from 'path'
 
-// Only whole-line slots are interpolated; inserted text is never parsed again.
+// Resolve declared slots in one pass. Unknown inline braces can appear in examples.
 export function renderPrompt(content: string, variables: Record<string, string>, name = 'inline'): string {
-  return content.replace(/^([ \t]*)\{(\w+)\}[ \t]*$/gm, (_match, _indent, key: string) => {
-    if (!Object.prototype.hasOwnProperty.call(variables, key)) {
-      throw new Error(`Prompt ${name} is missing variable: ${key}`)
-    }
-    return variables[key]
+  return content.replace(/^[ \t]*\{(\w+)\}[ \t]*$|\{(\w+)\}/gm, (match, wholeLine: string | undefined, inline: string) => {
+    const key = wholeLine ?? inline
+    if (Object.prototype.hasOwnProperty.call(variables, key)) return variables[key]
+    if (wholeLine) throw new Error(`Prompt ${name} is missing variable: ${key}`)
+    return match
   })
 }
 

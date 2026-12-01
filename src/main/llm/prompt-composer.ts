@@ -2,9 +2,9 @@ import { getPromptLoader, type PromptLoader } from './prompt-loader'
 
 // These markers are introduced by the bundled template. Escaped project data
 // cannot introduce another insertion point in the assembled prompt.
-const ROOT_PROMPT_SLOTS = {
+export const ROOT_PROMPT_SLOTS = {
   skillCatalog: '<qings_skill_catalog/>',
-  toolContext: '<qings_tool_context/>',
+  memory: '<qings_memory/>',
 }
 
 export function escapePromptData(value: string): string {
@@ -25,11 +25,13 @@ export async function buildRootPrompt(
   })
 }
 
-export function withoutFrozenProjectMemory(prompt: string): string {
-  return prompt.replace(/^<project_memory description="\/memory\/memory\.md 完整内容。">\n[\s\S]*?^<\/project_memory>\n\n?/m, '')
+export function withoutRetiredPromptSections(prompt: string): string {
+  return prompt
+    .replace(/^<qings_tool_context\/>(?:\n\n?|$)/m, '')
+    .replace(/^<project_memory description="\/memory\/memory\.md 完整内容。">\n[\s\S]*?^<\/project_memory>\n\n?/m, '')
 }
 
 export function placeRootPromptSections(prompt: string, sections?: typeof ROOT_PROMPT_SLOTS): string {
-  return prompt.replace(/^<(qings_skill_catalog|qings_tool_context)\/>$/gm, (_marker, slot: string) =>
-    (slot === 'qings_skill_catalog' ? sections?.skillCatalog : sections?.toolContext) ?? '')
+  return prompt.replace(/<(qings_skill_catalog|qings_memory)\/>/g, marker =>
+    (marker === ROOT_PROMPT_SLOTS.memory ? sections?.memory : sections?.skillCatalog) ?? '').trim()
 }
