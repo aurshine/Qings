@@ -9,6 +9,10 @@ export async function loadChatSession(root: string, sessionId: string): Promise<
   return (await ConversationSession.open(root, sessionId)).load()
 }
 
+export async function readChatToolText(root: string, sessionId: string, toolCallId: string, index: number, offset: number) {
+  return (await ConversationSession.open(root, sessionId)).readToolText(toolCallId, index, offset)
+}
+
 export async function forkChatBranch(root: string, sessionId: string, userId: string): Promise<ChatSession> {
   return (await ConversationSession.open(root, sessionId)).fork(userId)
 }

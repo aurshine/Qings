@@ -34,8 +34,10 @@ createRoot(document.getElementById('root')).render(<main style={{ padding: 20, h
 buildSync({ stdin: { contents: source, resolveDir: root, loader: 'tsx' }, bundle: true, loader: { '.css': 'empty' }, jsx: 'automatic', platform: 'browser', format: 'iife', outfile: path.join(temporary, 'fixture.js'), define: { 'process.env.NODE_ENV': '"production"' } })
 const assetDir = path.join(root, 'out/renderer/assets')
 const styleFile = fs.readdirSync(assetDir).find(name => /^index-.*\.css$/.test(name))
-assert.ok(styleFile, 'Run build before verifying message UI')
-fs.writeFileSync(path.join(temporary, 'index.html'), `<html><head><meta charset="utf-8"><link rel="stylesheet" href="${pathToFileURL(path.join(assetDir, styleFile))}"></head><body><div id="root"></div><script src="fixture.js"></script></body></html>`)
+const chatStyle = fs.readdirSync(assetDir).find(name => /^ChatDialog-.*\.css$/.test(name))
+assert.ok(styleFile && chatStyle, 'Run build before verifying message UI')
+const links = [styleFile, chatStyle].map(name => `<link rel="stylesheet" href="${pathToFileURL(path.join(assetDir, name))}">`).join('')
+fs.writeFileSync(path.join(temporary, 'index.html'), `<html><head><meta charset="utf-8">${links}</head><body><div id="root"></div><script src="fixture.js"></script></body></html>`)
 app.whenReady().then(async () => {
   let window
   try {

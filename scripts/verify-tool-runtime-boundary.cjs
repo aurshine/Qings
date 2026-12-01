@@ -23,11 +23,12 @@ async function main() {
     assert.equal(JSON.parse(fs.readFileSync(installed, 'utf8')).version, '1.3.0', 'Re-audit the CLI dependency boundary before upgrading Pi')
   }
   const { SessionManager } = await import('@earendil-works/pi-coding-agent')
-  const runtime = await loadPiFixture("export { runPiSession } from './src/main/llm/runtime/pi-agent-runtime'; export { projectToolResult, toolSuccess } from './src/main/llm/tools/common/tool-result';", 'tool-boundary')
+  const runtime = await loadPiFixture("export { runPiSession } from './src/main/llm/runtime/pi-agent-runtime'; export { projectToolResult, toolSuccess } from './src/main/llm/tools/common/tool-result'; export { readRecordedToolText } from './src/main/sessions/pi-session-projection';", 'tool-boundary')
   const fixture = await modelFixture()
   fixture.descriptor.contextWindow = 128000
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'qings-tool-boundary-'))
   const input = { role: 'user', content: 'boundary', timestamp: Date.now() }
+  const readBody = 'raw\r\n"quote"\\tail' + '正文'.repeat(5000)
   const parameters = { type: 'object', properties: { offset: { type: 'integer', minimum: 1 } }, required: ['offset'], additionalProperties: false }
   try {
     for (const scenario of ['success', 'unknown', 'unavailable', 'invalid', 'exception', 'truncated', 'blocked']) {
@@ -46,7 +47,7 @@ async function main() {
         execute: async () => {
           executes++
           if (scenario === 'exception') throw new Error(`fixture execution failed: ${root}/.Qings/private.json\nno changes committed\napi_key=sk-fixture1234567890\nAuthorization: Bearer credential-value`)
-          return runtime.projectToolResult(runtime.toolSuccess('read', id, { items: [{ kind: 'file', path: '/fiction/test.md', pagination: { offset: 1, limit: 2, total: 1, reached_end: true }, text: 'raw\r\n"quote"\\tail' }] }), { summary: 'read' })
+          return runtime.projectToolResult(runtime.toolSuccess('read', id, { items: [{ kind: 'file', path: '/fiction/test.md', pagination: { offset: 1, limit: 2, total: 1, reached_end: true }, text: readBody }] }))
         } }]
       try {
         await runtime.runPiSession(model, '', input, scenario === 'unavailable' ? [] : tools, event => {
@@ -92,7 +93,17 @@ async function main() {
           assert.equal(JSON.stringify(reopened).includes('credential-value'), false)
         }
         assert.equal(JSON.stringify(request.content).includes('receipt'), false, 'details leaked into model content')
-        if (scenario === 'success') assert.equal(request.content[0].text, '<qings_read>\n<resource path="/fiction/test.md" offset="1" limit="2" total="1" reached_end="true">\nraw\r\n"quote"\\tail\n</resource>\n</qings_read>')
+        if (scenario === 'success') {
+          assert.equal(request.content[0].text, '<qings_read>\n<resource path="/fiction/test.md" offset="1" limit="2" total="1" reached_end="true">\n' + readBody + '\n</resource>\n</qings_read>')
+          assert.equal(reopened.details.display.items[0].text_preview, readBody.slice(0, 8000), 'Pi must preserve the initial structured preview')
+          const reopenedSession = SessionManager.open(manager.getSessionFile())
+          assert.deepEqual(runtime.readRecordedToolText(reopenedSession, id, 0, 8000), { text: readBody.slice(8000), nextOffset: null })
+          assert.equal(runtime.readRecordedToolText(reopenedSession, id, 1, 0), null)
+          assert.equal(runtime.readRecordedToolText(reopenedSession, id, 0, -1), null)
+          const user = reopenedSession.getBranch().find(entry => entry.type === 'message' && entry.message.role === 'user')
+          reopenedSession.branch(user.id)
+          assert.equal(runtime.readRecordedToolText(reopenedSession, id, 0, 0), null, 'Details are limited to the selected branch')
+        }
         if (scenario === 'unknown') assert.match(request.content[0].text, /does not exist.*Supported tools: read/)
         if (scenario === 'unavailable') assert.match(request.content[0].text, /^<tool_not_found tool_name="read" error="true">.*Supported tools: \./)
         if (scenario === 'invalid') assert.match(request.content[0].text, /offset/)

@@ -41,6 +41,7 @@ interface MentionInputProps {
   draftResetKey?: number;
   draftImages?: ChatImageAttachment[];
   draftBodyParts?: ChatBodyPart[];
+  controls?: React.ReactNode;
   onSend: (payload: ChatComposerSubmission) => void;
   onAbort?: () => void;
 }
@@ -176,6 +177,7 @@ export const MentionInput: React.FC<MentionInputProps> = ({
   draftResetKey,
   draftImages,
   draftBodyParts,
+  controls,
   onSend,
   onAbort,
 }) => {
@@ -260,7 +262,7 @@ export const MentionInput: React.FC<MentionInputProps> = ({
       Text,
       HardBreak,
       UndoRedo,
-      Placeholder.configure({ placeholder: '向 AI 描述需求，输入 @ 引用目录、文件或图片' }),
+      Placeholder.configure({ placeholder: '给写作助手发消息…' }),
       Mention.configure({
         HTMLAttributes: {
           class: 'mention-node',
@@ -520,7 +522,7 @@ export const MentionInput: React.FC<MentionInputProps> = ({
         </div>
       )}
 
-        <div className="chat-composer-surface min-w-0 overflow-hidden rounded-2xl border border-[var(--aw-border)] transition-shadow focus-within:border-accent/50 focus-within:ring-2 focus-within:ring-accent/10">
+        <div className="chat-composer-surface min-w-0 rounded-2xl border border-[var(--aw-border)] transition-shadow focus-within:border-accent/50 focus-within:ring-2 focus-within:ring-accent/10">
           {pendingImages.length > 0 && (
             <div className="chat-image-attachments flex gap-4 overflow-x-auto border-b px-4 pb-3 pt-4" style={{ borderColor: 'var(--aw-border)' }}>
               {pendingImages.map(image => (
@@ -555,27 +557,27 @@ export const MentionInput: React.FC<MentionInputProps> = ({
               }}
             />
             <EditorContent editor={editor} />
-            <div className="flex min-h-11 items-center gap-2 px-2 pb-2">
+            <div className="chat-composer-toolbar">
               <Button
                 type="button"
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg aw-text-muted transition-colors hover:bg-[var(--aw-hover-bg)] hover:opacity-100 focus-visible:opacity-100 disabled:cursor-not-allowed disabled:opacity-25"
+                className="chat-composer-icon"
                 disabled={disabled || isStreaming || isReadingImages || pendingImages.length >= MAX_IMAGE_COUNT}
                 onClick={() => imageInputRef.current?.click()}
                 aria-label="添加图片"
               >
                 {isReadingImages ? <Loader2 size={15} className="animate-spin" /> : <Paperclip size={16} />}
               </Button>
-              <span className="min-w-0 flex-1 truncate text-xs aw-text-muted">Enter 换行 · Ctrl+Enter 发送</span>
+              <div className="chat-composer-controls">{controls}</div>
               <Button variant="primary"
                 type="button"
                 onClick={isStreaming ? onAbort : send}
                 disabled={!isStreaming && (disabled || isReadingImages || (!hasText && pendingImages.length === 0))}
-                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-on-accent transition-all disabled:cursor-not-allowed disabled:opacity-30 ${
+                className={`chat-composer-submit flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-on-accent transition-all disabled:cursor-not-allowed ${
                   isStreaming ? 'bg-danger hover:bg-danger' : 'bg-accent hover:bg-accent active:scale-95'
                 }`}
                 aria-label={isStreaming ? '停止生成' : '发送消息'}
               >
-                {isStreaming ? <Square size={13} fill="currentColor" /> : <Send size={15} />}
+                {isStreaming ? <Square size={13} fill="currentColor" aria-hidden="true" /> : <Send size={18} aria-hidden="true" />}
               </Button>
             </div>
           </div>

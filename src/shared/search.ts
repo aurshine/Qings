@@ -1,6 +1,6 @@
 export type SearchPartition = 'fiction' | 'backstage' | 'memory' | 'skill'
 export interface SearchInput { path: string; query: string; offset?: number; limit?: number }
-export interface SearchHit { path: string; line: number; text: string }
+export interface SearchHit { path: string; line: number; text: string; match?: { start: number; length: number } }
 interface SearchError { path: string; message: string; code?: string }
 export interface SearchResponse {
   path: string; query: string; hits: SearchHit[]; errors: SearchError[]

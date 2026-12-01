@@ -47,6 +47,11 @@ async function main() {
           if (scenario === 'notify-failure') throw new Error('修改已经保存，但资源通知失败')
         },
       })
+      if (scenario === 'result') {
+        const noChange = await tools.find(tool => tool.name === 'write').execute('no-change', { mode: 'append', path: '/fiction/chapter.md', content: '' })
+        assert.equal(noChange.details.display.changed, false)
+        assert.equal(notifications.length, 0, 'An empty append must not report a committed change')
+      }
       const edit = tools.find(tool => tool.name === 'edit')
       const execute = edit.execute
       edit.execute = (...args) => {
@@ -84,6 +89,7 @@ async function main() {
         const set = runtime.readTurnChanges(root, scenario)
         const committed = scenario !== 'queued-failure'
         if (committed) {
+          assert.equal(receipt.details.display.changed, true, 'A successful edit needs a confirmed change marker')
           assert.equal(set.status, 'stopped')
           assert.deepEqual(set.files, [{ path: '/fiction/chapter.md', before: raw, after: raw.replace('左手', '右手') }])
         } else assert.equal(set, null, 'A failed tool without side effects must not retain an empty record')

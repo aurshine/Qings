@@ -34,7 +34,7 @@
 | 错误通知、恢复控件、本地诊断日志 | `verify:app-update-ui`、`verify:vfs-ui`、`verify:window-close`、`verify:tool-output-ui`、`verify:debug-log` |
 | 项目背景上传、自动匹配主题 | `verify:vfs-ui`、`verify:project-ui-state`、`verify:image-assets` |
 | 聊天运行、原生会话、固定会话提示、分支、附件 | `verify:pi-conversation`、`verify:pi-sessions`、`verify:system-messages`、`verify:chat-lifecycle`、`verify:chat-branches`、`verify:chat-images`、`verify:chat-errors`、`verify:chat-state` |
-| 聊天消息展开、收起与滚动 | `verify:chat-message-ui` |
+| 聊天消息展开、收起与滚动，全页及伴随栏的时间线和操作布局 | `verify:chat-message-ui`、`verify:chat-usage-ui` |
 | 聊天虚拟路径补全、选区引用 | `verify:chat-mentions`、`verify:chat-mention-ui`、`verify:project-identity` |
 | 聊天图片上传、粘贴、`@/images`、预览、行内引用 | `verify:chat-images`、`verify:chat-mentions`、`verify:chat-mention-ui`、`verify:chat-branches`、`verify:current-protocols` |
 | 模型设置、辅助模型、ChatGPT、传输、缓存、用量、凭据 | `verify:llm-config`、`verify:model-catalog`、`verify:chatgpt`、`verify:pi-reasoning`、`verify:model-transports`、`verify:token-usage`、`verify:model-management-ui`、`verify:chat-usage-ui`、`verify:pi-caching`、`verify:api-keys` |

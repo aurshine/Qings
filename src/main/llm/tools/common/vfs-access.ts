@@ -43,5 +43,5 @@ export async function mutateVfs(context: AiToolExecutionContext, path: string, a
       })
     } catch { /* A completed commit remains successful if its listener has closed. */ }
   }
-  return { path, diagnostics: value.diagnostics }
+  return { path, diagnostics: value.diagnostics, changed }
 }

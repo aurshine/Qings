@@ -99,6 +99,11 @@ export interface ToolMessageUi {
   timestamp: number
 }
 
+export interface ChatToolTextPage {
+  text: string
+  nextOffset: number | null
+}
+
 interface ErrorMessage {
   id: string
   role: 'error'

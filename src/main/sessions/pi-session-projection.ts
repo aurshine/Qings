@@ -1,12 +1,25 @@
 import type { SessionManager, SessionEntry, SessionTreeNode } from '@earendil-works/pi-coding-agent'
-import type { ChatSession, ChatMessage, ChatImageAttachment } from '../../shared/app-contracts'
+import type { ChatSession, ChatMessage, ChatImageAttachment, ChatToolTextPage } from '../../shared/app-contracts'
 import { addTokenUsage, stageUsage, emptyUsage } from '../../shared/token-usage'
 import type { UsageReport } from '../../shared/ai-contracts'
-import { toolDisplayDetails } from '../../shared/tool-display'
+import { toolDisplayDetails, toolTextPage } from '../../shared/tool-display'
 import { formatDiagnosticMessage, redactDiagnostic } from '../../shared/diagnostic-text'
 import { loadChatImageAttachment } from './chat-image-assets'
 import { indexChatImages } from './chat-image-references'
 import type { InputMetadata } from './chat-input-schema'
+import type { ToolPayload, ToolResult } from '../llm/tools/common/tool-result'
+
+/** Read the exact recorded result on the active branch without consulting project files. */
+export function readRecordedToolText(manager: SessionManager, toolCallId: string, index: number, offset: number): ChatToolTextPage | null {
+  if (typeof toolCallId !== 'string' || !toolCallId.length || !Number.isSafeInteger(index) || index < 0 || !Number.isSafeInteger(offset) || offset < 0) return null
+  const entry = manager.getBranch().findLast(item => item.type === 'message' && item.message.role === 'toolResult'
+    && item.message.toolName === 'read' && item.message.toolCallId === toolCallId && !item.message.isError)
+  if (entry?.type !== 'message' || entry.message.role !== 'toolResult') return null
+  const receipt = (entry.message.details as { receipt?: ToolResult<ToolPayload> } | undefined)?.receipt
+  const item = receipt?.ok && receipt.tool_name === 'read' && Array.isArray(receipt.data?.items) ? receipt.data.items[index] : undefined
+  if (!item || typeof item.text !== 'string' || typeof item.error === 'string' || offset > item.text.length) return null
+  return toolTextPage(item.text, offset)
+}
 
 function userEntries(entries: SessionEntry[]) {
   return entries.filter(entry => entry.type === 'message' && entry.message.role === 'user')

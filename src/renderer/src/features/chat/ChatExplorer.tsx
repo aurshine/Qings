@@ -1,13 +1,13 @@
 import { Button, Input } from '../../components/ui/controls'
 import { ContextMenu, useContextMenu } from '../../components/ui/ContextMenu'
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import React, { useMemo, useState } from 'react'
 import { MessageSquare, Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import type { ChatSessionMeta } from '../../global'
-import { CHAT_SESSIONS_UPDATED_EVENT } from '../../constants'
 import { TITLE_MAX_LENGTH } from '../../../../shared/title-constants'
 import { showError, showToast } from '../../utils/toastManager'
 import ConfirmDialog from '../../components/ConfirmDialog'
 import PromptDialog from '../../components/PromptDialog'
+import { useChatSessionList } from './useChatSessionList'
 
 interface ChatExplorerProps {
   rootPath: string | null
@@ -28,34 +28,12 @@ function formatSessionTime(value: string) {
 }
 
 export const ChatExplorer: React.FC<ChatExplorerProps> = ({ rootPath, activeSessionId, onSelectSession, onNewSession, onSessionDeleted, onSessionTitleUpdated }) => {
-  const [sessions, setSessions] = useState<ChatSessionMeta[]>([])
+  const { sessions, reload } = useChatSessionList(rootPath)
   const [query, setQuery] = useState('')
   const [deleteTarget, setDeleteTarget] = useState<ChatSessionMeta | null>(null)
   const [renameTarget, setRenameTarget] = useState<ChatSessionMeta | null>(null)
   const context = useContextMenu<string>(rootPath)
   const menuTarget = sessions.find(item => item.id === context.menu?.target)
-
-  const loadSessions = useCallback(async () => {
-    if (!rootPath) {
-      setSessions([])
-      return
-    }
-    try {
-      setSessions(await window.electronAPI.chatListSessions(rootPath))
-    } catch (error) {
-      showError('加载会话列表失败', error)
-    }
-  }, [rootPath])
-
-  useEffect(() => { void loadSessions() }, [loadSessions])
-
-  useEffect(() => {
-    const handleUpdated = () => void loadSessions()
-    window.addEventListener(CHAT_SESSIONS_UPDATED_EVENT, handleUpdated)
-    return () => {
-      window.removeEventListener(CHAT_SESSIONS_UPDATED_EVENT, handleUpdated)
-    }
-  }, [loadSessions])
 
   const visibleSessions = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase()
@@ -76,8 +54,7 @@ export const ChatExplorer: React.FC<ChatExplorerProps> = ({ rootPath, activeSess
     setDeleteTarget(null)
     try {
       await window.electronAPI.chatDeleteSession(rootPath, deletedId)
-      const next = await window.electronAPI.chatListSessions(rootPath)
-      setSessions(next)
+      await reload()
       if (activeSessionId === deletedId) {
         onSessionDeleted(deletedId)
       }
@@ -96,7 +73,7 @@ export const ChatExplorer: React.FC<ChatExplorerProps> = ({ rootPath, activeSess
       const result = await window.electronAPI.chatUpdateSessionTitle(rootPath, sessionId, title)
       if (!result.success) throw new Error(result.error || '修改会话标题失败')
       setRenameTarget(null)
-      await loadSessions()
+      await reload()
       onSessionTitleUpdated(sessionId, title)
       showToast('info', '会话标题已修改')
     } catch (error) {

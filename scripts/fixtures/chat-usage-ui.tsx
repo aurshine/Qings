@@ -10,6 +10,7 @@ import { emptyUsage } from '../../src/shared/token-usage'
 import { createEmptySession, type ChatSessionCommand } from '../../src/renderer/src/features/chat/chat-state'
 import type { ElectronAPI } from '../../src/shared/electron-api'
 import type { ChatMessage } from '../../src/shared/app-contracts'
+import { compactToolDetails } from '../../src/shared/tool-display'
 import '../../src/renderer/src/styles/index.css'
 import '../../src/renderer/src/workbench.css'
 
@@ -18,17 +19,39 @@ let sessionSequence = 0
 let messages: ChatMessage[] = []
 let chatGPT = false
 const project = 'fixture-project'
+const chapter = '/fiction/第一卷/第二章 · 灯塔来信.md'
+const settings = '/backstage/雾港设定.md'
+const chapterRun = 'chapter-run'
+const timestamp = new Date(2026, 10, 30, 14, 20).getTime()
+const demoMessages: ChatMessage[] = [
+  { id: 'author', role: 'user', timestamp, content: `先读第二章，查找前文中雾角的约定，再调整开篇。把延迟的秒数记进设定。\n<SelectedText path="${chapter}" offset="1" limit="1">\n潮水在凌晨四点退去。\n</SelectedText>` },
+  { id: 'plan', role: 'assistant', timestamp, content: '我先核对约定，再把雾角的异常放在来信出现之后。' },
+  ...([
+    ['read', { requests: [{ path: chapter }] }, { items: [{ kind: 'file', path: chapter, text: '潮水在凌晨四点退去。\n林澈在灯塔台阶上拾起一封信。', pagination: { offset: 1, limit: 24, total: 24 } }] }],
+    ['search', { path: '/fiction', query: '雾角' }, { path: '/fiction', query: '雾角', hits: [{ path: '/fiction/附录/航海守则.md', line: 12, text: '雾角每隔三十秒响一次。', match: { start: 0, length: 2 } }] }],
+    ['edit', { path: chapter, old_text: '第二声雾角按时响起。', new_text: '第二声雾角迟了三秒。' }, { path: chapter, changed: true }],
+    ['write', { path: settings, mode: 'append', content: '灯塔附近的第二声雾角延迟三秒。' }, { path: settings, changed: true }],
+  ] as const).map(([toolName, input, result], i): ChatMessage => ({ id: `tool-${i}`, role: 'tool', toolName, toolCallId: `tool-${i}`, timestamp, status: 'success', input, displayDetails: JSON.stringify(compactToolDetails(toolName, result)) })),
+  { id: 'reply', role: 'assistant', timestamp, content: '已调整第二章开篇，并将雾角的设定补进幕后企划。**信件仍是开篇的第一个悬念。**' },
+]
 window.electronAPI = {
   getProjectUIState: async () => ({}),
   patchProjectUIState: async (_root, patch) => patch,
   getDirectoryTree: async () => [],
+  listResourceDirectory: async () => [{ kind: 'directory', path: '/fiction', name: 'fiction' }],
+  onAiResourceChanged: () => () => {},
   getModelCatalog: async () => [{ id: 'fixture', name: 'DeepSeek', isCustom: true, configured: !chatGPT, models: [
     { id: 'chat', name: 'DeepSeek Chat', api: 'openai-completions', baseUrl: 'http://fixture.invalid', contextWindow: 128000, thinkingLevels: [], isCustom: true },
-    { id: 'small', name: '小窗口模型', api: 'openai-completions', baseUrl: 'http://fixture.invalid', contextWindow: 64000, thinkingLevels: [], isCustom: true },
+    { id: 'small', name: 'lfm3', api: 'openai-completions', baseUrl: 'http://fixture.invalid', contextWindow: 64000, thinkingLevels: [], isCustom: true },
+    { id: 'long', name: 'LongModelNameThatExceedsTheAvailableSpaceInTheCompanionComposer', api: 'openai-completions', baseUrl: 'http://fixture.invalid', contextWindow: 64000, thinkingLevels: [], isCustom: true },
   ] }, { id: 'chatgpt', name: 'ChatGPT 套餐', isCustom: false, configured: chatGPT, models: [
     { id: 'plan-model', name: 'ChatGPT 套餐模型', api: 'openai-responses', baseUrl: 'https://api.openai.com/v1', contextWindow: 128000, thinkingLevels: ['off', 'low'], isCustom: false },
   ] }],
-  chatLoadSession: async (_root, id) => ({ ...createEmptySession(), id, messages, title: '雨夜章节讨论', contextTokens: tokens, usage: {
+  chatListSessions: async () => [
+    { id: chapterRun, title: '调整灯塔来信开篇', createdAt: new Date(timestamp).toISOString(), updatedAt: new Date(timestamp).toISOString() },
+    { id: 'previous', title: '雨夜章节讨论', createdAt: new Date(timestamp).toISOString(), updatedAt: new Date(timestamp).toISOString() },
+  ],
+  chatLoadSession: async (_root, id) => ({ ...createEmptySession(), id, messages: id === chapterRun ? demoMessages : messages, title: id === chapterRun ? '调整灯塔来信开篇' : '雨夜章节讨论', contextTokens: tokens, usage: {
     usage: { ...emptyUsage(), input: 146400, output: 40000, totalTokens: 186400 },
     stages: [{ stage: 'conversation:root', usage: { ...emptyUsage(), input: 146400, output: 40000, totalTokens: 186400 } }],
   }, contextBreakdown: tokens === null ? undefined : { systemPrompt: 1200, toolDescriptions: 2400, skillDescriptions: 360 } }),
@@ -53,7 +76,7 @@ function Harness() {
   useAppTheme(theme)
   return <ModelCatalogProvider root={project}><div style={{ height: 660, display: 'flex', justifyContent: sidebar ? 'flex-end' : undefined, background: 'var(--aw-bg)' }}>
     <WorkbenchCompanion visible fullPage={!sidebar} collapsed={false} value="chat" onChange={() => {}} onCollapse={() => {}}
-      panels={[{ id: 'chat', label: 'AI 助手', icon: <MessageSquare size={16} />, content: <ChatDialog rootPath={project} appSettings={{ themeId: theme, defaultProvider: plan ? 'chatgpt' : 'fixture', defaultModel: plan ? 'plan-model' : 'chat', selectedModels: { fixture: ['chat', 'small'], chatgpt: ['plan-model'] } }} onSettingsPatch={() => {}} selectedTextContext={null} variant={sidebar ? 'sidebar' : 'full'} sessionCommand={command} onActiveSessionChange={noop} /> }]} />
+      panels={[{ id: 'chat', label: 'AI 助手', icon: <MessageSquare size={16} />, content: <ChatDialog rootPath={project} appSettings={{ themeId: theme, defaultProvider: plan ? 'chatgpt' : 'fixture', defaultModel: plan ? 'plan-model' : 'chat', selectedModels: { fixture: ['chat', 'small', 'long'], chatgpt: ['plan-model'] } }} onSettingsPatch={() => {}} selectedTextContext={null} variant={sidebar ? 'sidebar' : 'full'} sessionCommand={command} onActiveSessionChange={noop} /> }]} />
   </div></ModelCatalogProvider>
 }
 const root = createRoot(document.getElementById('root')!)
@@ -63,6 +86,7 @@ Object.assign(window, {
   usageLayout: (sidebar: boolean) => flushSync(() => setLayout(sidebar)),
   usageTheme: (theme: string) => flushSync(() => setTheme(theme)),
   usageLoad: (value: number | null) => { tokens = value; flushSync(() => loadSession(`fixture-session-${++sessionSequence}`)) },
+  loadChapterRun: () => flushSync(() => loadSession(chapterRun)),
   navigationLoad: (count: number) => {
     messages = Array.from({ length: count }, (_, index): ChatMessage[] => [
       { id: `question-${index}`, role: 'user', content: index === 1 ? '你改在哪个分支了，为什么我没看到改动' : index === 2 ? '' : `第 ${index + 1} 条问题 ${'讨论雨夜来信的开场与角色动机。'.repeat(8)}`, timestamp: index,

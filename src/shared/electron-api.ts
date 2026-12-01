@@ -19,6 +19,7 @@ import type {
   SkillDocument,
   SkillManagerPayload,
   ChatImageAttachment,
+  ChatToolTextPage,
   ChatSession,
   ChatSessionMeta,
   FileNode,
@@ -115,6 +116,7 @@ export interface ElectronAPI {
   chatSelectBranch: (rootPath: ProjectRef, sessionId: string, branchId: string) => Promise<ChatSession>
   chatListSessions: (rootPath: ProjectRef) => Promise<ChatSessionMeta[]>
   chatLoadSession: (rootPath: ProjectRef, sessionId: string) => Promise<ChatSession | null>
+  chatReadToolText: (rootPath: ProjectRef, sessionId: string, toolCallId: string, index: number, offset: number) => Promise<ChatToolTextPage | null>
   chatSaveAssets: (rootPath: ProjectRef, sessionId: string, images: ChatImageAttachment[]) => Promise<OperationResult>
   chatUpdateSessionTitle: (rootPath: ProjectRef, sessionId: string, title: string) => Promise<OperationResult>
   chatDeleteSession: (rootPath: ProjectRef, sessionId: string) => Promise<OperationResult>

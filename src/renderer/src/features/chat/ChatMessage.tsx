@@ -1,12 +1,13 @@
 import { Button } from '../../components/ui/controls'
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { Brain, ChevronDown, ChevronLeft, ChevronRight, Copy, Pencil, RotateCcw } from 'lucide-react';
+import { Brain, ChevronDown, ChevronLeft, ChevronRight, Copy, FileText, Pencil, RotateCcw, Sparkles } from 'lucide-react';
 import type { ChatImageAttachment, ChatMessage as ChatMessageType } from '../../global';
 import { chatImageLabel } from '../../../../shared/chat-image-references';
 import { MarkdownContent } from '../../components/MarkdownContent';
 import { ToolMessage } from './ToolMessage';
 import { attachedChatImages } from './chat-state';
 import { ChatImagePreview } from './ChatImagePreview';
+import { resourceName, type ReadToolPage } from './ToolResourceDetails';
 
 interface ChatMessageProps {
   message: ChatMessageType;
@@ -16,6 +17,7 @@ interface ChatMessageProps {
   versions?: Extract<ChatMessageType, { role: 'user' }>['versions'];
   versionsDisabled?: boolean;
   onSelectVersion?: (branchId: string) => void;
+  loadReadPage?: ReadToolPage;
 }
 
 
@@ -24,6 +26,24 @@ function formatMessageTime(timestamp: number) {
     hour: '2-digit',
     minute: '2-digit',
   }).format(timestamp);
+}
+
+function displayUserText(content: string) {
+  const entities: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+  const decode = (value: string) => value.replace(/&(amp|lt|gt|quot|apos);/g, (_, key: string) => entities[key]);
+  const parts = content.split(/<SelectedText\s+path="([^"]*)"\s+offset="\d+"\s+limit="\d+">\r?\n([\s\S]*?)\r?\n<\/SelectedText>/);
+  if (parts.length === 1) return content;
+  const rendered: React.ReactNode[] = [];
+  for (let index = 0; index < parts.length; index += 3) {
+    if (parts[index]) rendered.push(parts[index]);
+    if (parts[index + 1] === undefined) continue;
+    const path = decode(parts[index + 1]);
+    rendered.push(<details key={index} className="chat-quoted-selection">
+      <summary><FileText size={13} aria-hidden="true" /><span>{resourceName(path)}</span><ChevronDown size={12} aria-hidden="true" /></summary>
+      <div className="chat-quoted-selection-body"><div className="aw-text-muted">{path}</div><blockquote>{decode(parts[index + 2])}</blockquote></div>
+    </details>);
+  }
+  return rendered;
 }
 
 const ThinkingMessage: React.FC<{ message: Extract<ChatMessageType, { role: 'thinking' }> }> = ({ message }) => {
@@ -83,7 +103,7 @@ const UserMessageContent: React.FC<{ content: string; children?: React.ReactNode
         className={`chat-user-message-content whitespace-pre-wrap break-words ${expanded ? 'is-expanded max-h-96 overflow-auto' : 'chat-user-message-collapsed max-h-36 overflow-hidden'}`}
         data-truncated={!expanded && canExpand ? 'true' : undefined}
       >
-        {children ?? content}
+        {children ?? displayUserText(content)}
       </div>
       {canExpand && (
         <div className="chat-user-message-footer">
@@ -142,13 +162,14 @@ const MessageVersions: React.FC<Pick<ChatMessageProps, 'versions' | 'versionsDis
   );
 };
 
-export const ChatMessage: React.FC<ChatMessageProps> = ({ message, onCopyMessage, onRetryMessage, onEditMessage, versions, versionsDisabled, onSelectVersion }) => {
+export const ChatMessage: React.FC<ChatMessageProps> = ({ message, onCopyMessage, onRetryMessage, onEditMessage, versions, versionsDisabled, onSelectVersion, loadReadPage }) => {
   const [preview, setPreview] = useState<ChatImageAttachment>();
   if (message.role === 'user') {
     const attached = attachedChatImages(message);
     return (
-      <div className="group/message flex min-w-0 justify-end">
-        <div className="flex min-w-0 max-w-[92%] flex-col items-end sm:max-w-[82%]">
+      <div className="chat-author group/message">
+        <div className="chat-author-content">
+          <div className="chat-message-byline"><strong>你</strong><time dateTime={new Date(message.timestamp).toISOString()}>{formatMessageTime(message.timestamp)}</time></div>
           {!!attached.length && (
             <div className="mb-2 flex max-w-full flex-wrap justify-end gap-2">
               {attached.map(image => (
@@ -161,13 +182,12 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({ message, onCopyMessage
           )}
           {message.content && <UserMessageContent content={message.content}>
             {message.bodyParts?.map((part, index) => {
-              if (part.type === 'text') return part.text;
+              if (part.type === 'text') return <React.Fragment key={index}>{displayUserText(part.text)}</React.Fragment>;
               const image = message.images?.find(candidate => candidate.assetId === part.assetId);
               return image ? <Button key={index} type="button" className="mention-node" onClick={() => setPreview(image)}>{chatImageLabel(image.name)}</Button> : '〔图片〕';
             })}
           </UserMessageContent>}
           <ChatImagePreview image={preview} onClose={() => setPreview(undefined)} />
-          <div className="mt-1 px-1 text-xs aw-text-muted">你 · {formatMessageTime(message.timestamp)}</div>
           <div className="flex items-center gap-2">
             <MessageActions
               message={message}
@@ -186,14 +206,15 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({ message, onCopyMessage
 
   if (message.role === 'assistant') {
     return (
-      <div className="group/message min-w-0">
+      <div className="chat-assistant group/message min-w-0">
         <div className="min-w-0">
-          <div className="mb-1.5 flex items-center gap-2">
-            <span className="text-xs font-semibold aw-text-muted">Qings</span>
-            <span className="text-xs aw-text-muted">{formatMessageTime(message.timestamp)}</span>
+          <div className="chat-message-byline">
+            <span className="chat-assistant-mark"><Sparkles size={14} aria-hidden="true" /></span>
+            <strong>Qings 写作助手</strong>
+            <time dateTime={new Date(message.timestamp).toISOString()}>{formatMessageTime(message.timestamp)}</time>
             {message.isStreaming && <span className="flex items-center gap-1 text-xs text-accent"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />生成中</span>}
           </div>
-          <div className="chat-assistant-response rounded-2xl px-4 py-3.5 sm:px-5">
+          <div className="chat-assistant-response">
             <MarkdownContent content={message.content} isStreaming={message.isStreaming} />
           </div>
           <MessageActions message={message} canRetry={!message.isStreaming} onCopyMessage={onCopyMessage} onRetryMessage={onRetryMessage} onEditMessage={onEditMessage} />
@@ -212,7 +233,7 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({ message, onCopyMessage
   }
 
   if (message.role === 'tool') {
-    return <div><ToolMessage message={message} /></div>;
+    return <ToolMessage message={message} loadReadPage={loadReadPage} />;
   }
 
   return null;

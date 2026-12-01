@@ -40,6 +40,10 @@ export async function verifyChatMentionUi() {
   render(null)
   await tick()
   const editor = document.querySelector<HTMLElement>('[contenteditable]')!
+  const sendButton = document.querySelector<HTMLButtonElement>('[aria-label="发送消息"]')!
+  const sendIcon = sendButton.querySelector('svg.lucide-send')
+  assert(sendButton.disabled && getComputedStyle(sendButton).opacity === '1', 'The empty composer should show the send icon at full opacity while keeping send disabled')
+  assert(sendIcon && sendIcon.getBoundingClientRect().width === 18 && sendIcon.getAttribute('stroke-width') === '2', 'The paper-plane icon should render at 18px with its default stroke')
   // Handoff appends a real mention, preserving the existing draft and its caret-independent suffix.
   editor.focus(); document.execCommand('insertText', false, '保留草稿')
   document.execCommand('selectAll'); await tick()

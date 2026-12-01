@@ -22,11 +22,12 @@ export function presentToolResult(
   toolName: string, toolId: string, executed: AgentToolResult<unknown>,
   changes: ResourceChangedPayload[],
 ): AgentToolResult<unknown> {
-  const data = executed.details as ToolPayload
+  const { changed, ...data } = executed.details as ToolPayload
   const presentation = TOOL_PRESENTERS[toolName](data)
-  if (['edit', 'write', 'move'].includes(toolName) && !changes.length) presentation.summary = '资源无需修改：' + named(data)
+  if (changed === false) presentation.summary = '资源无需修改：' + named(data)
   const display = {
     ...presentation,
+    ...(typeof changed === 'boolean' ? { changed } : {}),
     ...(changes.length ? { completed_changes: changes } : {}),
   }
   return projectToolResult(toolSuccess(toolName, toolId, data), display)

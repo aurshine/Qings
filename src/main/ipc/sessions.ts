@@ -1,5 +1,5 @@
 import { requireOpenedProjectPath } from '../desktop/project-context'
-import { deleteChatSession, forkChatBranch, listChatSessions, loadChatSession, saveChatAssets, selectChatBranch, setChatSessionTitle } from '../llm/conversation'
+import { deleteChatSession, forkChatBranch, listChatSessions, loadChatSession, readChatToolText, saveChatAssets, selectChatBranch, setChatSessionTitle } from '../llm/conversation'
 import { handleTrustedIpc } from '../desktop/window'
 import { logInfo, logWarn, withProjectLogContext } from '../desktop/debug-log'
 
@@ -16,6 +16,8 @@ export function registerSessionHandlers(): void {
   handleTrustedIpc('chat:selectBranch', (_event, rootPath: string, sessionId: string, branchId: string) => selectChatBranch(requireOpenedProjectPath(rootPath), sessionId, branchId))
   handleTrustedIpc('chat:listSessions', async (_event, rootPath: string) => listChatSessions(requireOpenedProjectPath(rootPath)))
   handleTrustedIpc('chat:loadSession', (_event, rootPath: string, sessionId: string) => loadChatSession(requireOpenedProjectPath(rootPath), sessionId))
+  handleTrustedIpc('chat:readToolText', (_event, rootPath: string, sessionId: string, toolCallId: string, index: number, offset: number) =>
+    readChatToolText(requireOpenedProjectPath(rootPath), sessionId, toolCallId, index, offset))
   handleTrustedIpc('chat:saveAssets', async (_event, rootPath: string, sessionId: string, images: unknown) => withSessionProject(rootPath, async projectRoot => {
     const result = await saveChatAssets(projectRoot, sessionId, images)
     record('session.assets.save', { sessionId, count: Array.isArray(images) ? images.length : undefined, success: result.success, error: result.error }, result.success)

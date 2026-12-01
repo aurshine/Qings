@@ -46,7 +46,7 @@ export function installPiToolResultBoundary(target: Agent, rootPath: string): ()
       } else if (!event.isError && known && source?.receipt) {
         const receipt = source.receipt as ToolResult<ToolPayload>
         // Bridge transport IDs do not replace the native model call identity.
-        projected = projectToolResult({ ...receipt, tool_name: event.toolName, tool_id: event.toolCallId }, source.display)
+        projected = { ...event.result, details: { ...source, receipt: { ...receipt, tool_name: event.toolName, tool_id: event.toolCallId } } }
       }
       if (projected) {
         // The loop retains result by reference, and copies isError before message_start.

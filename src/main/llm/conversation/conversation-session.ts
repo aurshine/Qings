@@ -8,7 +8,7 @@ import type { ChatStreamChunk, ChatTurnInput, AgentRunStatus, UsageReport } from
 import { openPiSession, deletePiSession } from '../../sessions/pi-session-store'
 import { validateSessionTitle } from '../../sessions/chat-session-store'
 import { resolveTurnInput, deleteChatImageAssets } from '../../sessions/chat-image-assets'
-import { projectPiSession } from '../../sessions/pi-session-projection'
+import { projectPiSession, readRecordedToolText } from '../../sessions/pi-session-projection'
 import { indexChatImages, prepareChatImageReferences } from '../../sessions/chat-image-references'
 import { parseSchema } from '../../../shared/pi-schema'
 import { chatInputMetadataSchema, type InputMetadata } from '../../sessions/chat-input-schema'
@@ -61,6 +61,10 @@ export class ConversationSession {
     if (display) display.contextBreakdown = projectContextBreakdown(this.manager)
     if (display) for (const message of display.messages) if (message.role === 'tool') Object.assign(message, toolPresentation(message.toolName))
     return display
+  }
+
+  readToolText(toolCallId: string, index: number, offset: number) {
+    return readRecordedToolText(this.manager, toolCallId, index, offset)
   }
 
   async setTitle(rawTitle: string) {

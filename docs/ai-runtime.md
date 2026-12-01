@@ -6,6 +6,7 @@
 | --- | --- | --- |
 | `chat`、`abortChat`、`hasRunningChats` | 授权项目、当前用户轮次、模型标识与事件回调。停止等待已启动任务和收尾 | `conversation/chat-run.ts` |
 | `listChatSessions`、`loadChatSession`、`setChatSessionTitle`、`deleteChatSession` | 项目及会话 ID，返回会话摘要、展示快照或操作结果 | `conversation/index.ts` 和 `sessions/` |
+| `readChatToolText` | 项目、会话和工具调用 ID、读取结果项序号、文本偏移。分页返回当前会话分支中该次读取记录的原文 | `conversation/index.ts` 和 `sessions/pi-session-projection.ts` |
 | `forkChatBranch`、`selectChatBranch` | 当前用户消息的原生 ID 或目标分支 ID，返回所选分支的展示快照 | `conversation/conversation-session.ts` |
 | `saveChatAssets` | 绑定项目和会话的上传图片 | `sessions/chat-session-store.ts`、`sessions/chat-image-assets.ts` |
 | `generateChatTitle` | 首条用户输入和当前对话模型标识，经辅助模型路由返回有效标题或失败诊断 | `conversation/model-requests.ts` |
@@ -23,6 +24,7 @@
 - 主进程验证本轮资产属于当前会话以及允许的分支，重试或编辑可复用源消息的图片。新资产按附件顺序分配编号和写入元数据。发给模型的图片按首次引用顺序排列，正文未引用的附件放在后面。同一资产在本轮只发送一个图像块。Pi 调整图像后，Qings 通过 `message_end` 把正文使用的 `〔图 N〕` 标签插到对应图像块之前，再由 Pi 写入原生日志。图片不可用、超限、模型无视觉输入或预处理缺图时，提示失败并阻止发出本轮不完整的模型请求。
 - 输入 `@` 可查看 VFS 根分区、选区和聊天图片目录 `@/images`。点击图片目录或按 Enter、Tab 进入，还可直接输入 `@/images/`。目录从当前聊天的可引用附件和草稿读取图片，支持按图号或文件名筛选。选中图片会插入带资产 ID 的引用。新聊天的目录从空列表开始。VFS 路径继续按名称开头和包含匹配筛选，点击或按 Enter 引用候选，按 Tab 或点击展开箭头进入目录。路径含空白或 `@` 时自动加引号，例如 `@"/fiction/第一 卷/开场.md"`。
 - 消息携带完整虚拟路径，资源正文由本轮获准的工具按需读取。`@selectedText` 在发送时将选区的来源虚拟路径、文字与一基正文行范围冻结在本轮用户输入的 `<SelectedText path="..." offset="..." limit="...">` 中。缺少来源路径时需重新选择。重试复用快照，具体写权限由宿主执行。
+- 全页和文稿伴随栏共用作者消息、助手 Markdown 回复和工具事件的时间线。全页从左侧列表选择会话，伴随栏从顶栏切换。已发送的正文选区可展开查看引用快照。输入区集成 @ 引用、附图、模型、思考档位与发送或停止操作。
 - 压缩窗口参数由 `runtime/constants.ts` 管理。主轮次用会话标识与短缓存，压缩和子任务关闭缓存。原生模型用量、当前分支上下文估算以及跨会话账本各有独立的统计范围。 [模型配置与用量](model-design.md)
 - 标题生成的 15 秒总期限覆盖模板准备、候选调用和重试，候选请求分配各自的尝试时间以留出回退机会。全部尝试失败后，当前会话使用首条消息摘要并提示生成失败。
 

@@ -46,13 +46,6 @@
 .companion-content { flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
 .companion-panel { height: 100%; min-height: 0; min-width: 0; }
 .companion-panel.hidden { display: none; }
-.companion-chat .chat-header { min-height: 56px; flex-shrink: 0; flex-wrap: wrap; gap: 8px; }
-.is-side .companion-chat .chat-header { min-height: 80px; padding: 8px 14px; }
-.is-side .companion-chat .chat-header-identity { flex-basis: 100%; }
-.companion-chat .chat-header-actions { flex-wrap: nowrap; }
-.is-side .companion-chat .chat-header-actions { width: 100%; flex-wrap: wrap; }
-.is-side .companion-chat .chat-model-control { flex: 0 1 min(210px, calc(100% - 112px)); max-width: 210px; }
-.is-side .companion-chat .chat-usage-trigger { padding-inline: 4px; }
 .is-side .companion-plot [aria-label="草图类型筛选"] { flex-wrap: wrap; min-height: 56px; align-items: center; padding-left: 16px; }
 @container (max-width: 620px) {
   .writing-header { padding-left: 16px; padding-right: 16px; }

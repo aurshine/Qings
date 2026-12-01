@@ -20,12 +20,13 @@ function runSearch() {
     for (const part of contentLines(source.content)) {
       line++
       const text = part.replace(/(?:\r\n|\r|\n)$/, '')
-      if (!pattern.test(text)) continue
+      const match = pattern.exec(text)
+      if (!match) continue
       total++
       if (total < offset || (limit > 0 && hits.length >= limit)) continue
       bytes += Buffer.byteLength(text) + Buffer.byteLength(source.address) + 128
       if (bytes > MAX_RESULT_BYTES) { parentPort!.postMessage({ error: '结果页过大，请减小 limit 后重试' }); return }
-      hits.push({ path: source.address, line, text })
+      hits.push({ path: source.address, line, text, match: { start: match.index, length: match[0].length } })
     }
     parentPort!.postMessage({})
   })

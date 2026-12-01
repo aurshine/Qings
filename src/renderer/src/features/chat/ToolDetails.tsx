@@ -1,6 +1,5 @@
 import React from 'react';
 import { compactToolDetails } from '../../../../shared/tool-display';
-import { ToolResourceDetails } from './ToolResourceDetails';
 
 const LABELS: Record<string, string> = {
   path: '路径', destination: '目标路径', destination_order: '移动后顺序', absolutePath: '完整路径', name: '名称', title: '标题', id: '资源 ID',
@@ -75,17 +74,6 @@ function Value({ value, field, depth = 0, unit = '条目', readUnits = false }: 
 }
 
 // Only tool-produced output is shown here; model arguments and explanations are not evidence of execution.
-export function ToolDetails({ result, toolName = '', input }: { result: string; toolName?: string; input?: Record<string, unknown> }) {
-  let value: unknown = result;
-  try {
-    value = JSON.parse(result);
-  } catch { /* Plain-text tool results remain readable. */ }
-  if (toolName === 'search' && value && typeof value === 'object' && !Array.isArray(value) && !('query' in value) && typeof input?.query === 'string') {
-    value = { query: input.query, ...value };
-  }
-  const compact = compactToolDetails(toolName, value);
-  const renderDetails = (value: unknown) => <Value value={value} unit={toolName === 'search' ? '命中' : '条目'} readUnits={toolName === 'read'} />;
-  return compact && typeof compact === 'object' && !Array.isArray(compact)
-    ? <ToolResourceDetails toolName={toolName} value={compact as Record<string, unknown>} renderDetails={renderDetails} />
-    : renderDetails(compact);
+export function ToolDetails({ result }: { result: unknown }) {
+  return <Value value={compactToolDetails('', result)} />;
 }

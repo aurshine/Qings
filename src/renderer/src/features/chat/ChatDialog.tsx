@@ -11,7 +11,7 @@ import { useChatModel } from './useChatModel';
 import { modelSelectionKey } from '../../modelProviders';
 import { genId, createEmptySession, normalizeLoadedSession, getMessageText, attachedChatImages, prepareUserTurn, turnReviewAnchors, type ChatSessionCommand } from './chat-state'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, Bot, MessageSquare, Pencil, Trash2 } from 'lucide-react';
+import { ArrowDown, MessageSquare, Pencil, Plus, Trash2 } from 'lucide-react';
 import type { ChatImageAttachment, ChatMessage as ChatMessageType, ChatSession, SelectedTextContext } from '../../global';
 import type { AppSettingsState } from '../../global';
 import { TITLE_MAX_LENGTH } from '../../../../shared/title-constants';
@@ -26,6 +26,8 @@ import { ChatGPTUsageLink } from '../../components/ChatGPTUsageLink';
 import { ChatTurnNavigator, type ChatTurnSummary } from './ChatTurnNavigator';
 import PromptDialog from '../../components/PromptDialog';
 import { ChatUsage } from './ChatUsage';
+import { DropdownSelect } from '../../components/ui/DropdownSelect';
+import { useChatSessionList } from './useChatSessionList';
 
 export interface ChatDialogProps {
   rootPath: string | null;
@@ -35,6 +37,17 @@ export interface ChatDialogProps {
   variant?: 'full' | 'sidebar';
   sessionCommand?: ChatSessionCommand;
   onActiveSessionChange: (sessionId: string) => void;
+}
+
+function CompanionSessions({ rootPath, session, disabled, onSelect }: {
+  rootPath: string | null;
+  session: ChatSession;
+  disabled: boolean;
+  onSelect: (id: string) => void;
+}) {
+  const { sessions } = useChatSessionList(rootPath);
+  return <DropdownSelect compact label="切换会话" value={session.id} placeholder={session.title}
+    disabled={disabled} options={sessions.map(item => ({ value: item.id, label: item.title }))} onChange={onSelect} />;
 }
 
 export const ChatDialog: React.FC<ChatDialogProps> = ({
@@ -58,6 +71,7 @@ export const ChatDialog: React.FC<ChatDialogProps> = ({
   const [renameTitleOpen, setRenameTitleOpen] = useState(false);
   const [branchBusy, setBranchBusy] = useState(false);
   const branchBusyRef = useRef(false);
+  const sessionLoadRef = useRef<object | null>(null);
   const editingUserRef = useRef<string | null>(null);
   const [editingUserId, setEditingUserId] = useState<string | null>(null);
 
@@ -270,16 +284,30 @@ export const ChatDialog: React.FC<ChatDialogProps> = ({
   });
 
   const handleLoadSession = async (sessionId: string) => {
-    if (!rootPath || !sessionId || branchBusyRef.current) return;
+    if (!rootPath || !sessionId || (branchBusyRef.current && !sessionLoadRef.current)) return;
     if (isStreaming) {
       showToast('warning', '请先停止当前生成，再切换会话');
       return;
     }
-    const loaded = await window.electronAPI.chatLoadSession(rootPath, sessionId);
-    if (loaded) {
+    const request = {};
+    sessionLoadRef.current = request;
+    branchBusyRef.current = true;
+    setBranchBusy(true);
+    try {
+      if (sessionId === sessionRef.current.id) return;
+      const loaded = await window.electronAPI.chatLoadSession(rootPath, sessionId);
+      if (!loaded || sessionLoadRef.current !== request || rootPathRef.current !== rootPath) return;
       clearComposerDraft();
       shouldAutoScrollRef.current = true;
       setSession(normalizeLoadedSession(loaded));
+    } catch (error) {
+      if (sessionLoadRef.current === request) showError('加载会话失败', error);
+    } finally {
+      if (sessionLoadRef.current === request) {
+        sessionLoadRef.current = null;
+        branchBusyRef.current = false;
+        setBranchBusy(false);
+      }
     }
   };
 
@@ -290,10 +318,15 @@ export const ChatDialog: React.FC<ChatDialogProps> = ({
   };
 
   const handleNewSession = async () => {
-    if (branchBusyRef.current) return;
+    if (branchBusyRef.current && !sessionLoadRef.current) return;
     if (isStreaming) {
       showToast('warning', '请先停止当前生成，再新建会话');
       return;
+    }
+    if (sessionLoadRef.current) {
+      sessionLoadRef.current = null;
+      branchBusyRef.current = false;
+      setBranchBusy(false);
     }
     resetSession();
   };
@@ -325,7 +358,7 @@ export const ChatDialog: React.FC<ChatDialogProps> = ({
   useEffect(() => {
     if (!sessionCommand) return;
     if (sessionCommand.kind === 'select') {
-      if (sessionCommand.sessionId && sessionCommand.sessionId !== sessionRef.current.id) void handleLoadSession(sessionCommand.sessionId);
+      if (sessionCommand.sessionId) void handleLoadSession(sessionCommand.sessionId);
     } else if (sessionCommand.kind === 'new') {
       void handleNewSession();
     } else if (sessionCommand.kind === 'deleted') {
@@ -341,40 +374,27 @@ export const ChatDialog: React.FC<ChatDialogProps> = ({
   }, [session.id, onActiveSessionChange]);
 
   return (
-    <div className="chat-workspace flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden text-sm">
-      <div className="chat-header flex w-full min-w-0 items-center justify-between gap-4 border-b px-6 py-2">
-        <div className="chat-header-identity flex min-w-0 flex-1 items-center gap-3">
-          {isSidebar ? <IconButton label="新建会话" type="button" disabled={!rootPath || isStreaming || branchBusy} onClick={() => void handleNewSession()} className="chat-header-action"><MessageSquare size={16} aria-hidden="true" /></IconButton> : <MessageSquare size={16} className="aw-text-muted" aria-hidden="true" />}
-          <div className={`min-w-0 ${isSidebar ? 'flex-1' : ''}`}>
+    <div className="chat-workspace flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden text-sm" data-variant={variant}>
+      <header className="chat-header">
+        <div className="chat-header-identity">
+          <MessageSquare size={16} className="aw-text-muted shrink-0" aria-hidden="true" />
+          <div className="min-w-0 flex-1">
             <div className="flex min-w-0 items-center gap-1">
-              <div className={`truncate text-sm font-semibold ${isSidebar ? 'flex-1' : ''}`}>{session.title}</div>
-              {!isSidebar && <IconButton label="修改当前会话标题" type="button" className="chat-header-action chat-rename-title" disabled={!session.id} onClick={() => setRenameTitleOpen(true)} aria-label="修改当前会话标题"><Pencil size={13} /></IconButton>}
+              {isSidebar
+                ? <div className="chat-session-control"><CompanionSessions rootPath={rootPath} session={session} disabled={isStreaming || branchBusy} onSelect={id => void handleLoadSession(id)} /></div>
+                : <h2 className="truncate text-sm font-semibold">{session.title}</h2>}
+              {!isSidebar && <IconButton label="修改当前会话标题" type="button" className="chat-header-action chat-rename-title" disabled={!session.id} onClick={() => setRenameTitleOpen(true)}><Pencil size={13} /></IconButton>}
             </div>
-            {!isSidebar && <div className="mt-0.5 flex items-center gap-1 truncate text-xs aw-text-muted"><Bot size={12} />Qings</div>}
             {session.runStatus && session.runStatus !== 'idle' && <div className="mt-0.5 text-xs aw-text-muted" role="status" aria-live="polite">任务：{session.runStatus === 'running' ? ({ reading: '阅读资料', modifying: '修改资源', waiting_author: '等待作者', finalizing: '收尾中', stopping: '停止收尾中' }[session.runPhase ?? 'reading']) : ({ completed: '已完成', incomplete: '部分完成 · Skill 未完成', failed: '失败', stopped: '已停止', interrupted: '上次运行中断' }[session.runStatus])}</div>}
           </div>
         </div>
-        <div className="chat-header-actions flex min-w-0 items-center gap-2">
-          <div className="chat-model-control">
-            <ModelSelect
-              value={activeModelKey}
-              onChange={handleModelChange}
-              disabled={isStreaming || modelOptions.length === 0}
-              compact
-              placeholder={modelsLoading ? '正在检查模型配置…' : '没有已配置的模型'}
-              options={modelOptions.map(option => ({ value: modelSelectionKey(option), label: option.label, provider: option.providerName, description: option.model }))}
-            />
-          </div>
-          {activeModelSelection && onSettingsPatch && <div className="chat-reasoning-control"><ReasoningSelect
-            compact disabled={isStreaming}
-            value={getModelReasoningSetting(appSettings, activeModelSelection.provider, activeModelSelection.model, activeModelSelection.thinkingLevels)}
-            options={['auto', ...activeModelSelection.thinkingLevels]}
-            onChange={setting => onSettingsPatch({ modelThinkingLevels: withModelReasoningSetting(appSettings, activeModelSelection.provider, activeModelSelection.model, setting) })}
-          /></div>}
+        <div className="chat-header-actions">
           <ChatUsage usage={sessionTokenUsage} contextTokens={session.contextTokens} contextBreakdown={session.contextBreakdown} contextWindow={activeModelSelection?.contextWindow} scope={`${rootPath}:${session.id}:${activeModelKey}`} />
-          {!isSidebar && <IconButton label="删除当前会话" className="chat-header-action chat-delete-session" disabled={!session.id || branchBusy || isStreaming} onClick={handleDeleteSession}><Trash2 size={15} /></IconButton>}
+          {isSidebar
+            ? <IconButton label="新建会话" type="button" disabled={!rootPath || isStreaming || branchBusy} onClick={() => void handleNewSession()} className="chat-header-action"><Plus size={16} aria-hidden="true" /></IconButton>
+            : <IconButton label="删除当前会话" className="chat-header-action chat-delete-session" disabled={!session.id || branchBusy || isStreaming} onClick={handleDeleteSession}><Trash2 size={15} /></IconButton>}
         </div>
-      </div>
+      </header>
 
       {!isSidebar && <PromptDialog visible={renameTitleOpen} title="修改会话标题" defaultValue={session.title} placeholder={`最多 ${TITLE_MAX_LENGTH} 个字符`} maxLength={TITLE_MAX_LENGTH} onConfirm={value => void handleRenameSession(value)} onCancel={() => setRenameTitleOpen(false)} />}
 
@@ -387,9 +407,9 @@ export const ChatDialog: React.FC<ChatDialogProps> = ({
           aria-live="polite"
           aria-label="对话内容"
         >
-          <div className="mx-auto min-w-0 w-full max-w-4xl space-y-6">
+          <div className="chat-timeline">
           {session.messages.length === 0 ? (
-            <div className="chat-empty"><MessageSquare size={28} aria-hidden="true" /><h2>一起推进你的故事</h2><p>讨论情节、打磨文字，或用 @ 引用文稿与企划。<br />从一个想法开始。</p></div>
+            <div className="chat-empty"><MessageSquare size={28} aria-hidden="true" /><h2>暂无消息</h2></div>
           ) : session.messages.map((message) => (
               <div
                 key={message.id}
@@ -398,7 +418,8 @@ export const ChatDialog: React.FC<ChatDialogProps> = ({
                   if (element) messageElementsRef.current.set(message.id, element);
                   else messageElementsRef.current.delete(message.id);
                 }}
-                className="scroll-mt-6"
+                className="chat-timeline-entry scroll-mt-6"
+                data-role={message.role}
               >
                 <ChatMessage
                   message={message}
@@ -408,6 +429,9 @@ export const ChatDialog: React.FC<ChatDialogProps> = ({
                   versions={message.role === 'user' ? message.versions : undefined}
                   versionsDisabled={isStreaming || branchBusy}
                   onSelectVersion={handleSelectBranch}
+                  loadReadPage={rootPath && session.id && message.role === 'tool' && message.toolName === 'read'
+                    ? (index, offset) => window.electronAPI.chatReadToolText(rootPath, session.id, message.toolCallId, index, offset)
+                    : undefined}
                 />
                 {message.role === 'error' && isChatGPTUsageLimit(message.message) && <ChatGPTUsageLink rootPath={rootPath} />}
                 {reviewAnchors.has(message.id) && (
@@ -454,6 +478,19 @@ export const ChatDialog: React.FC<ChatDialogProps> = ({
         draftBodyParts={draftBodyParts}
         onSend={handleSend}
         onAbort={handleAbort}
+        controls={<>
+          <div className="chat-model-control"><ModelSelect
+            title="模型" value={activeModelKey} onChange={handleModelChange} disabled={isStreaming || modelOptions.length === 0}
+            compact placeholder={modelsLoading ? '正在加载模型…' : '未配置模型'}
+            options={modelOptions.map(option => ({ value: modelSelectionKey(option), label: option.label, provider: option.providerName, description: option.model }))}
+          /></div>
+          {activeModelSelection && onSettingsPatch && <div className="chat-reasoning-control"><ReasoningSelect
+            compact shortLabel={isSidebar} disabled={isStreaming}
+            value={getModelReasoningSetting(appSettings, activeModelSelection.provider, activeModelSelection.model, activeModelSelection.thinkingLevels)}
+            options={['auto', ...activeModelSelection.thinkingLevels]}
+            onChange={setting => onSettingsPatch({ modelThinkingLevels: withModelReasoningSetting(appSettings, activeModelSelection.provider, activeModelSelection.model, setting) })}
+          /></div>}
+        </>}
       />
     </div>
   );

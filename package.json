@@ -1,6 +1,6 @@
 {
   "name": "qings",
-  "appVersion": "0.0.17",
+  "appVersion": "0.0.18",
   "private": true,
   "main": "out/main/index.mjs",
   "author": "Your Name",
