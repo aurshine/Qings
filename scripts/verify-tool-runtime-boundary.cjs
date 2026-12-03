@@ -29,9 +29,12 @@ async function main() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'qings-tool-boundary-'))
   const input = { role: 'user', content: 'boundary', timestamp: Date.now() }
   const readBody = 'raw\r\n"quote"\\tail' + '正文'.repeat(5000)
-  const parameters = { type: 'object', properties: { offset: { type: 'integer', minimum: 1 } }, required: ['offset'], additionalProperties: false }
+  const parameters = { type: 'object', properties: {
+    offset: { type: 'integer', minimum: 1, description: 'Use a one-based line number.' },
+    content: { type: 'string' },
+  }, required: ['offset'], additionalProperties: false }
   try {
-    for (const scenario of ['success', 'unknown', 'unavailable', 'invalid', 'exception', 'truncated', 'blocked']) {
+    for (const scenario of ['success', 'unknown', 'unavailable', 'invalid', 'malformed', 'exception', 'truncated', 'blocked']) {
       const id = `call-${scenario}`
       const name = scenario === 'unknown' ? 'missing' : 'read'
       const events = [], requests = []
@@ -40,7 +43,11 @@ async function main() {
       const model = await projectModelFixture(fixture.descriptor, context => {
         requests.push(structuredClone(context))
         return fixture.stream(requests.length === 1
-          ? fixture.assistant('', { stopReason: scenario === 'truncated' ? 'length' : 'toolUse', content: [{ type: 'toolCall', id, name, arguments: { offset: scenario === 'invalid' ? 0 : 1 } }] })
+          ? fixture.assistant('', { stopReason: scenario === 'truncated' ? 'length' : 'toolUse', content: [{
+            type: 'toolCall', id, name,
+            arguments: scenario === 'invalid' ? { offset: 0, content: 'payload-only'.repeat(4096) } : { offset: 1 },
+            ...(scenario === 'malformed' ? { argumentsError: 'Unexpected token\n\nReceived arguments:\nmalformed-payload-only' } : {}),
+          }] })
           : fixture.assistant('handled'))
       })
       const tools = [{ name: 'read', label: 'read', description: 'boundary fixture', parameters,
@@ -104,9 +111,17 @@ async function main() {
           reopenedSession.branch(user.id)
           assert.equal(runtime.readRecordedToolText(reopenedSession, id, 0, 0), null, 'Details are limited to the selected branch')
         }
+        if (scenario !== 'success') assert.match(request.content[0].text, /建议：/)
         if (scenario === 'unknown') assert.match(request.content[0].text, /does not exist.*Supported tools: read/)
-        if (scenario === 'unavailable') assert.match(request.content[0].text, /^<tool_not_found tool_name="read" error="true">.*Supported tools: \./)
-        if (scenario === 'invalid') assert.match(request.content[0].text, /offset/)
+        if (scenario === 'unavailable') assert.match(request.content[0].text, /^<tool_not_found tool_name="read" code="TOOL_NOT_FOUND" error="true">.*Supported tools: \./)
+        if (scenario === 'invalid') {
+          assert.match(request.content[0].text, /INVALID_ARGUMENTS[\s\S]*offset[\s\S]*本次调用未执行[\s\S]*Use a one-based line number/)
+          assert.doesNotMatch(JSON.stringify(reopened), /payload-only/)
+        }
+        if (scenario === 'malformed') {
+          assert.match(request.content[0].text, /INVALID_ARGUMENTS[\s\S]*JSON[\s\S]*本次调用未执行/)
+          assert.doesNotMatch(JSON.stringify(reopened), /malformed-payload-only/)
+        }
         if (scenario === 'truncated') assert.match(request.content[0].text, /not executed.*output token limit/)
         if (scenario === 'blocked') assert.match(request.content[0].text, /permission denied/)
       } finally { session?.dispose() }
@@ -157,14 +172,17 @@ async function main() {
           const message = results.find(message => message.toolCallId === id)
           const failed = scenario === 'parallel-failure' && id === 'second'
           assert.equal(message.isError, failed)
-          if (failed) assert.equal(message.details.receipt.data, 'started tool failed normally')
+          if (failed) {
+            assert.match(message.details.receipt.data, /^started tool failed normally\n建议：/)
+            assert.doesNotMatch(message.details.receipt.data, /本次调用未执行/)
+          }
           else assert.equal(message.content[0].text, `finished ${id}`)
         }
         assert.ok(events.some(event => event.type === 'tool_execution_start'))
         if (scenario === 'before-start') assert.ok(results.every(message => message.isError), 'Nonexecuted calls were marked successful')
       } finally { gate.resolve(); await run; session?.dispose() }
     }
-    console.log('Verified Pi 1.3.0 boundary: seven result paths and native timing agree across events/model/native JSONL; gated pre-start, sequential and parallel stop admission.')
+    console.log('Verified Pi 1.3.0 error causes, recovery and native timing across events/model/native JSONL; gated pre-start, sequential and parallel stop admission.')
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
 }
 

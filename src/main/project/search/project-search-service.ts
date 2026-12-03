@@ -15,10 +15,15 @@ export function searchLiteralResourceText(root: string, partition: SearchPartiti
 }
 
 export async function searchProject(root: string, auth: SearchAuthorization, input: SearchInput, signal?: AbortSignal, includeDirectories = false): Promise<SearchResponse> {
-  compileSearchQuery(input.query)
+  try { compileSearchQuery(input.query) }
+  catch (error) {
+    const detail = error instanceof Error ? error.message : 'query 的正则表达式无效'
+    throw new VfsError('INVALID_FORMAT', detail + '。如需搜索字面字符，请转义正则元字符。', input.path)
+  }
   segments(input.path)
   const offset = input.offset ?? 1, limit = input.limit ?? 50
-  if (!Number.isSafeInteger(offset) || offset < 1 || !Number.isSafeInteger(limit) || limit === 0) throw new VfsError('INVALID_FORMAT', '无效搜索分页')
+  if (!Number.isSafeInteger(offset) || offset < 1) throw new VfsError('INVALID_FORMAT', 'offset 必须是从 1 开始的安全整数', input.path)
+  if (!Number.isSafeInteger(limit) || limit === 0) throw new VfsError('INVALID_FORMAT', 'limit 必须是非零安全整数；负数表示返回剩余结果', input.path)
   if (input.path !== '/' && !auth.partitions.some(partition => partition === partitionOf(input.path))) {
     throw new VfsError('UNSUPPORTED', '当前调用无权搜索此资源范围', input.path)
   }

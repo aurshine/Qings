@@ -2,6 +2,7 @@ import type { Agent, AgentEvent, AgentToolResult } from '@earendil-works/pi-agen
 import { segments } from '../../project/vfs'
 import { projectResourceError } from '../tools/common/resource-projection'
 import { projectToolResult, toolFailure, TOOL_RESULT_TAGS } from '../tools/common/tool-result'
+import { toolRecovery } from '../tools/common/tool-recovery'
 import type { ToolPayload, ToolResult, ToolResultDetails } from '../../../shared/tool-result'
 import { create_tag } from '../tools/common/tool-tag'
 
@@ -11,17 +12,71 @@ function failureText(text: string, rootPath: string): string {
   return projectResourceError(new Error(text), { rootPath }).message
 }
 
-export function projectToolFailure(name: string, id: string, text: string, rootPath: string, available: string[], args?: ToolPayload): AgentToolResult<ToolResultDetails> {
+function parameterDescription(schema: ToolPayload | undefined, path: string): string | undefined {
+  for (const part of path.split('.')) {
+    if (!schema) break
+    const properties = schema.properties as ToolPayload | undefined
+    schema = /^\d+$/.test(part) ? schema.items as ToolPayload | undefined
+      : properties && Object.hasOwn(properties, part) ? properties[part] as ToolPayload : undefined
+  }
+  return typeof schema?.description === 'string' ? schema.description : undefined
+}
+
+export function projectToolFailure(name: string, id: string, text: string, rootPath: string, available: string[], args?: ToolPayload,
+  admission?: { beforeExecution: boolean; parameters?: ToolPayload }): AgentToolResult<ToolResultDetails> {
   const facts: ToolPayload = {}
   const target = name === 'read' ? (Array.isArray(args?.requests) && args.requests.length === 1 ? args.requests[0] as ToolPayload : undefined) : args
-  if (typeof target?.path === 'string') try { segments(target.path); facts.path = target.path } catch { /* Invalid addresses are not reliable facts. */ }
-  if (name === 'subagent' && typeof args?.agent === 'string') facts.agent = args.agent
-  const error = available.includes(name) ? failureText(text, rootPath)
-    : `Tool "${name}" does not exist. Supported tools: ${available.join(', ')}. Use one of the supported tools.`
-  const typed = /^(?:Error: )?\[([A-Z_]+)\] (.*)$/s.exec(error)
-  if (typed) facts.code = typed[1]
-  const result = projectToolResult(toolFailure(name, id, typed?.[2] ?? error), undefined, facts)
-  if (!available.includes(name)) result.content = [{ type: 'text', text: create_tag('tool_not_found', { tool_name: name, error: true }, error) }]
+  if (typeof target?.path === 'string') {
+    try { segments(target.path); facts.path = failureText(target.path, rootPath) } catch { /* Invalid addresses are not reliable facts. */ }
+  }
+  if (name === 'subagent' && typeof args?.agent === 'string') facts.agent = failureText(args.agent, rootPath)
+  const availableHere = available.includes(name)
+  const raw = text.replace(/^Error: /, '')
+  let reason = raw
+  let code = 'TOOL_EXECUTION_FAILED'
+  let suggestion: string | undefined
+  let notExecuted = admission?.beforeExecution
+  if (!availableHere) {
+    code = 'TOOL_NOT_FOUND'
+    reason = `Tool "${name}" does not exist in this session. Supported tools: ${available.join(', ')}.`
+    suggestion = available.length ? '从当前可用工具中选择符合任务目标的工具；缺少所需能力时，说明当前会话的限制。' : '当前会话没有可用工具。请说明需要的能力，并基于已有信息继续。'
+    notExecuted = true
+  } else if (notExecuted && raw.startsWith(`Validation failed for tool "${name}":\n`)) {
+    code = 'INVALID_ARGUMENTS'
+    const issues = raw.split('\n\nReceived arguments:\n', 1)[0].split('\n').slice(1)
+    const fields = new Set(issues.flatMap(issue => /^  - ([a-zA-Z0-9_.]+):/.exec(issue)?.[1] ?? []))
+    const constraints = [...fields].flatMap(field => {
+      const description = parameterDescription(admission?.parameters, field)
+      return description ? [`${field}：${description}`] : []
+    })
+    reason = '工具参数校验失败\n' + [...new Set(issues)].join('\n').slice(0, 2000)
+    suggestion = ['按工具参数定义修正上述字段，再完整提交参数。', ...constraints].join('\n')
+  } else if (notExecuted && raw.startsWith(`Invalid arguments for tool "${name}":`)) {
+    code = 'INVALID_ARGUMENTS'
+    reason = '工具参数无法解析为完整的 JSON。'
+    suggestion = '重新提交完整的 JSON 参数对象，检查括号、引号和转义。'
+  } else if (notExecuted && raw.startsWith(`Tool call "${name}" was not executed:`) && raw.includes('output token limit')) {
+    code = 'ARGUMENTS_TRUNCATED'
+    suggestion = '重新提交完整参数。若文本过长，优先缩小单次编辑范围；覆盖写入仍须提供完整目标内容。'
+  } else if (raw === 'Operation aborted') {
+    code = 'CANCELLED'
+  } else {
+    const typed = /^\[([A-Z_]+)\] (.*)$/s.exec(raw)
+    code = typed?.[1] ?? (notExecuted ? 'TOOL_BLOCKED' : code)
+    reason = typed?.[2] ?? raw
+    if (code === 'TOOL_BLOCKED') suggestion = '按拦截原因检查调用条件和授权；若条件未满足，请说明阻塞并使用已获准的操作。'
+  }
+  if (!notExecuted && raw.includes('\n已完成资源变更：\n')) {
+    suggestion = '先读取已完成变更的资源并核对当前状态，再处理尚未完成的部分。避免重复写入或移动。'
+  }
+  facts.code = code
+  const error = failureText([
+    reason.trim() || '工具调用失败，未提供具体原因。',
+    ...(notExecuted ? ['本次调用未执行。'] : []),
+    '建议：' + (suggestion ?? toolRecovery(name, code)),
+  ].join('\n'), rootPath)
+  const result = projectToolResult(toolFailure(name, id, error), undefined, facts)
+  if (!availableHere) result.content = [{ type: 'text', text: create_tag('tool_not_found', { tool_name: name, code, error: true }, error) }]
   return result
 }
 
@@ -43,7 +98,10 @@ export function installPiToolResultBoundary(target: Agent, rootPath: string): ()
       const source = event.result.details as ToolPayload | undefined
       let projected: AgentToolResult<unknown> | undefined
       if (event.isError && (known || !available.includes(event.toolName))) {
-        const failure = projectToolFailure(event.toolName, event.toolCallId, text, rootPath, available, state.args.get(event.toolCallId))
+        const definition = this.state.tools.find(tool => tool.name === event.toolName)
+        const failure = projectToolFailure(event.toolName, event.toolCallId, text, rootPath, available, state.args.get(event.toolCallId), {
+          beforeExecution: event.durationMs === undefined, parameters: definition?.parameters,
+        })
         const trace = event.toolName === 'subagent' ? (source as Partial<ToolResultDetails> | undefined)?.subagent : undefined
         if (trace) failure.details.subagent = trace
         projected = failure

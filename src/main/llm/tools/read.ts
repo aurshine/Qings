@@ -20,7 +20,7 @@ export function createReadTool(bound: AiToolExecutionContext): ToolDefinition<TO
     async execute(_id, args, signal) {
       const { input, context } = prepareToolInput(bound, readSchema, args, signal)
       const items = []
-      for (const { path, offset, limit } of input.requests) {
+      for (const [index, { path, offset, limit }] of input.requests.entries()) {
         context.signal?.throwIfAborted()
         let validPath: string | undefined
         try {
@@ -45,7 +45,7 @@ export function createReadTool(bound: AiToolExecutionContext): ToolDefinition<TO
           items.push(await pool.read(path, offset, limit))
         } catch (error) {
           if (!(error instanceof VfsError)) throw error
-          items.push({ ...(validPath ? { path: validPath } : {}), code: error.code, error: error.message })
+          items.push({ path: validPath ?? error.path, request_index: index, code: error.code, error: error.message })
         }
       }
       return resourceResult({ items })

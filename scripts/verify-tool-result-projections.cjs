@@ -9,13 +9,14 @@ const page = { offset: 1, limit: 2, total: 9, reached_end: false }
 const input = { items: [
   { path, kind: 'file', pagination: page, text: body, diagnostics: [{ path, message: '格式提醒' }] },
   { path: '/skill', kind: 'directory', pagination: null, text: '---\nchildren: []\n---\n' },
-  { path: '/fiction/missing.md', code: 'NOT_FOUND', error: '资源未声明' },
+  { path: '/fiction/missing.md', request_index: 2, code: 'NOT_FOUND', error: '资源未声明' },
 ] }
 const read = projectToolResult(toolSuccess('read', 'r1', input))
+assert.match(read.content[0].text, /^<qings_read succeeded="2" failed="1">/)
 assert(read.content[0].text.includes('<resource path="/fiction/甲&amp;乙.md" offset="1" limit="2" total="9" reached_end="false">\n' + body + '\n</resource>'))
 assert.match(read.content[0].text, /<diagnostic path=.+>格式提醒<\/diagnostic>/)
 assert.match(read.content[0].text, /<resource path="\/skill">\n---/)
-assert.match(read.content[0].text, /<error path="\/fiction\/missing.md" code="NOT_FOUND">/)
+assert.match(read.content[0].text, /<error path="\/fiction\/missing.md" code="NOT_FOUND" argument="requests\[2\]\.path">资源未声明\n建议：[^<]+children/)
 assert.equal(read.details.receipt.data.items[0].text, body)
 assert.equal(toolDisplayDetails(read.details).items[0].text_preview, body)
 assert.deepEqual(toolDisplayDetails(read.details).items[0].pagination, page)
@@ -36,7 +37,7 @@ assert.match(search.content[0].text, /^<qings_search offset="1" limit="2" total=
 assert.equal((search.content[0].text.match(/<resource /g) ?? []).length, 1)
 assert.match(search.content[0].text, /<hit line="2">保留 <文本><\/hit>/)
 assert.doesNotMatch(search.content[0].text, /secret-query/)
-assert.match(search.content[0].text, /<error path="\/memory" code="IO_ERROR">/)
+assert.match(search.content[0].text, /<error path="\/memory" code="IO_ERROR">无法读取\n建议：/)
 const lateMatch = projectToolResult(toolSuccess('search', 's2', {
   hits: [{ path, line: 3, text: '前'.repeat(600) + '雾角' + '后'.repeat(600), match: { start: 600, length: 2 } }],
 })).details.display.hits[0]

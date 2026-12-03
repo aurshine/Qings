@@ -2,6 +2,7 @@ import type { AgentToolResult } from '@earendil-works/pi-agent-core'
 import { compactToolDetails } from '../../../../shared/tool-display'
 import type { ToolPayload, ToolResult, ToolResultDetails } from '../../../../shared/tool-result'
 import { create_tag } from './tool-tag'
+import { toolRecovery } from './tool-recovery'
 
 export const TOOL_RESULT_TAGS: Record<string, string> = {
   read: 'qings_read', edit: 'qings_edit', write: 'qings_write',
@@ -18,21 +19,30 @@ const records = (value: unknown): ToolPayload[] => Array.isArray(value) ? value 
 function diagnosticNodes(value: unknown): string[] {
   return records(value).map(item => create_tag('diagnostic', { path: item.path }, String(item.message)))
 }
-function errorNode(path: unknown, code: unknown, message: unknown): string {
-  return create_tag('error', { path, code: code ?? 'IO_ERROR' }, String(message))
+function errorNode(path: unknown, code: unknown, message: unknown, argument?: string): string {
+  return create_tag('error', { path, code: code ?? 'IO_ERROR', argument }, String(message))
+}
+
+function resourceErrorNode(tool: string, path: unknown, code: unknown, message: unknown, argument?: string): string {
+  return errorNode(path, code, `${message}\n建议：${toolRecovery(tool, String(code ?? 'IO_ERROR'))}`, argument)
 }
 
 function toolModelText(receipt: ToolResult<ToolPayload>, facts: ToolPayload = {}): string {
   const tag = Object.hasOwn(TOOL_RESULT_TAGS, receipt.tool_name) ? TOOL_RESULT_TAGS[receipt.tool_name] : undefined
   if (!tag) return create_tag('tool_not_found', { tool_name: receipt.tool_name, error: true }, String(receipt.data))
   const wrap = (lines: string[], attrs: ToolPayload = {}) => create_tag(tag, attrs, '\n' + lines.join('\n') + '\n')
-  if (!receipt.ok) return wrap([errorNode(undefined, facts.code, receipt.data)])
+  if (!receipt.ok) return wrap([errorNode(facts.path, facts.code, receipt.data)])
   const data = receipt.data
   if (receipt.tool_name === 'read') {
-    return wrap(records(data.items).flatMap(item => {
-      if (typeof item.error === 'string') return [errorNode(item.path, item.code, item.error)]
+    const items = records(data.items)
+    const failed = items.filter(item => typeof item.error === 'string').length
+    return wrap(items.flatMap(item => {
+      if (typeof item.error === 'string') {
+        const argument = typeof item.request_index === 'number' ? `requests[${item.request_index}].path` : undefined
+        return [resourceErrorNode('read', item.path, item.code, item.error, argument)]
+      }
       return [create_tag('resource', { path: item.path, ...(item.pagination as ToolPayload ?? {}) }, '\n' + String(item.text ?? '') + '\n'), ...diagnosticNodes(item.diagnostics)]
-    }))
+    }), failed ? { succeeded: items.length - failed, failed } : {})
   }
   if (receipt.tool_name === 'subagent') return wrap([create_tag('qings_report', { agent: data.agent }, String(data.report ?? ''))])
   if (receipt.tool_name === 'search') {
@@ -46,7 +56,7 @@ function toolModelText(receipt: ToolResult<ToolPayload>, facts: ToolPayload = {}
     const errors = records(data.errors)
     return wrap([
       ...[...groups.entries()].map(([path, hits]) => create_tag('resource', { path }, '\n' + hits.join('\n') + '\n')),
-      ...errors.map(error => errorNode(error.path, error.code, error.message)),
+      ...errors.map(error => resourceErrorNode('search', error.path, error.code, error.message)),
     ], data.pagination as ToolPayload)
   }
   return wrap(['操作成功。', ...diagnosticNodes(data.diagnostics)])

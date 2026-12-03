@@ -20,6 +20,7 @@ const { createReadTool } = require('../src/main/llm/tools/read.ts')
 const { searchProject } = require('../src/main/project/search/project-search-service.ts')
 const { getProjectWritingStatistics, releaseWritingStatistics } = require('../src/main/project/vfs-statistics.ts')
 const { initializeProjectCommits } = require('../src/main/project/project-commit.ts')
+const { executeTool } = require('./resource-tool-fixture.cjs')
 
 const temp = fs.realpathSync(os.tmpdir())
 const sandbox = fs.mkdtempSync(path.join(temp, 'qings-vfs-'))
@@ -181,6 +182,20 @@ async function verifyProject() {
   assert(!exists(root, 'chapter.md'))
   const header = '---\n# keep\nrelated: /backstage/主线\nmarker: header-only\n---\n'
   await call('write', { path: chapter, mode: 'overwrite', content: header + 'one\r\nneedle' })
+  const callForModel = async (name, args) => (await executeTool(tools.get(name), args)).content[0].text
+  assert.match(await callForModel('edit', { path: chapter, old_text: 'absent', new_text: 'x' }),
+    /MATCH_NOT_FOUND[\s\S]*当前原文中找不到 old_text[\s\S]*建议：用 read/)
+  assert.match(await callForModel('write', { path: '/fiction/absent.md', mode: 'append', content: 'x' }),
+    /NOT_FOUND[\s\S]*涉及资源：\/fiction\/absent\.md[\s\S]*建议：[^<]*children/)
+  assert.match(await callForModel('move', { from: chapter, to: '/fiction/absent/chapter.md' }),
+    /NOT_FOUND[\s\S]*to 的父目录尚未声明[\s\S]*涉及资源：\/fiction\/absent\n建议：/)
+  assert.match(await callForModel('search', { path: chapter, query: '(' }),
+    /INVALID_FORMAT[\s\S]*query 的正则表达式无效（Unterminated group）[\s\S]*建议：/)
+  const failedRead = await callForModel('read', { requests: [{ path: 'relative.md' }, { path: '/fiction/absent.md' }] })
+  assert.match(failedRead, /^<qings_read succeeded="0" failed="2">/)
+  assert.match(failedRead, /INVALID_PATH" argument="requests\[0\]\.path">需要绝对虚拟路径\n建议：/)
+  assert.match(failedRead, /NOT_FOUND" argument="requests\[1\]\.path">资源未声明\n建议：/)
+  assert.equal(await pool.exist(chapter), true)
   assert.equal(notifications.length, 2)
   assert.equal(notifications.at(-1).resourceId, chapter)
   const initial = await readManuscript(root, chapter)

@@ -120,7 +120,7 @@ export default function registerSubagent(pi: ExtensionAPI) {
     }, { additionalProperties: false }),
     async execute(_id, params, signal, onUpdate, context) {
       const agent = agents.find(item => item.name === params.agent)
-      if (!agent) throw new Error(`未知子任务角色：${params.agent}。可用角色：${formatAgentList(agents)}`)
+      if (!agent) throw new Error(`[UNKNOWN_AGENT] 未知子任务角色：${params.agent}。可用角色：${formatAgentList(agents)}`)
       const result = await runAgent(agent, params.task, context.cwd,
         context.model ? `${context.model.provider}/${context.model.id}` : undefined,
         context.thinkingLevel === 'off' ? undefined : context.thinkingLevel,
@@ -130,7 +130,10 @@ export default function registerSubagent(pi: ExtensionAPI) {
       const report = result.status === 'completed' ? result.lastText : result.latestNonEmptyText
       // Cancellation owns the outcome; incidental runtime warnings remain in details.stderr.
       const diagnostic = result.errorMessage || (result.status === 'cancelled' ? fallback : result.stderr || fallback)
-      const output = result.status === 'completed' ? report : [diagnostic, report].filter(Boolean).join('\n\n阶段报告：\n')
+      const output = result.status === 'completed' ? report : [
+        result.status === 'cancelled' ? '[CANCELLED] ' + diagnostic : diagnostic,
+        report,
+      ].filter(Boolean).join('\n\n阶段报告：\n')
       return { content: [{ type: 'text', text: output }], isError: result.status !== 'completed',
         details: { agent: agent.name, report, subagent: result.trace } }
     },

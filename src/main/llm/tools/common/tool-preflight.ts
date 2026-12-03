@@ -8,5 +8,8 @@ export function prepareToolInput<T extends TSchema>(bound: AiToolExecutionContex
   const combined = signal && bound.signal ? AbortSignal.any([signal, bound.signal]) : signal ?? bound.signal
   if (combined?.aborted) throw new VfsError('CANCELLED', '资源操作已取消')
   try { return { context: { ...bound, signal: combined }, input: parseSchema(schema, args) } }
-  catch { throw new VfsError('INVALID_FORMAT', '工具参数不符合声明格式') }
+  catch (error) {
+    const detail = error instanceof Error ? error.message : '请检查字段及其值'
+    throw new VfsError('INVALID_FORMAT', '工具参数不符合声明格式\n' + detail)
+  }
 }

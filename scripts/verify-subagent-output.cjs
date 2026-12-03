@@ -105,7 +105,7 @@ async function main() {
           assert.equal(result.isError, fails)
           assert.equal(result.details.receipt.ok, !fails)
           assert.doesNotMatch(result.content[0].text, /child-read|fixture hidden text|原文原文/)
-          if (fails) assert.match(result.content[0].text, /子任务中断/)
+          if (fails) assert.match(result.content[0].text, /子任务中断[\s\S]*阶段报告：[\s\S]*建议：先核对阶段报告和相关资源状态/)
           return fixture.stream(fixture.assistant('handled'))
         }
         return fixture.stream(fixture.assistant('', { stopReason: 'toolUse', content: [
@@ -167,12 +167,12 @@ async function main() {
     }],
     ['empty aborted response preserves latest stage', async () => {
       await expectFailure({ messages: [...messages, fixture.assistant('', { content: [], stopReason: 'aborted' })] },
-        'Subagent was aborted\n\n阶段报告：\n' + stage)
+        '[CANCELLED] Subagent was aborted\n\n阶段报告：\n' + stage)
     }],
     ['runtime warnings cannot replace cancellation', async () => {
       await expectFailure({ messages: [...messages, fixture.assistant('', { content: [], stopReason: 'aborted' })],
         stderr: '(node:123) [DEP0180] DeprecationWarning: fs.Stats constructor is deprecated.\n' },
-        'Subagent was aborted\n\n阶段报告：\n' + stage)
+        '[CANCELLED] Subagent was aborted\n\n阶段报告：\n' + stage)
     }],
     ['empty success stays empty', async () => {
       const result = await run({ messages: [...messages, fixture.assistant('', { content: [] })] })

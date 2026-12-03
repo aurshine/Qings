@@ -10,5 +10,10 @@ export interface SearchResponse {
 export function compileSearchQuery(query: string): RegExp {
   if (typeof query !== 'string' || !query.length) throw new Error('query 不能为空')
   try { return new RegExp(query, 'u') }
-  catch { throw new Error('无效正则表达式，请检查括号、转义和量词') }
+  catch (error) {
+    const prefix = `Invalid regular expression: /${query}/u: `
+    const detail = error instanceof SyntaxError && error.message.startsWith(prefix)
+      ? error.message.slice(prefix.length) : ''
+    throw new Error(detail ? `query 的正则表达式无效（${detail}）` : 'query 的正则表达式无效，请检查括号、转义和量词')
+  }
 }
