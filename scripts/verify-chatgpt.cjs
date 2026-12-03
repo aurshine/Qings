@@ -13,7 +13,8 @@ async function main() {
   const { generateKeyPair, exportJWK, SignJWT } = await import('jose')
   const { publicKey, privateKey } = await generateKeyPair('RS256')
   const key = { ...await exportJWK(publicKey), kid: 'fixture', alg: 'RS256', use: 'sig' }
-  let nonce, client, verifierChallenge, mode = 'complete', refreshes = 0, tokenFailure = false, badIdentity = false, badNonce = false, consent = true, revokeOK = true, modelFailure = false
+  let nonce, client, verifierChallenge, mode = 'complete', refreshes = 0, tokenFailure = false, badIdentity = false, badNonce = false, consent = true, revokeOK = true
+  let modelFailure
   let subject = 'subject-a'
   let modelListRequests = 0, holdNextModels = false, releaseModels
   let publishedModelIds = []
@@ -45,7 +46,14 @@ async function main() {
     if (url === 'https://api.openai.com/v1/models') {
       modelListRequests++
       if (holdNextModels) { holdNextModels = false; await new Promise(resolve => { releaseModels = resolve }) }
-      if (modelFailure) return json({ detail: 'unavailable' }, 503)
+      if (modelFailure === 'network') throw new TypeError('fetch failed')
+      if (modelFailure === 'timeout') return new Promise((_resolve, reject) => {
+        const deadline = setTimeout(() => reject(new Error('Fixture did not receive the model request abort')), 7000)
+        init.signal.addEventListener('abort', () => { clearTimeout(deadline); reject(init.signal.reason) }, { once: true })
+      })
+      if (modelFailure === 'invalid') return new Response('<html>invalid</html>')
+      if (modelFailure === 'missing-models') return json(null)
+      if (modelFailure) return json({ detail: 'unavailable' }, modelFailure)
       assert.match(new Headers(init.headers).get('Authorization'), /Bearer (fixture|renewed)-access/)
       return json({ models: [{ slug: 'fixture-chatgpt', display_name: 'Account model', visibility: 'list' }, ...publishedModelIds.map(slug => ({ slug, display_name: slug, visibility: 'list',
         ...(slug === 'gpt-6.1-terra' ? { supported_reasoning_levels: [{ effort: 'low' }, { effort: 'high' }, { effort: 'ultra' }] } : {}),
@@ -119,11 +127,15 @@ async function main() {
     assert.equal(catalog.find(provider => provider.id === 'chatgpt').configured, true)
     assert.equal(catalog.find(provider => provider.id === 'chatgpt').models[0].contextWindow, 0, 'Unknown window capacity must not be presented as a verified capability')
     assert.deepEqual(catalog.find(provider => provider.id === 'chatgpt').models[0].thinkingLevels, defaultLevels)
-    modelFailure = true
-    const fallback = (await api.getModelCatalog(root)).find(provider => provider.id === 'chatgpt')
-    assert.equal(fallback.models[0].id, 'fixture-chatgpt')
-    assert.match(fallback.error, /503/)
-    modelFailure = false
+    for (const [failure, reason] of [[401, /HTTP 401.*重新登录/], [403, /HTTP 403.*套餐用量授权/], [429, /限流.*HTTP 429/],
+      [503, /服务暂时不可用.*HTTP 503/], ['network', /无法连接.*网络或代理/], ['timeout', /超时.*5 秒/],
+      ['invalid', /无效的 JSON/], ['missing-models', /缺少有效的 models 字段/]]) {
+      modelFailure = failure
+      const fallback = (await api.getModelCatalog(root)).find(provider => provider.id === 'chatgpt')
+      assert.equal(fallback.models[0].id, 'fixture-chatgpt')
+      assert.match(fallback.error, reason)
+    }
+    modelFailure = undefined
     assert(!JSON.stringify(catalog).includes('fixture-access'))
     await assert.rejects(api.updateModelConfig(root, 'chatgpt', { baseUrl: 'https://attacker.test', models: [] }), /不能/)
     api.saveAISettings(root, { ...api.readAISettings(root), modelThinkingLevels: { 'chatgpt/fixture-chatgpt': 'off' } })

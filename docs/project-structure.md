@@ -54,7 +54,7 @@ flowchart LR
 
 `src/renderer/src/App.tsx` 组合页面与侧栏。`src/renderer/src/workbench/` 协调项目退休、窗口关闭和选区交给助手。功能间协作使用工作台回调或明确的只读入口。主题 ID 和定义以 `src/shared/app-themes.ts` 为准，项目存储用它校验外观偏好。设置页将背景上传与清除交给 `useProjectAppearance`，保存新背景后由渲染进程的 Worker 返回匹配的内置主题 ID。工作台用 `useAppTheme` 将主题应用到文档根元素，公共控件、Markdown 和弹层继承同一组变量。文件对比通过 Monaco 适配器读取同一主题。[主题与公共界面](qings-theme-design.md)
 
-界面操作失败通过 ToastProvider 显示。功能通过 showError 提交面向用户的简短文案和可选诊断，通知入口将诊断脱敏后写入本地日志。DocumentSession 的观察入口负责报告编辑与自动保存故障，编辑器保留恢复操作。主窗口创建前的启动失败通过原生对话框简短提示。[主题与公共界面](qings-theme-design.md)
+界面操作失败通过 ToastProvider 显示。功能通过 showError 提交操作名称和可选诊断。DocumentSession 的观察入口负责报告编辑与自动保存故障，编辑器保留恢复操作。主窗口创建前的启动失败通过原生对话框简短提示。[主题与公共界面](qings-theme-design.md)
 
 ## 关键调用链
 

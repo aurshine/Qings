@@ -12,6 +12,7 @@ const TOKEN_URL = `${ISSUER}/api/accounts/oauth/token`
 const DIRECT_SCOPE = 'chatgpt.tokens.use.direct'
 const SCOPES = `openid profile email offline_access resource.invoke ${DIRECT_SCOPE}`
 const LOGIN_TIMEOUT_MS = 5 * 60_000
+const MODEL_LIST_TIMEOUT_MS = 5_000
 const jwks = createRemoteJWKSet(new URL(`${ISSUER}/.well-known/jwks.json`))
 interface ChatGPTModelEntry { slug: string; display_name: string; reasoningEfforts?: string[] }
 interface Tokens { access: string; refresh?: string; idToken?: string; expires: number; scopes: string[] }
@@ -192,11 +193,25 @@ export async function refreshChatGPTModels(root: string): Promise<void> {
   const { accountId, sharing } = getChatGPTConnection(root)
   if (!accountId || !sharing || process.env.PI_OFFLINE !== undefined) return
   const access = await getChatGPTAccess(root, accountId)
-  const response = await fetch(`${CHATGPT_API_URL}/models`, { redirect: 'error', signal: AbortSignal.timeout(5_000), headers: { Authorization: `Bearer ${access}` } })
-  if (!response.ok) throw new Error(`ChatGPT 模型列表读取失败 (${response.status})，请检查账号授权后重试`)
-  const data = await response.json() as { models?: Array<{ slug?: unknown; display_name?: unknown; visibility?: unknown; supported_reasoning_levels?: unknown }> }
-  if (!Array.isArray(data.models)) throw new Error('ChatGPT 模型目录格式无效')
-  const models = data.models.filter(item => item.visibility === 'list' && typeof item.slug === 'string' && typeof item.display_name === 'string')
+  const signal = AbortSignal.timeout(MODEL_LIST_TIMEOUT_MS)
+  const timeoutMessage = `模型列表请求超时（${MODEL_LIST_TIMEOUT_MS / 1000} 秒），请检查网络后重试`
+  const response = await fetch(`${CHATGPT_API_URL}/models`, { redirect: 'error', signal, headers: { Authorization: `Bearer ${access}` } }).catch(cause => {
+    throw new Error(signal.aborted ? timeoutMessage : '无法连接模型列表服务，请检查网络或代理设置后重试', { cause })
+  })
+  if (!response.ok) {
+    const { status } = response
+    if (status === 401) throw new Error('模型列表服务拒绝账号授权（HTTP 401），请重新登录')
+    if (status === 403) throw new Error('模型列表访问被拒绝（HTTP 403），请检查当前账号的套餐用量授权')
+    if (status === 429) throw new Error('模型列表请求被限流（HTTP 429），请稍后重试')
+    if (status >= 500) throw new Error(`模型列表服务暂时不可用（HTTP ${status}），请稍后重试`)
+    throw new Error(`模型列表请求失败（HTTP ${status}）`)
+  }
+  const data = await response.json().catch(cause => {
+    const message = cause instanceof SyntaxError ? '模型列表服务返回了无效的 JSON' : '模型列表响应读取中断，请检查网络后重试'
+    throw new Error(signal.aborted ? timeoutMessage : message, { cause })
+  }) as { models?: Array<{ slug?: unknown; display_name?: unknown; visibility?: unknown; supported_reasoning_levels?: unknown }> } | null
+  if (!Array.isArray(data?.models)) throw new Error('模型列表响应缺少有效的 models 字段')
+  const models = data.models.filter(item => item?.visibility === 'list' && typeof item.slug === 'string' && typeof item.display_name === 'string')
     .map(item => ({ slug: item.slug as string, display_name: item.display_name as string, reasoningEfforts: readChatGPTReasoningEfforts(item.supported_reasoning_levels) }))
   await locked(root, async () => { const state = read(root), account = requireAccount(state, accountId); if (account.tokens) { account.models = models; writeChatGPTSecret(root, state) } })
 }

@@ -7,7 +7,12 @@ export function redactDiagnostic(value: string): string {
 }
 
 /** Show the diagnostic message, without serializing an Error's stack or other fields. */
+export function readDiagnosticMessage(error: unknown): string {
+  const message = error instanceof Error ? error.message : typeof error === 'string' ? error : ''
+  return redactDiagnostic(message.trim().replace(/^Error invoking remote method '[^']+':\s*(?:[\w]*Error:\s*)?/, '').trim())
+}
+
 export function formatDiagnosticMessage(error: unknown, fallback: string): string {
-  const detail = (error instanceof Error ? error.message : typeof error === 'string' ? error : '').trim()
-  return detail ? `${fallback}：${redactDiagnostic(detail)}` : fallback
+  const detail = readDiagnosticMessage(error)
+  return detail ? `${fallback}：${detail}` : fallback
 }

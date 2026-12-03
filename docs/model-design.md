@@ -4,7 +4,7 @@
 
 `src/main/ipc/settings.ts` 解析已授权的项目后调用 `src/main/llm/models/model-settings.ts`。 `readProjectModelCatalog(root, mode)` 返回 `src/shared/model-catalog.ts` 的 `ProviderView[]`，mode 为 `local` 或 `refresh`。模型配置读取和更新使用 `src/shared/model-configuration.ts` 的 `ProviderConfiguration`。模型选择和每模型思考档位使用 `AISettingsState`。ChatGPT 账号入口由 `chatgpt-auth.ts` 提供，展示态定义在 `src/shared/chatgpt.ts`。
 
-`project-model-runtime.ts` 按明确的项目根建立 Pi ModelRuntime 和内存凭据，优先恢复本地目录。工作台的模型目录先发布 `local` 快照，随后发起 `refresh`，设置、聊天和用量复用当前项目结果。切换项目时丢弃迟到的旧响应，窗口聚焦和配置变更可重读目录。刷新失败时保留可用配置。
+`project-model-runtime.ts` 按明确的项目根建立 Pi ModelRuntime 和内存凭据，优先恢复本地目录。工作台的模型目录先发布 `local` 快照，随后发起 `refresh`，设置、聊天和用量复用当前项目结果。切换项目时丢弃迟到的旧响应，窗口聚焦和配置变更可重读目录。刷新失败时保留可用配置。ChatGPT 模型列表刷新失败时，通知显示服务商和具体原因，包括连接失败、超时、HTTP 状态或响应格式问题。
 
 远程 Pi 目录只查已配置密钥的 provider，包含原生缓存、ETag 和合并策略。Pi 目录刷新限时 5 秒，设置 `PI_OFFLINE` 跳过其网络刷新。授权的 ChatGPT 账号目录独立发现。刷新请求按项目、活动账号和授权状态复用，发布前重读本地设置。 `model-resolver.ts` 按请求的 provider/model 查当前项目缓存中的已注册模型，校验地址、项目凭据和思考能力。
 

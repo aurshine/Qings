@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useCallback, useLayoutEffect } from 'react';
 import type { ToastLevel, ToastItem } from '../components/ToastNotification';
-import { redactDiagnostic } from '../../../shared/diagnostic-text';
+import { readDiagnosticMessage, redactDiagnostic } from '../../../shared/diagnostic-text';
 
 const DISMISS_DURATIONS: Record<ToastLevel, number> = {
   error: 6000,
@@ -9,6 +9,7 @@ const DISMISS_DURATIONS: Record<ToastLevel, number> = {
 };
 
 const MAX_TOASTS = 3;
+const MAX_TOAST_DETAIL_LENGTH = 160;
 
 let nextId = 0;
 function generateId(): string {
@@ -45,22 +46,28 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const handleShowToast = useCallback(
     (level: ToastLevel, message: string, duration?: number, cause?: unknown) => {
+      let detail = '';
       if (level === 'error') {
         message = redactDiagnostic(message.trim()) || '操作失败';
+        const reason = readDiagnosticMessage(cause);
+        if (reason !== message) {
+          detail = reason.length > MAX_TOAST_DETAIL_LENGTH ? `${reason.slice(0, MAX_TOAST_DETAIL_LENGTH)}…` : reason;
+        }
         const diagnostic = cause instanceof Error ? cause.stack ?? cause.message : cause == null ? '' : String(cause);
-        const detail = `${message}\n${redactDiagnostic(diagnostic)}\n${new Error().stack ?? ''}`;
-        void window.electronAPI.reportError('toast', detail).catch(error => console.error('[Qings UI] Error logging failed:', error));
+        const logEntry = `${message}\n${redactDiagnostic(diagnostic)}\n${new Error().stack ?? ''}`;
+        void window.electronAPI.reportError('toast', logEntry).catch(error => console.error('[Qings UI] Error logging failed:', error));
       }
       const id = generateId();
       const toast: ToastItem = {
         id,
         level,
         message,
-        duration: duration ?? DISMISS_DURATIONS[level],
+        detail,
+        duration: duration ?? (detail ? 12000 : DISMISS_DURATIONS[level]),
       };
 
       setToasts((prev) => {
-        if (level === 'error' && prev.some(item => item.level === level && item.message === message)) return prev;
+        if (level === 'error' && prev.some(item => item.level === level && item.message === message && item.detail === detail)) return prev;
         const next = [toast, ...prev];
         if (next.length > MAX_TOASTS) {
           return next.slice(0, MAX_TOASTS);

@@ -30,7 +30,7 @@
 | 小说风格分析与风格档案 | `verify:skills`，真实模型评测用 `evaluate:skill-routing` |
 | 编辑、源文件换行符、滚动条、恢复草稿、选区、阅读 | `verify:live-markdown-editor`、`verify:document-sessions`、`verify:chat-mention-ui`、`verify:reading-interactions` |
 | 工作台布局、侧栏折叠、项目名称、外观、偏好、文档位置 | `verify:project-ui-state`、`verify:vfs-ui`、`verify:workbench-design` |
-| 应用主题、公共控件、编辑器主题 | `verify:ui-system`、`verify:vfs-ui`、`verify:live-markdown-editor`、`verify:manuscript-diff-ui`、`verify:window-close-ui` |
+| 应用主题、公共控件、错误通知、编辑器主题 | `verify:ui-system`、`verify:vfs-ui`、`verify:live-markdown-editor`、`verify:manuscript-diff-ui`、`verify:window-close-ui` |
 | 错误通知、恢复控件、本地诊断日志 | `verify:app-update-ui`、`verify:vfs-ui`、`verify:window-close`、`verify:tool-output-ui`、`verify:debug-log` |
 | 项目背景上传、自动匹配主题 | `verify:vfs-ui`、`verify:project-ui-state`、`verify:image-assets` |
 | 聊天运行、原生会话、固定会话提示、分支、附件 | `verify:pi-conversation`、`verify:pi-sessions`、`verify:system-messages`、`verify:chat-lifecycle`、`verify:chat-branches`、`verify:chat-images`、`verify:chat-errors`、`verify:chat-state` |

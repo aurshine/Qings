@@ -22,18 +22,34 @@ import { WorkbenchCompanion } from './src/renderer/src/components/WorkbenchCompa
 import PromptDialog from './src/renderer/src/components/PromptDialog'
 import ConfirmDialog from './src/renderer/src/components/ConfirmDialog'
 import { ToastContainer } from './src/renderer/src/components/ToastNotification'
+import { ModelCatalogProvider } from './src/renderer/src/modelProviders'
+import { ToastProvider, showError, useToast } from './src/renderer/src/utils/toastManager'
 import { appThemes, applyAppTheme } from './src/renderer/src/themes/appThemes'
 window.changeTheme = id => applyAppTheme(id)
 window.themeIds = appThemes.map(theme => theme.id)
 window.themeSchemes = { light: appThemes.filter(t => t.scheme === 'light').length, dark: appThemes.filter(t => t.scheme === 'dark').length }
 window.submissions = 0
+window.electronAPI = {
+  reportError: async (_area, entry) => { window.lastErrorLog = entry },
+  getModelCatalog: async (_root, mode) => mode === 'local' ? [] : [{ name: 'ChatGPT', error: '模型列表请求被限流（HTTP 429），请稍后重试' }],
+}
+window.showDiagnostic = () => showError('操作失败', new Error("Error invoking remote method 'fixture:read': Error: 访问被拒绝，api_key=fixture-secret\\n请检查权限"))
+window.showLongDiagnostic = () => showError('较长的操作名称'.repeat(20), '请求连接失败。' + 'diagnostic-'.repeat(60))
+function TestNotifications() {
+  const { toasts, dismissToast } = useToast()
+  return <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+}
 function Fixture() {
   const [prompt, setPrompt] = useState(false), [confirm, setConfirm] = useState(false), [menu, setMenu] = useState(false)
   const [selected, setSelected] = useState('first'), [range, setRange] = useState('30')
   const [companion, setCompanion] = useState('assistant')
   const [toasts, setToasts] = useState([])
+  const [testCatalog, setTestCatalog] = useState(false)
+  window.refreshTestCatalog = () => setTestCatalog(true)
   window.showTestToasts = () => setToasts(['warning', 'error', 'info'].map((level, index) => ({ id: String(index), level, message: index === 0 ? '请先停止当前生成，再切换会话' : '公共通知位置检查', duration: 60000 })))
   return <main style={{ padding: 32, maxWidth: 760 }}>
+    <TestNotifications />
+    {testCatalog && <ModelCatalogProvider root="fixture">{null}</ModelCatalogProvider>}
     <div id="surface-probes" className="app-shell" style={{ position:'fixed',left:-2000,width:800,height:400 }}>
       <aside className="workbench-sidebar" style={{ background:'var(--aw-sidebar-bg)' }}>侧栏</aside>
       <div className="workbench-main"><div className="chat-empty"><h2>一起推进你的故事</h2><p>讨论情节、打磨文字</p></div></div>
@@ -65,9 +81,9 @@ function Fixture() {
   </main>
 }
 window.changeTheme('ia-light')
-createRoot(document.getElementById('root')).render(<Fixture />)
+createRoot(document.getElementById('root')).render(<ToastProvider><Fixture /></ToastProvider>)
 `
-buildSync({ stdin: { contents: source, resolveDir: root, loader: 'tsx' }, bundle: true, platform: 'browser', format: 'iife', outfile: path.join(temporary, 'fixture.js'), define: { 'process.env.NODE_ENV': '"production"' } })
+buildSync({ stdin: { contents: source, resolveDir: root, loader: 'tsx' }, bundle: true, platform: 'browser', format: 'iife', jsx: 'automatic', outfile: path.join(temporary, 'fixture.js'), define: { 'process.env.NODE_ENV': '"production"' } })
 const styleFile = fs.readdirSync(path.join(root, 'out/renderer/assets')).find(name => /^index-.*\.css$/.test(name))
 assert.ok(styleFile, 'Run build before verifying UI')
 fs.writeFileSync(path.join(temporary, 'index.html'), `<html><head><meta charset="utf-8"><link rel="stylesheet" href="${pathToFileURL(path.join(root, 'out/renderer/assets', styleFile))}"></head><body><div id="root"></div><script src="fixture.js"></script></body></html>`)
@@ -101,6 +117,20 @@ app.whenReady().then(async () => {
     await click('.aw-toast-close'); await settle(); await settle()
     await click('.aw-toast-close'); await settle(); await settle()
     assert.equal(await evaluate("document.querySelector('.aw-toast-stack')"), null, 'Dismissed stack must be removed')
+    await evaluate('window.showDiagnostic(); window.refreshTestCatalog()'); await settle()
+    const details = await evaluate("Array.from(document.querySelectorAll('.aw-toast-detail'), node => node.textContent)")
+    assert(details.includes('ChatGPT：模型列表请求被限流（HTTP 429），请稍后重试'), 'Catalog toast must identify the provider and the actual failure')
+    assert(details.includes('访问被拒绝，api_key=[REDACTED]\n请检查权限'), 'Error toast must show a redacted message without the IPC wrapper or stack')
+    await click('.aw-toast-close'); await settle(); await settle()
+    await click('.aw-toast-close'); await settle(); await settle()
+    await evaluate('window.showLongDiagnostic()'); await settle()
+    const preview = await evaluate(`Array.from(document.querySelectorAll('.aw-toast-title, .aw-toast-detail'), node => ({
+      visibleLines: node.getBoundingClientRect().height / parseFloat(getComputedStyle(node).lineHeight),
+      clipped: node.scrollHeight > node.clientHeight,
+    }))`)
+    assert.equal(preview.length, 2)
+    assert(preview.every(part => part.clipped && part.visibleLines <= 2.01), 'Long titles and details must fit within two visible lines each')
+    await click('.aw-toast-close'); await settle(); await settle()
     window.setSize(1000, 800); await settle()
     await evaluate("document.querySelector('#prompt-trigger').focus()")
     await click('#prompt-trigger'); await settle()

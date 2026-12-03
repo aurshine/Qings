@@ -41,7 +41,7 @@
 
 `src/renderer/src/components/ui/` 提供公共按钮、下拉列表、弹层和菜单。`src/renderer/src/components/ui/ContextMenu.tsx` 提供右键和键盘入口，领域页面负责各自的操作与授权。菜单和对话框维护焦点、Esc 关闭和视口内定位。危险操作沿用公共语义色。按钮保留可读标签及键盘焦点，说明文字和悬停提示按仓库界面约定处理。
 
-`src/renderer/src/components/ToastNotification.tsx` 呈现通知，`src/renderer/src/utils/toastManager.tsx` 操作失败通过 showError 显示简短的弹出通知。IPC 包装、堆栈和底层诊断经过脱敏后写入本地日志。编辑器保留重试、恢复与冲突处理的操作按钮。滚动条、错误通知、关闭确认和表面颜色在不同页签共用。
+`src/renderer/src/components/ToastNotification.tsx` 呈现通知，`src/renderer/src/utils/toastManager.tsx` 通过 showError 显示操作名称和可用的错误消息。通知移除 IPC 包装并对错误消息脱敏，标题和详情各最多显示两行，含详情的通知会延长显示时间。堆栈与诊断经过脱敏后写入本地日志。编辑器保留重试、恢复与冲突处理的操作按钮。滚动条、错误通知、关闭确认和表面颜色在不同页签共用。
 
 ## 验证
 

@@ -139,8 +139,9 @@ export async function verifyModelCatalogPreload() {
   remoteB.reject(new Error('远程目录不可用'))
   await tick()
   assert(content().includes('project-b') && !content().includes('project-a'), 'A stale or failed refresh replaced the current project configuration')
-  assert(document.querySelector('.aw-toast[role="alert"]')?.textContent === '读取模型目录失败', 'Refresh failure did not show a short toast')
-  assert(!content().includes('远程目录不可用') && diagnostics[0]?.includes('远程目录不可用'), 'Refresh diagnostic belongs in logs')
+  const notification = document.querySelector('.aw-toast[role="alert"] .aw-toast-message')
+  assert(notification?.firstElementChild?.textContent === '读取模型目录失败', 'Refresh failure did not identify the failed operation')
+  assert(notification.querySelector('.aw-toast-detail')?.textContent === '远程目录不可用' && diagnostics[0]?.includes('远程目录不可用'), 'Refresh reason must be visible and logged')
   root.unmount()
   return 'Verified project catalog preloading, immediate settings reopening, project isolation and offline usability.'
 }
@@ -217,7 +218,9 @@ export async function verifyPersistedChatModels() {
   failSave = true
   flushSync(() => button('移除 DeepSeek model-a').click())
   await tick()
-  assert(rows().join(',') === 'model-b,model-a' && document.querySelector('[role="alert"]')?.textContent === '保存 AI 配置失败', 'Failed save did not restore the saved list and report the error')
+  const saveError = document.querySelector('[role="alert"] .aw-toast-message')
+  assert(rows().join(',') === 'model-b,model-a' && saveError?.firstElementChild?.textContent === '保存 AI 配置失败'
+    && saveError.querySelector('.aw-toast-detail')?.textContent === 'Fixture write failure', 'Failed save did not restore the saved list and report the error')
   failSave = false
   stored.selectedModels = { deepseek: ['model-b'] }
   window.dispatchEvent(new Event('focus'))
@@ -518,9 +521,11 @@ export async function verifyModelManagement() {
     const message = type === 'auth' ? providerMessage : `diagnostic-${type}: ${'long-detail-'.repeat(60)}`
     showError('连接失败，请检查网络和模型设置后重试', message); await tick()
     const notification = document.querySelector('[role="alert"]') as HTMLElement
-    assert(notification?.textContent === '连接失败，请检查网络和模型设置后重试', 'Toast did not show the short user-facing message')
+    const text = notification.querySelector('.aw-toast-message')!
+    assert(text.firstElementChild?.textContent === '连接失败，请检查网络和模型设置后重试', 'Toast did not show the operation title')
+    const detail = text.querySelector('.aw-toast-detail')?.textContent
+    assert(type === 'auth' ? detail === message : detail?.startsWith(`diagnostic-${type}:`) && detail.endsWith('…'), 'Toast did not show the diagnostic within the display limit')
     assert(loggedErrors.at(-1)?.includes(message), 'Connection diagnostic was lost in logs')
-    const text = notification.querySelector('span')!
     assert(text.scrollWidth <= text.clientWidth, `${type}: diagnostic overflowed`)
     const box = notification.getBoundingClientRect()
     const buttonBox = notification.querySelector('button')!.getBoundingClientRect()
@@ -531,13 +536,13 @@ export async function verifyModelManagement() {
   await clearNotifications()
   const message = 'timeout: endpoint unreachable api_key=private-value'
   showError('连接失败，请检查网络和模型设置后重试', message); await tick()
-  assert(!document.querySelector('[role="alert"]')?.textContent?.includes('endpoint unreachable') && loggedErrors.at(-1)?.includes('endpoint unreachable'), 'Thrown test error diagnostic must stay in logs')
+  assert(document.querySelector('[role="alert"] .aw-toast-detail')?.textContent?.includes('endpoint unreachable') && loggedErrors.at(-1)?.includes('endpoint unreachable'), 'Connection reason must be visible and logged')
   assert(!document.querySelector('[role="alert"]')?.textContent?.includes('private-value'), 'Toast exposed credentials')
   assert(!loggedErrors.at(-1)?.includes('private-value'), 'Toast logging exposed credentials')
   await clearNotifications()
   showToast('info', '设置已保存'); await tick()
   const shortToast = document.querySelector('.aw-toast[role="status"]')!
-  const shortText = shortToast.querySelector('span')!.getBoundingClientRect()
+  const shortText = shortToast.querySelector('.aw-toast-message')!.getBoundingClientRect()
   const shortBox = shortToast.getBoundingClientRect()
   assert(Math.abs((shortText.top + shortText.bottom) - (shortBox.top + shortBox.bottom)) <= 2, 'Single-line toast is not vertically centered')
   await clearNotifications()

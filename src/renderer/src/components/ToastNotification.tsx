@@ -8,6 +8,7 @@ export interface ToastItem {
   id: string;
   level: ToastLevel;
   message: string;
+  detail?: string;
   duration: number;
 }
 
@@ -51,7 +52,10 @@ const ToastNotification: React.FC<ToastNotificationProps> = ({ toast, onDismiss 
       data-visible={visible ? 'true' : 'false'}
     >
       <div className="aw-toast-icon" aria-hidden="true">{LEVEL_ICON[toast.level]}</div>
-      <span className="aw-toast-message select-text">{toast.message}</span>
+      <div className="aw-toast-message select-text">
+        <div className="aw-toast-title">{toast.message}</div>
+        {toast.detail && <div className="aw-toast-detail">{toast.detail}</div>}
+      </div>
       <Button aria-label="关闭通知" onClick={handleDismiss} className="aw-toast-close">
         <X size={14} />
       </Button>

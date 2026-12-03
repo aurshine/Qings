@@ -51,8 +51,8 @@ export function ModelCatalogProvider({ root, children }: { root: string | null; 
         if (!isCurrent()) return
         setSnapshot({ root, catalog: { providers, loading: false, error: '' } })
         if (currentMode === 'refresh') {
-          const failures = providers.flatMap(provider => provider.error ? [provider.error] : [])
-          if (failures.length) showError('部分模型无法加载', failures.join('\n'))
+          const failures = providers.flatMap(provider => provider.error ? [`${provider.name}：${provider.error}`] : [])
+          if (failures.length) showError('部分模型列表刷新失败', failures.join('\n'))
         }
       }
       const reportError = (cause: unknown) => {

@@ -87,7 +87,7 @@ app.whenReady().then(async () => {
     const toastFits = await window.webContents.executeJavaScript(`(() => {
       const toast = document.querySelector('[role="alert"]');
       const rect = toast.getBoundingClientRect();
-      const text = toast.querySelector('span');
+      const text = toast.querySelector('.aw-toast-message');
       return rect.left >= 0 && rect.right <= innerWidth && text.scrollWidth <= text.clientWidth;
     })()`)
     if (!toastFits) throw new Error('Detailed toast escaped the narrow window')
