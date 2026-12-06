@@ -33,7 +33,7 @@ function mutationExcerpt(value: unknown) {
 export function ToolMessage({ message, loadReadPage, nested = false }: { message: ToolMessageUi; loadReadPage?: ReadToolPageLoader; nested?: boolean }) {
   const [open, setOpen] = useState(false);
   const detailsId = useId();
-  const { toolName, status, input = {} } = message;
+  const { toolName, status, input = {}, subagentModel } = message;
   const delegation = toolName === 'subagent';
   const value = useMemo(() => parseResult(message.displayDetails ?? (status === 'success' ? message.output : undefined)), [message.displayDetails, message.output, status]);
   const result = resultFields(value);
@@ -95,6 +95,7 @@ export function ToolMessage({ message, loadReadPage, nested = false }: { message
       <span className="chat-tool-icon"><Icon size={15} aria-hidden="true" /></span>
       <span className="chat-tool-title">
         <strong>{label}</strong>{titleTarget && <span>{titleTarget}</span>}
+        {delegation && subagentModel && <span>{subagentModel.provider}/{subagentModel.model}</span>}
         {hitCountLabel && <span className="chat-tool-hit-count">{hitCountLabel}</span>}
       </span>
       <span className="chat-tool-status">{stateLabel}</span>

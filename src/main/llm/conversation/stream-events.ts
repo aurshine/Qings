@@ -4,8 +4,7 @@ import type { AssistantMessage } from '@earendil-works/pi-ai'
 import type { ChatAssistantMessage, ChatStreamChunk } from '../../../shared/ai-contracts'
 import { getToolMetadata } from '../registry/tool-metadata'
 import { toolDisplayDetails } from '../../../shared/tool-display'
-import type { ToolResultDetails } from '../../../shared/tool-result'
-import type { SubagentStep } from '../../../shared/app-contracts'
+import type { SubagentUpdate, ToolResultDetails } from '../../../shared/tool-result'
 
 export function toolPresentation(toolName: string) {
   const metadata = getToolMetadata(toolName)
@@ -40,18 +39,21 @@ export function sessionEventForDisplay(event: AgentSessionEvent): ChatStreamChun
   }
   if (event.type === 'tool_execution_update' && event.toolName === 'subagent') {
     const { toolCallId, partialResult } = event
-    const step = (partialResult.details as { subagentStep?: SubagentStep } | undefined)?.subagentStep
-    if (step) return { type: 'session_event', event: { type: 'subagent_step', toolCallId, step } }
+    const update = partialResult.details as SubagentUpdate | undefined
+    if (!update) return undefined
+    if ('subagentStep' in update) return { type: 'session_event', event: { type: 'subagent_step', toolCallId, step: update.subagentStep } }
+    return { type: 'session_event', event: { type: 'subagent_model', toolCallId, model: update.subagentModel } }
   }
   if (event.type === 'tool_execution_end') {
     const { type, toolCallId, isError } = event
     const result = event.result as AgentToolResult<unknown>
     const content = result.content.flatMap(block => block.type === 'text' ? [{ type: block.type, text: block.text }] : [])
     const details = structuredClone(toolDisplayDetails(result.details))
-    const subagentSteps = event.toolName === 'subagent'
-      ? (result.details as ToolResultDetails | undefined)?.subagent?.steps
+    const subagent = event.toolName === 'subagent'
+      ? (result.details as ToolResultDetails | undefined)?.subagent
       : undefined
-    return { type: 'session_event', event: { type, toolCallId, isError, result: { content, details, subagentSteps } } }
+    return { type: 'session_event', event: { type, toolCallId, isError,
+      result: { content, details, subagentModel: subagent?.model, subagentSteps: subagent?.steps } } }
   }
   if (event.type === 'compaction_start') return { type: 'session_event', event: { type: event.type } }
   return undefined

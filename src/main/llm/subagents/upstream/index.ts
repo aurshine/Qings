@@ -9,7 +9,7 @@ import { spawnPi } from '../subagent-runtime'
 import { discoverAgents, formatAgentList, type AgentConfig } from './agents'
 import { recordSubagentTool } from '../subagent-trace'
 import type { SubagentStep } from '../../../../shared/app-contracts'
-import type { SubagentTrace } from '../../../../shared/tool-result'
+import type { SubagentTrace, SubagentUpdate } from '../../../../shared/tool-result'
 
 interface SubagentResult {
   status: 'completed' | 'failed' | 'cancelled'
@@ -30,7 +30,7 @@ async function writePrompt(agent: AgentConfig): Promise<{ directory: string; fil
 }
 
 async function runAgent(agent: AgentConfig, task: string, cwd: string, model: string | undefined, thinking: string | undefined,
-  signal: AbortSignal | undefined, onUpdate: ((result: AgentToolResult<{ subagentStep: SubagentStep }>) => void) | undefined): Promise<SubagentResult> {
+  signal: AbortSignal | undefined, onUpdate: ((result: AgentToolResult<SubagentUpdate>) => void) | undefined): Promise<SubagentResult> {
   const prompt = await writePrompt(agent)
   const result: SubagentResult = {
     status: 'completed',
@@ -46,7 +46,12 @@ async function runAgent(agent: AgentConfig, task: string, cwd: string, model: st
   args.push(`任务：${task}`)
   let cancelled = false
   try {
-    const process = await spawnPi(args, cwd, agent.access)
+    const process = await spawnPi(args, cwd, agent.access, model => {
+      const previous = result.trace.model
+      if (previous?.provider === model.provider && previous.model === model.model) return
+      result.trace.model = model
+      onUpdate?.({ content: [], details: { subagentModel: model } })
+    })
     result.exitCode = await new Promise<number>(resolve => {
       // Node's stream decoder carries incomplete UTF-8 characters between chunks.
       process.stdout.setEncoding('utf8')

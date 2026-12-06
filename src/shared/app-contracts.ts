@@ -1,4 +1,5 @@
 import type { ContextBreakdown, UsageReport } from './ai-contracts'
+import type { ProjectModelRef } from './model-catalog'
 
 export interface ResourceDirectoryEntry {
   name: string
@@ -95,12 +96,13 @@ export interface ToolMessageUi {
   output?: string
   error?: string
   displayDetails?: string
+  subagentModel?: ProjectModelRef
   subagentSteps?: SubagentStep[]
   durationMs?: number
   timestamp: number
 }
 
-export type SubagentStep = Omit<ToolMessageUi, 'subagentSteps'> | { role: 'assistant'; id: string; content: string }
+export type SubagentStep = Omit<ToolMessageUi, 'subagentModel' | 'subagentSteps'> | { role: 'assistant'; id: string; content: string }
 
 export interface ChatToolTextPage {
   text: string

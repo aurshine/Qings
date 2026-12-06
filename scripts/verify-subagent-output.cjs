@@ -21,10 +21,11 @@ async function main() {
       import path from 'node:path';
       export const bundledAgentsDirectory = () => globalThis.__qingSubagentOutputDirectory;
       export const withSubagentRuntime = (_options, run) => run();
-      export function spawnPi() {
+      export function spawnPi(_args, _cwd, _access, onModelAttempt) {
         const fixture = globalThis.__qingSubagentOutputFixture;
         const proc = Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough() });
         queueMicrotask(async () => {
+          for (const model of fixture.models ?? []) onModelAttempt?.(model);
           const ended = Promise.all([once(proc.stdout, 'end'), once(proc.stderr, 'end')]);
           const write = (stream, text) => {
             const bytes = Buffer.from(text);
@@ -63,6 +64,7 @@ async function main() {
     const result = await run(output)
     assert.equal(result.isError, true)
     assert.deepEqual(result.content, [{ type: 'text', text: expected }])
+    assert.equal(result.details.subagent.model, undefined, 'An unattempted model must not be recorded')
   }
   const text = value => ({ type: 'text', text: value })
   const long = '\uFEFF' + '界'.repeat(96 * 1024) + '¢€😀\r\n尾部'
@@ -89,8 +91,11 @@ async function main() {
     const note = { type: 'message_end', message: fixture.assistant('', { stopReason: 'toolUse', content: [
       { type: 'thinking', thinking: 'fixture hidden text' }, text(explanation),
     ] }) }
+    const firstModel = { provider: 'auxiliary', model: 'first' }
+    const nextModel = { provider: 'auxiliary', model: 'second' }
     for (const fails of [false, true]) {
-      globalThis.__qingSubagentOutputFixture = { events: [
+      const models = fails ? [firstModel] : [firstModel, nextModel]
+      globalThis.__qingSubagentOutputFixture = { models: [firstModel, ...models], events: [
         note,
         start('read', 'child-read', { requests: [{ path: '/fiction/第二章.md' }, { path: '/fiction/缺失.md' }] }),
         end('read', 'child-read', read),
@@ -113,12 +118,16 @@ async function main() {
         ] }))
       })
       const manager = SessionManager.create(root, path.join(directory, String(fails)))
-      const live = [], updates = []
+      const live = [], updates = [], modelUpdates = []
       await runtime.runPiSession(model, 'fixture', { role: 'user', content: '检查', timestamp: Date.now() }, [tool], event => {
         const chunk = runtime.sessionEventForDisplay(event)
         if (!chunk) return
         if (chunk.event?.type === 'subagent_step') updates.push(chunk.event.step)
         runtime.applyChunk(live, chunk)
+        if (chunk.event?.type === 'subagent_model') {
+          const card = live.find(message => message.role === 'tool' && message.toolCallId === callId)
+          modelUpdates.push([card?.status, card?.subagentModel])
+        }
       }, undefined, { sessionManager: manager, cwd: root, promptSkills: [] })
       const expected = [explanation, 'read:running', 'read:success', 'search:running', 'search:error']
       if (fails) expected.push('read:running')
@@ -126,6 +135,9 @@ async function main() {
       const card = live.find(message => message.role === 'tool')
       const reopened = SessionManager.open(manager.getSessionFile())
       const saved = runtime.projectPiSession(reopened, 'recorded', root).messages.find(message => message.role === 'tool')
+      assert.deepEqual(modelUpdates, models.map(model => ['running', model]), 'Publish the actual model while running and when it changes')
+      assert.deepEqual(card.subagentModel, models.at(-1))
+      assert.deepEqual(saved.subagentModel, card.subagentModel)
       assert.deepEqual(saved.subagentSteps, card.subagentSteps)
       assert.deepEqual(saved.error, card.error)
       assert.deepEqual(saved.displayDetails, card.displayDetails)

@@ -27,7 +27,7 @@ const hosts = new AsyncLocalStorage<SubagentRuntime>()
 export function bundledAgentsDirectory(): string { return path.join(getAiResourcesRoot(), 'subagents') }
 
 /** Adapter for the official example's spawn boundary; no agent loop lives here. */
-export async function spawnPi(args: string[], cwd: string, access: AgentAccess) {
+export async function spawnPi(args: string[], cwd: string, access: AgentAccess, onModelAttempt: (model: ProjectModelRef) => void) {
   const host = hosts.getStore()
   if (!host) throw new Error('Subagent has no bound project')
   host.signal?.throwIfAborted()
@@ -76,6 +76,8 @@ export async function spawnPi(args: string[], cwd: string, access: AgentAccess) 
             failedMessage = undefined
             const model = config.model
             const reasoning = config === initialModel ? request.reasoningEffort ?? config.reasoningEffort : config.reasoningEffort
+            const identity = { provider: model.provider, model: model.id }
+            onModelAttempt(identity)
             const response = config.runtime.streamSimple(model, request.context, {
               ...config.options, env: {}, signal, maxRetries: 0,
               timeoutMs: config.options.timeoutMs ?? host.model.options.timeoutMs,
@@ -85,7 +87,7 @@ export async function spawnPi(args: string[], cwd: string, access: AgentAccess) 
             // Let Pi read transport deltas, but pass only the final attempt to the child.
             for await (const _ of response) { /* Drain the event queue. */ }
             const result = await response.result()
-            activeModel = { provider: model.provider, model: model.id }
+            activeModel = identity
             host.onUsage(stageUsage(result.usage, 'conversation:subagent'), activeModel)
             if (result.stopReason === 'error' || result.stopReason === 'aborted' || result.stopReason === 'pending') {
               failedMessage = result.stopReason === 'pending' ? undefined : result

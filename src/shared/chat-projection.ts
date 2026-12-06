@@ -22,12 +22,15 @@ export function applyChunk(messages: ChatMessage[], chunk: ChatStreamChunk | Str
   if (event.type === 'compaction_start') appendContent(messages, 'thinking', '正在整理会话上下文。')
   if (event.type === 'tool_execution_start') messages.push({ id: genId(), role: 'tool', toolName: event.toolName,
     ...chunk.presentation, toolCallId: event.toolCallId, status: 'running', input: structuredClone(event.args), timestamp: Date.now() })
-  if (event.type === 'subagent_step') {
+  if (event.type === 'subagent_step' || event.type === 'subagent_model') {
     const tool = messages.find(message => message.role === 'tool' && message.toolCallId === event.toolCallId)
     if (tool?.role === 'tool' && tool.status === 'running') {
-      const steps = tool.subagentSteps ?? []
-      const index = steps.findIndex(step => step.id === event.step.id)
-      tool.subagentSteps = index < 0 ? [...steps, event.step] : steps.map((step, i) => i === index ? event.step : step)
+      if (event.type === 'subagent_model') tool.subagentModel = event.model
+      else {
+        const steps = tool.subagentSteps ?? []
+        const index = steps.findIndex(step => step.id === event.step.id)
+        tool.subagentSteps = index < 0 ? [...steps, event.step] : steps.map((step, i) => i === index ? event.step : step)
+      }
     }
   }
   if (event.type === 'tool_execution_end') {
@@ -37,6 +40,7 @@ export function applyChunk(messages: ChatMessage[], chunk: ChatStreamChunk | Str
       tool.output = event.result.content.map(block => block.text).join('\n')
       tool.error = event.isError ? (event.result.details as { error?: string })?.error ?? tool.output : undefined
       tool.displayDetails = event.result.details === undefined ? undefined : JSON.stringify(event.result.details)
+      tool.subagentModel = event.result.subagentModel
       tool.subagentSteps = event.result.subagentSteps
       tool.durationMs = Date.now() - tool.timestamp
     }

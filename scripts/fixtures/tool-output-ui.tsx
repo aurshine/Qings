@@ -29,6 +29,7 @@ const cases = [
   { name: 'edit', title: '修改失败', error: true, input: { path: '/fiction/待修改章节.md', old_text: '这段是编辑尝试' }, data: { summary: '工具调用失败', code: 'MATCH_NOT_FOUND', error: '修改失败：old_text 未在当前文件中找到。请重新读取目标片段后修改。\n目标：/fiction/待修改章节.md' } },
   { name: 'move', title: '移动正文', data: { summary: '已移动资源：/fiction/第一卷/第一章.md', path: '/fiction/第一章.md', completed_changes: [{ path: '/fiction/第一卷/第一章.md', previousPath: '/fiction/第一章.md', kind: 'structure' }] } },
   { name: 'subagent', title: '连续性核查', input: { agent: 'continuity-reviewer', task: '核对伤口位置' },
+    subagentModel: { provider: 'aux-fixture', model: 'story-continuity-review' },
     data: { agent: 'continuity-reviewer', report: '第二章与第四章对伤口位置的描述不一致，建议核对原文。\n'.repeat(80) + '**报告结尾**' } },
   { name: 'read', title: '读取长清单', data: { items: Array.from({ length: 25 }, (_, i) => ({ kind: 'file', path: `/fiction/卷${i + 1}/同名章节.md`, pagination: { offset: 1, limit: 2000, total: 1, reached_end: true }, text: '章节正文' })) } },
   { name: 'search', title: '无搜索结果', data: { path: '/fiction', query: '不存在', hits: [], errors: [], pagination: { offset: 1, total: 0, reached_end: true } } },
@@ -43,6 +44,7 @@ createRoot(document.getElementById('root')!).render(<main style={{ padding: 24, 
   <div style={{ display: 'grid', gap: 16 }}>
     {cases.map((item, index) => <section key={index} data-case={index}><ToolMessage
       message={{ id: String(index), role: 'tool', toolCallId: String(index), toolName: item.name, toolDisplayName: item.title, timestamp: Date.now(), status: item.running ? 'running' : item.error ? 'error' : 'success', input: item.input ?? {},
+        subagentModel: item.subagentModel,
         subagentSteps: item.name === 'subagent' ? subagentSteps : undefined,
         displayDetails: JSON.stringify(item.name === 'subagent' ? item.data : compactToolDetails(item.name, item.data)) }}
       loadReadPage={index === 0 ? async (row, offset) => row === 0 ? { text: readExcerpt.slice(offset), nextOffset: null } : null : undefined} /></section>)}

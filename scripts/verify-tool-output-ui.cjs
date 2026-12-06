@@ -27,6 +27,8 @@ app.whenReady().then(async () => {
     for (const expected of ['/backstage/雾港设定.md', '/fiction/第一卷/第一章.md', '/fiction/待修改章节.md']) assert.ok(collapsed.includes(expected), expected)
     const readTitles = await js(`[0, 1, 6, 11].map(index => document.querySelector('[data-case="' + index + '"] .chat-tool-title > span').textContent)`)
     assert.deepEqual(readTitles, ['3 个资源', '1 个资源', '25 个资源', '1 个资源'])
+    const subagentTitle = await js(`[...document.querySelectorAll('[data-case="5"] .chat-tool-title > span')].map(span => span.textContent)`)
+    assert.deepEqual(subagentTitle, ['continuity-reviewer', 'aux-fixture/story-continuity-review'])
     assert.equal(await js(`document.querySelector('[data-case="2"] .chat-tool-title > span').textContent`), '/', 'The search title must show its scope path')
     assert.equal(await js(`document.querySelector('[data-case="2"] .chat-tool-hit-count').textContent`), '本页命中 2 个资源', 'Search counts unique paths on the returned page')
     assert.equal(await js(`document.querySelector('[data-case="7"] .chat-tool-hit-count').textContent`), '命中 0 个资源')

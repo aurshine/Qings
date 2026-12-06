@@ -137,8 +137,10 @@ function projectBranchMessages(all: SessionEntry[], branch: SessionEntry[], root
         tool.error = message.isError ? (message.details as { receipt?: { data?: string } })?.receipt?.data ?? tool.output : undefined
         const nativeDisplay = () => message.details === undefined ? undefined : JSON.stringify(toolDisplayDetails(message.details))
         if (message.toolName === 'subagent') {
+          const trace = (message.details as ToolResultDetails | undefined)?.subagent
           tool.displayDetails = nativeDisplay()
-          tool.subagentSteps = (message.details as ToolResultDetails | undefined)?.subagent?.steps
+          tool.subagentModel = trace?.model
+          tool.subagentSteps = trace?.steps
         } else {
           tool.displayDetails = toolDetails.get(entry.id) ?? nativeDisplay()
         }

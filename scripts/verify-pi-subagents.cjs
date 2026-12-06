@@ -107,14 +107,21 @@ async function main() {
     assert.deepEqual(Object.keys(tool.parameters.properties).sort(),['agent','task'])
     assert.deepEqual([...tool.parameters.required].sort(),['agent','task'])
     assert.equal(tool.parameters.additionalProperties,false)
-    const updates = []
-    let result=await tool.execute('single',{agent:queryRole,task:'single'},undefined,update => updates.push(update.details.subagentStep),ctx)
+    const updates = [], models = []
+    let result=await tool.execute('single',{agent:queryRole,task:'single'},undefined,update => {
+      const { subagentStep, subagentModel } = update.details
+      if (subagentStep) updates.push(subagentStep)
+      if (subagentModel) models.push(subagentModel)
+    },ctx)
     assert.equal(result.details.receipt.ok, true)
     assert.equal(result.details.receipt.data.agent, queryRole)
     assert.match(result.content[0].text,/evidence/)
     assert.deepEqual(updates.map(step => [step.toolCallId, step.status]), [['read', 'running'], ['read', 'success']])
     assert.deepEqual(result.details.subagent.steps, updates.slice(-1))
     assert.deepEqual(result.details.subagent.reads, [{ toolCallId: 'read', items: ['project evidence'] }])
+    const mainModel = { provider: fixture.descriptor.provider, model: fixture.descriptor.id }
+    assert.deepEqual(models, [mainModel], 'The bound main model is used when no auxiliary model is configured')
+    assert.deepEqual(result.details.subagent.model, mainModel)
     assert.equal(modelCalls,2);assert.equal(usage,24)
     for (const scenario of ['invalid', 'unknown']) {
       mode = scenario
@@ -150,6 +157,7 @@ async function main() {
     const cancelled = await pending
     assert.equal(cancelled.isError, true)
     assert.match(cancelled.content[0].text, /aborted/)
+    assert.deepEqual(cancelled.details.subagent.model, mainModel)
     mode='normal'
     await pool.edit('/fiction/chapter.md', '原始正文')
     const turn = runtime.beginTurnChanges(root, 'delegated-edit')
@@ -438,6 +446,8 @@ async function verifyAuxiliaryDelegation(runtime, root, role) {
       { provider: 'aux-fixture', model: 'first', tokens: 12 }, { provider: 'aux-fixture', model: 'second', tokens: 12 }])
     assert.equal(result.response.usage.usage.totalTokens, 48)
     const session = await runtime.ConversationSession.open(root, 'auxiliary-check')
+    const delegation = (await session.load()).messages.find(message => message.role === 'tool' && message.toolName === 'subagent')
+    assert.deepEqual(delegation.subagentModel, { provider: 'aux-fixture', model: 'second' })
     assert.deepEqual(session.manager.getEntries().filter(entry => entry.type === 'usage').map(entry => [entry.provider, entry.model, entry.usage.totalTokens]),
       [['aux-fixture', 'first', 12], ['aux-fixture', 'first', 0], ['aux-fixture', 'first', 0], ['aux-fixture', 'second', 12]])
     console.log('Verified actual Pi CLI auxiliary failover after a tool call, native usage attribution and separate project ledger totals.')
