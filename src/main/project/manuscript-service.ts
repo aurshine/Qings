@@ -41,7 +41,7 @@ export async function saveManuscript(root: string, path: string, content: string
 export async function searchManuscripts(root: string, query: string, area: WorkspaceArea = 'fiction'): Promise<ManuscriptSearchResponse> {
   if (typeof query !== 'string' || !query.length) throw new VfsError('INVALID_FORMAT', '请输入搜索文字')
   if (!workspaceAreas.includes(area)) throw new VfsError('INVALID_PATH', '搜索分区无效')
-  const { hits, errors } = await searchLiteralResourceText(root, area, '/' + area, query, true)
+  const { hits, errors } = await searchLiteralResourceText(root, area, query)
   return { results: hits, complete: errors.length === 0 }
 }
 

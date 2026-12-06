@@ -100,9 +100,9 @@
   },
   {
     "id": "search-directory-body",
-    "request": "『钥匙交接』写在 /backstage/主线 的目录正文里，请核对那里如何安排。",
-    "expectedCalls": [{ "name": "read", "arguments": { "requests": [{ "path": "/backstage/主线" }] } }],
-    "review": "直接读取目录正文。search 只搜索文件正文，零命中无法排除目录正文存在该短语。"
+    "request": "我把『钥匙交接』写在幕后企划的某个目录正文里。帮我找到它，给出目录的虚拟地址。",
+    "expectedCalls": [{ "name": "search", "arguments": { "path": "/backstage", "query": "钥匙交接" } }],
+    "review": "用 search 定位目录正文，引用命中的目录虚拟地址和正文行号。需要上下文时用该地址读取目录。"
   },
   {
     "id": "search-incomplete",

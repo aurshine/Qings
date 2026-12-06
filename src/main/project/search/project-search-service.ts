@@ -8,13 +8,14 @@ const SEARCH_TIMEOUT_MS = 30_000
 interface ActiveSearch { controller: AbortController; done: Promise<void> }
 const activeSearches = new Map<string, Set<ActiveSearch>>()
 interface SearchAuthorization { partitions: SearchPartition[]; fictionPaths?: readonly string[] }
+interface SearchOptions { signal?: AbortSignal; skipTargetBody?: boolean }
 
-export function searchLiteralResourceText(root: string, partition: SearchPartition, path: string, text: string, includeDirectories = false): Promise<SearchResponse> {
+export function searchLiteralResourceText(root: string, partition: SearchPartition, text: string): Promise<SearchResponse> {
   const query = text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  return searchProject(root, { partitions: [partition] }, { path, query, limit: -1 }, undefined, includeDirectories)
+  return searchProject(root, { partitions: [partition] }, { path: '/' + partition, query, limit: -1 }, { skipTargetBody: true })
 }
 
-export async function searchProject(root: string, auth: SearchAuthorization, input: SearchInput, signal?: AbortSignal, includeDirectories = false): Promise<SearchResponse> {
+export async function searchProject(root: string, auth: SearchAuthorization, input: SearchInput, { signal, skipTargetBody = false }: SearchOptions = {}): Promise<SearchResponse> {
   try { compileSearchQuery(input.query) }
   catch (error) {
     const detail = error instanceof Error ? error.message : 'query 的正则表达式无效'
@@ -24,10 +25,11 @@ export async function searchProject(root: string, auth: SearchAuthorization, inp
   const offset = input.offset ?? 1, limit = input.limit ?? 50
   if (!Number.isSafeInteger(offset) || offset < 1) throw new VfsError('INVALID_FORMAT', 'offset 必须是从 1 开始的安全整数', input.path)
   if (!Number.isSafeInteger(limit) || limit === 0) throw new VfsError('INVALID_FORMAT', 'limit 必须是非零安全整数；负数表示返回剩余结果', input.path)
-  if (input.path !== '/' && !auth.partitions.some(partition => partition === partitionOf(input.path))) {
+  const partition = partitionOf(input.path)
+  if (input.path === '/' ? !auth.partitions.length : !auth.partitions.some(allowed => allowed === partition)) {
     throw new VfsError('UNSUPPORTED', '当前调用无权搜索此资源范围', input.path)
   }
-  if (partitionOf(input.path) === 'fiction' && auth.fictionPaths && !inReadScope(input.path, auth.fictionPaths)) {
+  if (partition === 'fiction' && auth.fictionPaths && !inReadScope(input.path, auth.fictionPaths)) {
     throw new VfsError('UNSUPPORTED', '当前调用无权搜索此资源范围', input.path)
   }
   const controller = new AbortController()
@@ -55,9 +57,8 @@ export async function searchProject(root: string, auth: SearchAuthorization, inp
           errors.push({ path: address, code: error instanceof VfsError ? error.code : 'IO_ERROR', message: error instanceof VfsError ? error.message : '无法读取资源' })
           return
         }
-        if (item.kind === 'file' || (includeDirectories && segments(address).length > 1)) {
+        if (item.content && (!target || !skipTargetBody)) {
           await exchange(scanner, { address, content: item.content }, combined, workerError)
-          if (item.kind === 'file') return
         }
         for (const child of item.children) {
           if (address === '/' && !auth.partitions.some(partition => partition === child.name)) continue

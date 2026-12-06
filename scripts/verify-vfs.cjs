@@ -6,7 +6,7 @@ require('./register-typescript.cjs')
 const { Vfs, isWithinMount } = require('../src/main/project/vfs/index.ts')
 const { Resource } = require('../src/main/project/vfs/resource.ts')
 const { changeResources, configureProjectVfs, getProjectVfs, releaseProjectVfs, updateBundledSkills } = require('../src/main/project/project-vfs.ts')
-const { readManuscript, saveManuscript } = require('../src/main/project/manuscript-service.ts')
+const { readManuscript, saveManuscript, searchManuscripts } = require('../src/main/project/manuscript-service.ts')
 const { createTreeEntry, moveTreeEntry, projectTree, renameTreeEntry, reorderFiles } = require('../src/main/project/file-tree-service.ts')
 const { listMemoryDocuments, readCreativeMemory, readMemoryForPrompt, saveCreativeMemory } = require('../src/main/project/memory-service.ts')
 const { setVfsSkillEnabled, listVfsSkills } = require('../src/main/project/skill-service.ts')
@@ -146,7 +146,7 @@ async function verifyWorkspaceFolders() {
       await reject(() => saveManuscript(root, address, 'a'.repeat(1_000_001), saved.digest), 'INVALID_FORMAT')
       assert.equal((await readManuscript(root, address)).digest, saved.digest)
     }
-    const results = await require('../src/main/project/manuscript-service.ts').searchManuscripts(root, 'Folder text', area)
+    const results = await searchManuscripts(root, 'Folder text', area)
     assert.deepEqual(results.results.map(hit => hit.path), [address])
     assert.equal((await reorderFiles(root, base, [base + '/notes.md', base + '/book'])).value.success, true)
     assert.equal((await moveTreeEntry(root, base + '/notes.md', address)).value.success, true)
@@ -281,6 +281,27 @@ async function verifyProject() {
   assert.deepEqual(new Set(result.hits.map(item => item.path)), new Set([chapter, planPath, '/skill/renamed/SKILL.md', memory, '/memory/backup.md']))
   assert.equal(result.hits.find(item => item.path === chapter).line, 2)
   assert.equal((await searchProject(root, { partitions: ['fiction'] }, { path: chapter, query: 'header-only' })).pagination.total, 0)
+
+  const directory = '/memory/sub'
+  const directoryHit = { path: directory, line: 3, text: '本卷的结构概览。', match: { start: 0, length: 2 } }
+  const directSearch = await call('search', { path: directory, query: '本卷' })
+  assert.deepEqual(directSearch.details.receipt.data.hits, [directoryHit])
+  assert.match(directSearch.content[0].text, /<resource path="\/memory\/sub">\n<hit line="3">本卷的结构概览。<\/hit>/)
+  const recursivePage = (await call('search', { path: '/', query: '本卷|needle text', offset: 3, limit: 1 })).details.receipt.data
+  assert.deepEqual(recursivePage.hits, [directoryHit])
+  assert.deepEqual(recursivePage.pagination, { total: 3, offset: 3, limit: 1, reached_end: true })
+  assert.deepEqual((await call('search', { path: directory, query: 'fact\\.md' })).details.receipt.data.hits, [])
+
+  const restrictedSearch = { partitions: ['fiction'], fictionPaths: [chapter] }
+  assert.deepEqual((await searchProject(root, restrictedSearch, { path: '/', query: '本卷' })).hits, [{ ...directoryHit, path: '/fiction' }])
+  await reject(() => searchProject(root, restrictedSearch, { path: directory, query: '本卷' }), 'UNSUPPORTED')
+  assert.deepEqual((await searchManuscripts(root, '本卷', 'fiction')).results, [])
+
+  await changeResources(root, ['/'], tx => tx.content('/', '项目根目录概览'))
+  const rootHits = (await call('search', { path: '/', query: '^项目根目录概览$' })).details.receipt.data.hits
+  assert.deepEqual(rootHits.map(({ path, line }) => [path, line]), [['/', 1]])
+  await reject(() => searchProject(root, { partitions: [] }, { path: '/', query: '项目根目录概览' }), 'UNSUPPORTED')
+
   const restricted = createReadTool({ rootPath: root, resourceAccess: { workspace: 'read' }, workspaceReadPaths: [chapter] })
   const reads = (await restricted.execute('read', { requests: [{ path: '/' }, { path: chapter, offset: 2 }, { path: '/memory' }] })).details.items
   assert.deepEqual(new Resource(reads[0].text).properties().attributes.children, [{ name: 'fiction', kind: 'directory' }])
