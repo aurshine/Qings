@@ -134,7 +134,7 @@ const MessageActions: React.FC<{
   onRetryMessage: (messageId: string) => void;
   onEditMessage: (messageId: string) => void;
 }> = ({ message, canRetry, canEdit, onCopyMessage, onRetryMessage, onEditMessage }) => (
-  <div className="chat-message-actions mt-1 flex items-center gap-1 opacity-0 transition-opacity group-hover/message:opacity-60 group-focus-within/message:opacity-60">
+  <div className="chat-message-actions mt-1 flex items-center gap-1">
     <Button className="rounded-sm p-1 hover:bg-[var(--aw-hover-bg)] focus-visible:opacity-100" onClick={() => onCopyMessage(message)} aria-label="复制对话">
       <Copy size={13} />
     </Button>

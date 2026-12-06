@@ -40,8 +40,8 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
     if (rootPath && filePath) void loadProjectUIState(rootPath).then(state => {
       if (!active) return
       loaded = true
-      if (positionPath === filePath) instance.restorePosition(state.editorViewStates?.[filePath]?.state)
-      else save()
+      if (positionPath !== filePath) save()
+      else if (latest.current.command?.action !== 'jump') instance.restorePosition(state.editorViewStates?.[filePath]?.state)
     }).catch(error => { loaded = true; console.warn('读取文档位置失败', error) })
     return () => {
       active = false

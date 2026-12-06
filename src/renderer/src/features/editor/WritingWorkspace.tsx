@@ -10,6 +10,8 @@ import type { SelectedTextContext } from '../../global'
 import type { EditorCommand } from '../../components/markdown-editor/editor-contract'
 import { showError } from '../../utils/toastManager'
 
+export type DocumentJump = EditorCommand & { action: 'jump'; path: string; line: number }
+
 interface Props {
   area?: WorkspaceArea
   manuscript: ReturnType<typeof useManuscript>
@@ -17,7 +19,7 @@ interface Props {
   bgImage: string | null
   selectedTextContext: SelectedTextContext | null
   onSelectedTextChange: (context: SelectedTextContext | null) => void
-  jumpLine: { line: number; request: number } | null
+  jumpLine: DocumentJump | null
   companionOpen: boolean
   onCompanionToggle: () => void
 }
@@ -25,7 +27,7 @@ interface Props {
 export function WritingWorkspace({ area = 'fiction', manuscript: doc, rootPath, bgImage, selectedTextContext, onSelectedTextChange, jumpLine, companionOpen, onCompanionToggle }: Props) {
   const companionToggle = useRef<HTMLButtonElement>(null)
   const wasCompanionOpen = useRef(companionOpen)
-  const [command, setCommand] = useState<EditorCommand | null>(null)
+  const command = jumpLine?.path === doc.activeFilePath ? jumpLine : null
   const [selectionCount, setSelectionCount] = useState(0)
   const { preferences, ready: preferencesReady } = useWritingPreferences(rootPath)
   const count = doc.count
@@ -34,7 +36,6 @@ export function WritingWorkspace({ area = 'fiction', manuscript: doc, rootPath, 
   const latest = useRef(doc)
   latest.current = doc
   const run = (task: () => Promise<unknown>) => void task().catch(error => showError('文稿操作失败', error))
-  useEffect(() => { if (jumpLine) { setCommand({ action: 'jump', ...jumpLine }) } }, [jumpLine])
   useEffect(() => {
     if (wasCompanionOpen.current && !companionOpen) companionToggle.current?.focus()
     wasCompanionOpen.current = companionOpen

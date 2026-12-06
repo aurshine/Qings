@@ -98,7 +98,13 @@
 .chat-message-byline time { font-variant-numeric: tabular-nums; }
 .chat-assistant-mark { width: 26px; height: 26px; flex: none; display: grid; place-items: center; border-radius: var(--aw-radius-xs); background: var(--aw-active-bg); color: var(--aw-active-fg); }
 .chat-assistant-response { margin-inline-start: 34px; overflow-wrap: anywhere; }
+.chat-message-actions { color: var(--aw-secondary-fg); opacity: 0; pointer-events: none; transition: opacity var(--aw-duration-fast) var(--aw-ease); }
+.group\/message:is(:hover, :focus-within) .chat-message-actions { opacity: 1; pointer-events: auto; }
 .chat-assistant .chat-message-actions { margin-inline-start: 34px; }
+@media (hover: none), (any-pointer: coarse) {
+  .chat-message-actions { opacity: 1; pointer-events: auto; }
+  .chat-message-actions > button { min-width: 36px; min-height: 36px; justify-content: center; }
+}
 .chat-author { display: flex; justify-content: flex-end; min-width: 0; }
 .chat-author-content { display: flex; flex-direction: column; align-items: flex-end; min-width: 0; max-width: 86%; }
 .chat-quoted-selection { display: inline-block; max-width: 100%; margin-inline: 2px; vertical-align: top; white-space: normal; }

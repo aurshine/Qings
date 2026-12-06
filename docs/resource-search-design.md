@@ -19,10 +19,14 @@
 
 每次搜索在项目池读取队列内取资源快照，将正文逐份发给独立 Worker。Worker 执行正则以及分页。取消请求、项目释放、Worker 出错或一轮通信 30 秒未完成都会终止本次任务。项目释放等待后台搜索收尾。使用 Node Worker 使执行正则的线程可终止，保留 JavaScript 的正则语法。 [Node Worker 线程](https://github.com/nodejs/node/blob/main/doc/api/worker_threads.md)
 
+## 侧栏搜索
+
+`FileExplorer` 分别记住文件树与搜索结果的滚动位置。`useManuscriptSearch.ts` 按项目、分区和查询词保留当前查询及结果，页签往返保留分组折叠状态，分区资源变更后重新检索。命中预览从关键词附近截取并高亮匹配，点击结果跳到对应正文行。查询失败提供就地重试，部分结果显示覆盖提示，完整查询结果为空时显示零命中。
+
 ## 字数统计
 
 `src/main/project/vfs-statistics.ts` 的 `getProjectWritingStatistics(root, paths?)` 返回 `{ total, files }`，以虚拟文稿地址为键。统计使用 `src/shared/character-count.ts`，计数范围为去除空白后的 Unicode 码点，包含正文中的标点和 Markdown 语法。属性头修改可复用原正文字数。同项目同选集并发请求复用在途任务，计数按正文摘要复用，缓存上限为 4096 项。资源释放终止在途计数并释放缓存。
 
-共用侧栏在 `useManuscriptSearch.ts` 管理请求代次和分组，可折叠结果，点击命中跳到对应正文行。后台统计以项目池中的正文为准，当前编辑器可用工作值显示即时变化。
+后台统计以项目池中的正文为准，当前编辑器可用工作值显示即时变化。
 
 `verify:vfs` 验证搜索范围、正文行及字数。`verify:vfs-ui` 验证三个侧栏的正文查询、分区范围和命中跳转。工具参数与输出由 `verify:pi-schemas` 和 `verify:tool-result-projections` 检查。

@@ -19,11 +19,17 @@ async function main() {
   fs.writeFileSync(path.join(profile, 'last-project.json'), JSON.stringify({ path: project }))
   let closeSender
   let rejectBundledSkillUpdate = false
+  let rejectSidebarSearch = false
+  let sidebarSearches = 0
   globalThis.__vfsUI = {
     getPath: () => profile, getAppPath: () => process.cwd(),
     handle(channel, handler) {
       ipcMain.handle(channel, async (event, ...args) => {
         if (channel === 'skill:updateBundled' && rejectBundledSkillUpdate) throw new Error('模拟 Skill 更新失败')
+        if (channel === 'manuscript:search') {
+          sidebarSearches++
+          if (rejectSidebarSearch) throw new Error('模拟检索失败')
+        }
         return handler(event, ...args)
       })
     },
@@ -36,7 +42,7 @@ async function main() {
     ['skills', 'registerSkillHandlers'], ['sessions', 'registerSessionHandlers'],
   ]
   const services = await loadPiFixture([
-    "export { getProjectVfs } from './src/main/project/project-vfs'",
+    "export { getProjectVfs, changeResources } from './src/main/project/project-vfs'",
     "export { projectRefForRoot, publishProjectResourceChanged } from './src/main/desktop/project-context'",
     "export { createProjectTools } from './src/main/llm/registry/tool-registry'",
     ...registrations.map(([file, fn]) => "import { " + fn + " } from './src/main/ipc/" + file + "'"),
@@ -100,6 +106,13 @@ async function main() {
       }
       const before = await style(row)
       const hovered = await hover(row)
+      const arrow = row + ' .file-tree-row-icon--folder'
+      const hasArrow = await run(`Boolean(document.querySelector(${JSON.stringify(arrow)}))`)
+      assert.equal(await run(`${fileRow(name)}.querySelectorAll('button').length`), hasArrow ? 1 : 0, 'File operations use the context menu')
+      if (hasArrow) {
+        const arrowBefore = await style(arrow)
+        assert.equal((await hover(arrow)).backgroundColor, arrowBefore.backgroundColor, 'The directory arrow must share the row highlight')
+      }
       if (selected) {
         assert.deepEqual(hovered, before, 'Hover must preserve the selected file appearance')
         return
@@ -481,11 +494,57 @@ async function main() {
   assert.equal(fs.readFileSync(destination.filePath, 'utf8'), header + mature)
   await until("document.body.innerText.includes('全书 13 字符')")
   assert.equal((await run('window.electronAPI.createFile("/fiction", "附录.md", ' + input + ')')).success, true)
+  const appendix = '/fiction/附录.md'
+  const appendixBody = '附录首行\n' + ('这是一段很长的前缀'.repeat(14) + '附录命中\n').repeat(24)
+  await vfs.edit(appendix, appendixBody)
   await openSearch()
   await setSearch('第二行保留')
-  await until(`${searchHit(address)}?.textContent.includes('第二行保留')`)
+  await until(`${searchHit(address)}?.querySelector('mark')?.textContent === '第二行保留' && !${searchHit(address)}.disabled`)
   await run(`${searchHit(address)}.click()`)
   await until(`(${editor})?.state.doc.lineAt((${editor}).state.selection.main.head).number === 2`)
+  await run(button('文件') + '.click()')
+  await until(`Boolean(${fileRow('附录.md')})`)
+  await run(`${fileRow('附录.md')}.click()`)
+  await until(`(${editor})?.state.sliceDoc() === ${JSON.stringify(appendixBody)}`)
+  assert.equal(await run(`(${editor}).state.doc.lineAt((${editor}).state.selection.main.head).number`), 1, 'A regular open must not replay another document’s search jump')
+  await openSearch()
+  await setSearch('附录命中')
+  const appendixHit = searchHit(appendix)
+  await until(`${appendixHit}?.querySelector('mark')?.textContent === '附录命中'`)
+  assert.equal(await run(`${appendixHit}.querySelector('.explorer-search-hit-preview').textContent.startsWith('…')`), true)
+  const explorerScroll = `${activeExplorer}.querySelector('.file-tree-scroll')`
+  assert.equal(await run(`(${explorerScroll}.scrollTop = 420, ${explorerScroll}.scrollTop)`), 420)
+  const searchesBeforeSwitch = sidebarSearches
+  await run(button('文件') + '.click()')
+  await openSearch()
+  await until(`${explorerScroll}.scrollTop === 420`)
+  const appendixGroup = `${appendixHit}?.closest('section').querySelector('.explorer-search-source-title')`
+  await run(`${appendixGroup}.click()`)
+  await run(button('文件') + '.click()')
+  await openSearch()
+  await until(`${appendixGroup}?.getAttribute('aria-expanded') === 'false'`)
+  assert.equal(sidebarSearches, searchesBeforeSwitch, 'A tab switch must reuse settled search results')
+  rejectSidebarSearch = true
+  await setSearch('失败后重试')
+  await until(`${activeExplorer}.querySelector('.explorer-search-error [role="alert"]')?.textContent.includes('模拟检索失败')`)
+  assert.equal(await run(noSearchMatches), false)
+  rejectSidebarSearch = false
+  await run(button('重试') + '.click()')
+  await until(noSearchMatches)
+  await setSearch('第二行保留')
+  await until(`Boolean(${searchHit(address)} && !${searchHit(address)}.disabled)`)
+  await run(`${searchHit(address)}.click()`)
+  await until(`(${editor})?.state.sliceDoc() === ${JSON.stringify(mature)}`)
+  window.setContentSize(900, 900)
+  await until("innerWidth === 900 && document.querySelector('.workbench-sidebar').hidden")
+  await run(button('展开侧边栏') + '.click()')
+  await until(`Boolean(${searchHit(address)} && !${searchHit(address)}.disabled)`)
+  await run(`${searchHit(address)}.click()`)
+  await until("document.querySelector('.workbench-sidebar').hidden")
+  window.setContentSize(1300, 900)
+  await until("innerWidth === 1300")
+  await run(button('展开侧边栏') + '.click()')
+  await until(`${searchField}?.value === '第二行保留'`)
   await setSearch('第一章')
   await until(noSearchMatches)
   await run(`${explorerSearch}.querySelector('[aria-label="清空搜索"]').click()`)
@@ -494,19 +553,62 @@ async function main() {
   await run(button('文件') + '.click()')
   await until(`Boolean(${fileRow('附录.md')}) && ${fileRow('第二章.md')}.draggable`)
   await run('window.__fileTreeDrag = new DataTransfer()')
-  const drag = (name, type) => run(`(() => {
+  const drag = (name, type, ratio = 0.03) => run(`(() => {
     const row = ${fileRow(name)}
+    const bounds = row.getBoundingClientRect()
     row.dispatchEvent(new DragEvent('${type}', {
-      bubbles: true, cancelable: true, dataTransfer: window.__fileTreeDrag, clientY: row.getBoundingClientRect().top + 1,
+      bubbles: true, cancelable: true, dataTransfer: window.__fileTreeDrag, clientY: bounds.top + bounds.height * ${ratio},
     }))
   })()`)
   await drag('第二章.md', 'dragstart')
   await drag('第一章.md', 'dragover')
-  await until(`${fileRow('第一章.md')}.style.boxShadow !== ''`)
+  await until(`${fileRow('第一章.md')}.parentElement.dataset.insert === 'before'`)
   await drag('第一章.md', 'drop')
   await until("document.querySelector('[role=treeitem]')?.getAttribute('aria-label') === '第二章.md'")
   const ordered = await vfs.query('/fiction', tx => tx.snapshot('/fiction'))
   assert.deepEqual(ordered.children.map(child => child.name), ['第二章.md', '第一章.md', '附录.md'])
+  const branch = '/fiction/拖放验证卷'
+  const collapsed = '/fiction/收纳验证卷'
+  await services.changeResources(root, ['/fiction'], async tx => {
+    await tx.declare(branch, 'directory')
+    await tx.declare(collapsed, 'directory')
+    for (let index = 0; index < 26; index++) await tx.declare(`${branch}/验证子章${index}.md`, 'file')
+  })
+  services.publishProjectResourceChanged(window.webContents, ref, { scope: 'workspace', resourceId: '/fiction', path: '/fiction', kind: 'structure' })
+  await until(`Boolean(${fileRow('拖放验证卷')})`)
+  await run(`${fileRow('拖放验证卷')}.querySelector('.file-tree-row-icon--folder').click()`)
+  await until(`Boolean(${fileRow('验证子章25.md')})`)
+  assert.equal(await run(`(${explorerScroll}.scrollTop = 240, ${explorerScroll}.scrollTop)`), 240)
+  await openSearch()
+  await run(button('文件') + '.click()')
+  await until(`${explorerScroll}.scrollTop === 240`)
+  await run(`${explorerScroll}.scrollTop = 0; window.__fileTreeDrag = new DataTransfer()`)
+  await drag('附录.md', 'dragstart')
+  await drag('拖放验证卷', 'dragover', 0.98)
+  await until(`${fileRow('拖放验证卷')}.parentElement.dataset.insert === 'after'`)
+  assert.equal(await run(`getComputedStyle(${fileRow('拖放验证卷')}.parentElement, '::after').bottom`), '0px')
+  await drag('拖放验证卷', 'drop', 0.98)
+  await until(`${fileRow('拖放验证卷')}.parentElement.nextElementSibling?.firstElementChild?.dataset.treePath === '${appendix}'`)
+  await run('window.__fileTreeDrag = new DataTransfer()')
+  await drag('附录.md', 'dragstart')
+  await drag('收纳验证卷', 'dragover', 0.5)
+  await until(`${fileRow('收纳验证卷')}.classList.contains('is-drop-target')`)
+  await drag('收纳验证卷', 'drop', 0.5)
+  await until(`${fileRow('附录.md')}?.dataset.treePath === '${collapsed}/附录.md' && ${fileRow('附录.md')}.dataset.revealed === 'true'`)
+  assert.equal(await run(`${fileRow('收纳验证卷')}.getAttribute('aria-expanded')`), 'true')
+  await openFileMenu('附录.md')
+  await until(`Boolean(${button('移动到…')})`)
+  await run(button('移动到…') + '.click()')
+  await until("Boolean(document.querySelector('[role=dialog] select[aria-label=目标目录]'))")
+  await run(`(() => {
+    const select = document.querySelector('[role=dialog] select')
+    select.value = '/fiction'
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+  })()`)
+  await run(button('移动') + '.click()')
+  await until(`${fileRow('附录.md')}?.dataset.treePath === '${appendix}' && !document.querySelector('[role=dialog]')`)
+  assert.equal((await vfs.read(appendix)).text, appendixBody)
+  for (const folder of [branch, collapsed]) assert.equal((await run(`window.electronAPI.delete(${JSON.stringify(folder)}, ${input})`)).success, true)
   assert.deepEqual(await run('window.electronAPI.searchManuscripts(".", ' + input + ')'), { results: [], complete: true })
   await verifyContextMenu(window, '[data-tree-path="/fiction/第一章.md"]', '.file-tree-scroll')
   await run('window.electronAPI.createDirectory("/backstage", "主线", ' + input + ')')

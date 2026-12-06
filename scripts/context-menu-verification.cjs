@@ -25,9 +25,10 @@ exports.verifyContextMenu = async (window, selector, scrollSelector) => {
   await settle()
   assert.equal(await run(`!document.querySelector('[role="menu"]')`), true, 'Scrolling the feature must dismiss its menu')
   const [width, height] = window.getSize()
-  const sidebarWasOpen = await run(`!!document.querySelector('.workbench-sidebar')`)
+  const sidebarOpen = "document.querySelector('.workbench-sidebar')?.hidden === false"
+  const sidebarWasOpen = await run(sidebarOpen)
   const restoreSidebar = async () => {
-    const open = await run(`!!document.querySelector('.workbench-sidebar')`)
+    const open = await run(sidebarOpen)
     if (open !== sidebarWasOpen) {
       await run(`document.querySelector('[aria-label="${sidebarWasOpen ? '展开侧边栏' : '收起侧边栏'}"]').click()`)
       await new Promise(resolve => setTimeout(resolve, 300))

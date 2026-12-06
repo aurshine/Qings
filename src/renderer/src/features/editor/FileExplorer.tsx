@@ -1,20 +1,22 @@
 import { workspaceLabels, type WorkspaceArea } from '../../../../shared/workspace-area'
-import { Button, Input, IconButton } from '../../components/ui/controls'
-import React, { useState, useEffect, useCallback, useRef, useId } from 'react';
-import { FolderOpen, File, ChevronRight, ChevronDown, Plus, FolderPlus, Edit2, Trash2, Copy, ClipboardCopy, ExternalLink, Search, X, Save } from 'lucide-react';
+import { Button, Input, IconButton, Select } from '../../components/ui/controls'
+import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, useId } from 'react';
+import { FolderOpen, File, ChevronRight, ChevronDown, Plus, FolderPlus, Edit2, Trash2, Copy, ClipboardCopy, ExternalLink, Search, X, Save, FolderInput, ArrowUp, ArrowDown } from 'lucide-react';
 import { FileNode } from '../../global';
 import PromptDialog from '../../components/PromptDialog';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import { ContextMenu, useContextMenu } from '../../components/ui/ContextMenu';
+import { Dialog } from '../../components/ui/Dialog';
 import { useWorkspaceResources, refreshWorkspaceResources } from '../../hooks/workspace-resources';
 import { useManuscriptSearch } from './useManuscriptSearch';
 import { FileTree } from './FileTree';
+import { canMoveTreeEntry, findTreeSiblings, treeMoveDestinations, type TreePosition } from './file-tree-navigation';
 import { showError, showToast } from '../../utils/toastManager';
 import { TITLE_MAX_LENGTH } from '../../../../shared/title-constants';
 import './file-explorer.css';
 
 interface FileExplorerProps {
-  onFileSelect: (path: string) => void;
+  onFileSelect: (path: string, line?: number) => void;
   onSaveAs: (path: string) => Promise<void>;
   activeFilePath?: string;
   area: WorkspaceArea;
@@ -24,19 +26,32 @@ interface FileExplorerProps {
   onRootPathChange?: (path: string) => Promise<boolean>;
   performMutation: <T>(operation: () => Promise<T>) => Promise<T | null>;
   onRelocate: (oldPath: string, newPath?: string) => void;
-  onSearchSelect: (path: string, line: number) => void;
 }
 
-const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onSaveAs, activeFilePath, area, rootPath: propsRootPath, projectName, onProjectNameChange, onRootPathChange, performMutation, onRelocate, onSearchSelect }) => {
+function searchExcerpt(text: string, query: string) {
+  const offset = text.indexOf(query);
+  if (offset < 0) return text;
+  const end = offset + query.length;
+  const before = text.slice(Math.max(0, offset - 6), offset).replace(/^[\uDC00-\uDFFF]/u, '');
+  const after = text.slice(end, end + 80).replace(/[\uD800-\uDBFF]$/u, '');
+  return <>{offset > before.length && '…'}{before}<mark>{text.slice(offset, end)}</mark>{after}{end + after.length < text.length && '…'}</>;
+}
+
+const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onSaveAs, activeFilePath, area, rootPath: propsRootPath, projectName, onProjectNameChange, onRootPathChange, performMutation, onRelocate }) => {
   const rootPath = propsRootPath ?? null;
+  const workspaceRoot = '/' + area;
   const { tree: fileTree } = useWorkspaceResources(rootPath, area);
   const [focusedPath, setFocusedPath] = useState('');
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(false);
-  const [focusSearchOnOpen, setFocusSearchOnOpen] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
-  const [panel, onPanelChange] = useState<'files' | 'search'>('files');
-  const { searchResults, searching, searchGroups, collapsedSearchSources, setCollapsedSearchSources } = useManuscriptSearch(rootPath, panel === 'search', searchQuery, area);
+  const [panel, setPanel] = useState<'files' | 'search'>('files');
+  const [collapsedSearchSources, setCollapsedSearchSources] = useState(new Set<string>());
+  const { searchResults, pending: searchPending, searchGroups, error: searchError, retry: retrySearch } = useManuscriptSearch(rootPath, panel === 'search', searchQuery, area);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const scrollPositions = useRef({ files: 0, search: 0 });
+  const searchField = useRef<HTMLInputElement>(null);
+  const focusSearchOnOpen = useRef(false);
   const panelId = useId();
   const tabs = [{ id: 'files', label: '文件' }, { id: 'search', label: '搜索' }] as const;
   const menu = useContextMenu<FileNode>(rootPath);
@@ -45,6 +60,35 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onSaveAs, act
   const [dialog, setDialog] = useState<Omit<React.ComponentProps<typeof PromptDialog>, 'visible' | 'onCancel'> | null>(null);
 
   const [confirmDelete, setConfirmDelete] = useState<FileNode | null>(null);
+  const [moveNode, setMoveNode] = useState<FileNode | null>(null);
+  const [destination, setDestination] = useState('');
+  const arrangementInFlight = useRef(false);
+  const [arranging, setArranging] = useState(false);
+  const [revealed, setRevealed] = useState<{ path: string; focus: boolean } | null>(null);
+  const lastRevealed = useRef<typeof revealed>(null);
+  const moveSource = moveNode ?? contextNode;
+  const destinations = moveSource ? treeMoveDestinations(fileTree, workspaceRoot, moveSource) : [];
+  const contextSiblings = contextNode ? findTreeSiblings(fileTree, contextNode.path) : [];
+  const contextIndex = contextSiblings.findIndex(node => node.path === contextNode?.path);
+
+  useLayoutEffect(() => {
+    if (scrollRef.current) scrollRef.current.scrollTop = scrollPositions.current[panel];
+    if (panel === 'search' && focusSearchOnOpen.current) searchField.current?.focus({ preventScroll: true });
+    focusSearchOnOpen.current = false;
+  }, [panel]);
+  useLayoutEffect(() => {
+    if (panel !== 'files' || !revealed || moveNode || lastRevealed.current === revealed) return;
+    const row = scrollRef.current?.querySelector<HTMLElement>(`[data-tree-path="${CSS.escape(revealed.path)}"]`);
+    if (!row?.getClientRects().length) return;
+    lastRevealed.current = revealed;
+    row.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    if (revealed.focus) row.focus({ preventScroll: true });
+  }, [panel, revealed, moveNode]);
+  useEffect(() => {
+    if (!revealed) return;
+    const timer = setTimeout(() => setRevealed(null), 1600);
+    return () => clearTimeout(timer);
+  }, [revealed]);
 
   const treeRequest = useRef(0);
   useEffect(() => () => { treeRequest.current++; }, [rootPath]);
@@ -80,13 +124,75 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onSaveAs, act
   };
 
   const toggleFolder = (path: string) => {
-    const newExpanded = new Set(expandedFolders);
-    if (newExpanded.has(path)) {
-      newExpanded.delete(path);
-    } else {
-      newExpanded.add(path);
+    setExpandedFolders(current => {
+      const next = new Set(current);
+      if (!next.delete(path)) next.add(path);
+      return next;
+    });
+  };
+
+  const arrange = async (failure: string, operation: () => Promise<boolean>) => {
+    if (arrangementInFlight.current) return false;
+    arrangementInFlight.current = true;
+    setArranging(true);
+    try {
+      return await operation();
+    } catch (error) {
+      showError(failure, error);
+      return false;
+    } finally {
+      arrangementInFlight.current = false;
+      setArranging(false);
     }
-    setExpandedFolders(newExpanded);
+  };
+
+  const moveEntry = (source: FileNode, target: string, focus = false) => {
+    if (!rootPath || !canMoveTreeEntry(source, target)) return Promise.resolve(false);
+    return arrange('移动失败', async () => {
+      const result = await performMutation(() => window.electronAPI.moveFile(source.path, target, rootPath));
+      if (!result) return false;
+      if (!result.success) throw new Error(result.error);
+      const path = result.path;
+      if (path) {
+        onRelocate(source.path, path);
+        setExpandedFolders(current => {
+          const next = new Set(Array.from(current, folder => folder === source.path || folder.startsWith(source.path + '/')
+            ? path + folder.slice(source.path.length) : folder));
+          for (let parent = target; parent.startsWith(workspaceRoot + '/'); parent = parent.slice(0, parent.lastIndexOf('/'))) next.add(parent);
+          return next;
+        });
+        setFocusedPath(path);
+      }
+      await loadTree(rootPath);
+      if (path) setRevealed({ path, focus });
+      return true;
+    });
+  };
+
+  const reorderEntry = (siblings: FileNode[], source: FileNode, target: FileNode, position: TreePosition, focus = false) => {
+    if (!rootPath || source.path === target.path || source.parentId !== target.parentId) return;
+    const from = siblings.findIndex(node => node.path === source.path);
+    const near = siblings.findIndex(node => node.path === target.path);
+    if (from < 0 || near < 0) return;
+    const to = near + Number(position === 'after') - Number(from < near);
+    if (from === to) return;
+    void arrange('保存排序失败', async () => {
+      const ids = siblings.map(node => node.id);
+      const [id] = ids.splice(from, 1);
+      ids.splice(to, 0, id);
+      const result = await window.electronAPI.setFileTreeOrder(rootPath, source.parentId, ids);
+      if (!result.success) throw new Error(result.error);
+      await loadTree(rootPath);
+      setFocusedPath(source.path);
+      setRevealed({ path: source.path, focus });
+      return true;
+    });
+  };
+
+  const reorderFromMenu = (position: TreePosition) => {
+    const target = contextSiblings[contextIndex + (position === 'before' ? -1 : 1)];
+    if (contextNode && target) reorderEntry(contextSiblings, contextNode, target, position, true);
+    menu.close();
   };
 
   const handleCreate = (event: React.MouseEvent, parentPath: string, directory = false) => {
@@ -214,8 +320,19 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onSaveAs, act
 
   const projectTitle = rootPath ? projectName || rootPath.split(/[\\/]/).filter(Boolean).at(-1) : '项目文件';
   const selectPanel = (next: typeof panel, focusSearch: boolean) => {
-    setFocusSearchOnOpen(focusSearch);
-    onPanelChange(next);
+    if (next === panel) {
+      if (next === 'search' && focusSearch) searchField.current?.focus({ preventScroll: true });
+      return;
+    }
+    scrollPositions.current[panel] = scrollRef.current?.scrollTop ?? 0;
+    focusSearchOnOpen.current = next === 'search' && focusSearch;
+    setPanel(next);
+  };
+  const changeSearchQuery = (value: string) => {
+    setSearchQuery(value);
+    setCollapsedSearchSources(new Set());
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
+    scrollPositions.current.search = 0;
   };
 
   return (
@@ -246,56 +363,65 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onSaveAs, act
             }}>{tab.label}</Button>)}
           </nav>
           {rootPath && panel === 'files' && <div className="explorer-actions">
-            <IconButton label="根目录新建文件" onClick={event => handleCreate(event, '/' + area)} className="explorer-icon-button">
+            <IconButton label="根目录新建文件" onClick={event => handleCreate(event, workspaceRoot)} className="explorer-icon-button">
               <Plus size={14} />
             </IconButton>
-            <IconButton label="根目录新建文件夹" onClick={event => handleCreate(event, '/' + area, true)} className="explorer-icon-button">
+            <IconButton label="根目录新建文件夹" onClick={event => handleCreate(event, workspaceRoot, true)} className="explorer-icon-button">
               <FolderPlus size={14} />
             </IconButton>
           </div>}
         </div>
       </header>
-      {rootPath && panel === 'search' && <div className="explorer-search">
-        <label className="explorer-search-field">
-          <Search size={15} aria-hidden="true" />
-          <Input autoFocus={focusSearchOnOpen} value={searchQuery} onChange={event => setSearchQuery(event.target.value)} aria-label={`搜索${workspaceLabels[area]}`} placeholder="搜索当前分区正文" />
-          {searchQuery && <IconButton label="清空搜索" type="button" onClick={() => setSearchQuery('')} aria-label="清空搜索"><X size={13} /></IconButton>}
-        </label>
-      </div>}
-      <div id={`${panelId}-content`} role="tabpanel" aria-labelledby={`${panelId}-${panel}`} aria-busy={panel === 'files' && loading} className="file-tree-scroll min-h-0 flex-1 overflow-y-auto group">
-        {!rootPath ? (
-          <div className="flex h-full flex-col items-center justify-center gap-3 p-4 text-center">
-            <p className="text-sm aw-text-muted">尚未打开项目</p>
-            {onRootPathChange && <Button variant="primary" onClick={handleOpenProject}>打开项目</Button>}
+      <div id={`${panelId}-content`} role="tabpanel" aria-labelledby={`${panelId}-${panel}`} className="explorer-panel">
+        {rootPath && panel === 'search' && <div className="explorer-search">
+          <div className="explorer-search-field">
+            <Search size={15} aria-hidden="true" />
+            <Input ref={searchField} value={searchQuery} onChange={event => changeSearchQuery(event.target.value)} aria-label={`搜索${workspaceLabels[area]}`} placeholder="搜索当前分区正文" />
+            {searchQuery && <IconButton label="清空搜索" onClick={() => { changeSearchQuery(''); searchField.current?.focus(); }}><X size={13} /></IconButton>}
           </div>
-        ) : panel === 'search' ? (searchQuery.trim() &&
-          <div className="explorer-search-results">
-            {searching ? <p className="p-3 text-xs" role="status">搜索中…</p> : <>
-              {searchResults && !searchResults.complete && <p className="explorer-search-notice" role="status">部分正文或匹配未完全覆盖，以下为已检索到的结果。</p>}
-              {searchGroups.length ? searchGroups.map(([sourcePath, matches]) => (
-                <section className="explorer-search-source" key={sourcePath} aria-label={sourcePath}>
-                  <Button className="explorer-search-source-title" aria-expanded={!collapsedSearchSources.has(sourcePath)} aria-controls={`${panelId}-search-${encodeURIComponent(sourcePath)}`} onClick={() => setCollapsedSearchSources(previous => {
-                    const next = new Set(previous);
-                    if (next.has(sourcePath)) next.delete(sourcePath);
-                    else next.add(sourcePath);
-                    return next;
-                  })}>
-                    {collapsedSearchSources.has(sourcePath) ? <ChevronRight size={13} aria-hidden="true" /> : <ChevronDown size={13} aria-hidden="true" />}
-                    <File size={13} aria-hidden="true" /><span>{sourcePath.slice(area.length + 2)}</span><span>{matches.length}</span>
-                  </Button>
-                  <div id={`${panelId}-search-${encodeURIComponent(sourcePath)}`} hidden={collapsedSearchSources.has(sourcePath)}>
-                    {matches.map((result, index) => <Button className="aw-list-item explorer-search-hit" key={result.line + ':' + index} onClick={() => onSearchSelect(result.path, result.line)}><span className="explorer-search-hit-line">第 {result.line} 行</span><span className="explorer-search-hit-preview">{result.text}</span></Button>)}
-                  </div>
-                </section>
-              )) : <p className="p-3 text-xs">没有匹配的正文</p>}
-            </>}
-          </div>
-        ) : fileTree.length === 0 ? (
-          <div className="py-10 text-center text-xs aw-text-muted">暂无文件</div>
-        ) : (
-          <FileTree fileTree={fileTree} rootPath={rootPath} activeFilePath={activeFilePath} expandedFolders={expandedFolders} toggleFolder={toggleFolder} focusedPath={focusedPath} setFocusedPath={setFocusedPath} onFileSelect={onFileSelect} loadTree={loadTree} performMutation={performMutation} onRelocate={onRelocate} bindContextMenu={menu.bind} />
-        )}
+        </div>}
+        <div ref={scrollRef} aria-busy={panel === 'files' ? loading || arranging : undefined} className="file-tree-scroll min-h-0 flex-1 overflow-y-auto group">
+          {!rootPath ? (
+            <div className="flex h-full flex-col items-center justify-center gap-3 p-4 text-center">
+              <p className="text-sm aw-text-muted">尚未打开项目</p>
+              {onRootPathChange && <Button variant="primary" onClick={handleOpenProject}>打开项目</Button>}
+            </div>
+          ) : panel === 'search' ? (searchQuery.trim() &&
+            <div className="explorer-search-results" aria-busy={Boolean(searchPending && searchResults)}>
+              {searchError ? <div className="explorer-search-error">
+                <p role="alert">{searchError}</p>
+                <Button variant="secondary" onClick={() => { searchField.current?.focus({ preventScroll: true }); retrySearch(); }}>重试</Button>
+              </div> : searchPending && !searchResults ? <p className="p-3 text-xs" role="status">搜索中…</p> : <>
+                {searchResults && !searchResults.complete && <p className="explorer-search-notice" role="status">部分正文未能检索。</p>}
+                {searchGroups.length ? searchGroups.map(([sourcePath, matches]) => (
+                  <section className="explorer-search-source" key={sourcePath} aria-label={sourcePath}>
+                    <Button className="explorer-search-source-title" aria-expanded={!collapsedSearchSources.has(sourcePath)} aria-controls={`${panelId}-search-${encodeURIComponent(sourcePath)}`} onClick={() => setCollapsedSearchSources(previous => {
+                      const next = new Set(previous);
+                      if (next.has(sourcePath)) next.delete(sourcePath);
+                      else next.add(sourcePath);
+                      return next;
+                    })}>
+                      {collapsedSearchSources.has(sourcePath) ? <ChevronRight size={13} aria-hidden="true" /> : <ChevronDown size={13} aria-hidden="true" />}
+                      <File size={13} aria-hidden="true" /><span>{sourcePath.slice(area.length + 2)}</span><span>{matches.length}</span>
+                    </Button>
+                    <div id={`${panelId}-search-${encodeURIComponent(sourcePath)}`} hidden={collapsedSearchSources.has(sourcePath)}>
+                      {matches.map((result, index) => <Button className="aw-list-item explorer-search-hit" key={result.line + ':' + index} disabled={searchPending} onClick={() => onFileSelect(result.path, result.line)}><span className="explorer-search-hit-line">第 {result.line} 行</span><span className="explorer-search-hit-preview">{searchExcerpt(result.text, searchQuery)}</span></Button>)}
+                    </div>
+                  </section>
+                )) : searchResults?.complete && <p className="p-3 text-xs" role="status">没有匹配的正文</p>}
+              </>}
+            </div>
+          ) : fileTree.length === 0 ? (
+            <div className="py-10 text-center text-xs aw-text-muted">暂无文件</div>
+          ) : (
+            <FileTree fileTree={fileTree} activeFilePath={activeFilePath} revealedPath={revealed?.path} arranging={arranging}
+              expandedFolders={expandedFolders} toggleFolder={toggleFolder} focusedPath={focusedPath} setFocusedPath={setFocusedPath}
+              onFileSelect={onFileSelect} onMove={(source, target) => void moveEntry(source, target)} onReorder={reorderEntry}
+              bindContextMenu={menu.bind} />
+          )}
+        </div>
       </div>
+      <span className="sr-only" role="status">{revealed && `已更新「${revealed.path.split('/').at(-1)}」的位置`}</span>
 
       {/* 右键上下文菜单 */}
       {menu.menu && (
@@ -318,6 +444,12 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onSaveAs, act
               <Save size={16} /> 另存为…
             </Button>}
             <div role="separator" className="aw-menu-separator" />
+            <Button disabled={arranging || !destinations.length} onClick={() => { if (contextNode) { setDestination(''); setMoveNode(contextNode); } }}>
+              <FolderInput size={16} /> 移动到…
+            </Button>
+            <Button disabled={arranging || contextIndex <= 0} onClick={() => reorderFromMenu('before')}><ArrowUp size={16} /> 上移</Button>
+            <Button disabled={arranging || contextIndex < 0 || contextIndex === contextSiblings.length - 1} onClick={() => reorderFromMenu('after')}><ArrowDown size={16} /> 下移</Button>
+            <div role="separator" className="aw-menu-separator" />
 
             <Button onClick={handleCopyName}>
               <ClipboardCopy size={16} /> 复制名称
@@ -339,6 +471,20 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ onFileSelect, onSaveAs, act
             </Button>
         </ContextMenu>
       )}
+
+      <Dialog open={Boolean(moveNode)} title={moveNode ? `移动「${moveNode.name}」` : '移动到'}
+        onClose={() => { if (!arrangementInFlight.current) setMoveNode(null); }}
+        footer={<>
+          <Button variant="secondary" disabled={arranging} onClick={() => setMoveNode(null)}>取消</Button>
+          <Button variant="primary" disabled={arranging || !destinations.some(item => item.path === destination)} onClick={async () => {
+            if (moveNode && await moveEntry(moveNode, destination, true)) setMoveNode(null);
+          }}>{arranging ? '移动中…' : '移动'}</Button>
+        </>}>
+        <Select aria-label="目标目录" className="explorer-move-select" disabled={arranging} value={destination} onChange={event => setDestination(event.target.value)}>
+          <option value="" disabled>选择目标目录</option>
+          {destinations.map(item => <option key={item.path} value={item.path}>{item.label}</option>)}
+        </Select>
+      </Dialog>
 
       <PromptDialog
         {...dialog}

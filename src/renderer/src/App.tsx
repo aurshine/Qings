@@ -1,12 +1,12 @@
 import qingsLogo from './assets/qings-mark.png';
-import React, { Suspense, useState, useEffect, useRef } from 'react';
+import React, { Suspense, useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { MessageSquare, Settings, Files, ChevronLeft, ChevronRight, BookOpen, NotebookPen, Brain, SlidersHorizontal } from 'lucide-react';
 import { Button, IconButton } from './components/ui/controls';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { WorkbenchCompanion } from './components/WorkbenchCompanion';
 import { ToastContainer } from './components/ToastNotification';
 import { AppSettings, AppUpdateNotice, SettingsNavigation, type SettingsSectionId } from './features/settings';
-import { BackstageReader, FileExplorer, WritingPreferencesPanel, WritingWorkspace, useManuscript } from './features/editor';
+import { BackstageReader, FileExplorer, WritingPreferencesPanel, WritingWorkspace, useManuscript, type DocumentJump } from './features/editor';
 import { ChatDialog, ChatExplorer, useChatNavigation } from './features/chat';
 import { SkillExplorer, SkillWorkspace, useSkillManagement } from './features/skills';
 import { workspaceAreas, type WorkspaceArea } from '../../shared/workspace-area';
@@ -35,6 +35,7 @@ function App() {
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>('project');
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [visited, setVisited] = useState<WorkspaceArea[]>(['fiction']);
+  const [jumpLine, setJumpLine] = useState<DocumentJump | null>(null);
   const [companion, setCompanion] = useState<CompanionView>('chat');
   const [isCompanionOpen, setIsCompanionOpen] = useState(false);
   useEffect(() => {
@@ -76,6 +77,7 @@ function App() {
     activeRoot.current = path;
     setBgImage(null);
     clearSelectedText();
+    setJumpLine(null);
     setRootPath(path);
     setCompanion('chat');
     chat.reset();
@@ -85,6 +87,8 @@ function App() {
   const memory = useManuscript(rootPath, updateRoot, 'memory');
   const documents = { fiction: manuscript, backstage, memory };
   const activeArea = workspaceAreas.find(area => area === sidebarTab) ?? (sidebarTab === 'project' ? 'fiction' : null);
+  const visibleArea = useRef<WorkspaceArea | null>(null);
+  useLayoutEffect(() => { visibleArea.current = showAppSettings ? null : activeArea; }, [activeArea, showAppSettings]);
   const currentDocument = activeArea ? documents[activeArea] : manuscript;
   const closeConfirmation = useWorkspaceClose(
     () => manuscript.isTransitionBlocked() || Boolean(activeRoot.current && (backstage.isTransitionBlocked() || memory.isTransitionBlocked())),
@@ -94,9 +98,11 @@ function App() {
   const { activeFilePath } = currentDocument;
   const titleContext = activeFilePath?.split(/[\\/]/).pop()?.replace(/\.md$/i, '') || projectName || '未打开作品';
   useEffect(() => { clearSelectedText(); }, [activeFilePath]);
-  const [jumpLine, setJumpLine] = useState<{ line: number; request: number } | null>(null);
-  const handleFileSelect = async (path: string, area: WorkspaceArea) => {
-    if (await documents[area].open(path)) { setJumpLine(null); clearSelectedText(); setShowAppSettings(false); if (window.matchMedia('(max-width: 950px)').matches) setIsSidebarOpen(false); }
+  const handleFileSelect = async (path: string, area: WorkspaceArea, line?: number) => {
+    if (!await documents[area].open(path) || activeRoot.current !== rootPath || visibleArea.current !== area) return;
+    setJumpLine(line === undefined ? null : { action: 'jump', path, line, request: Date.now() });
+    clearSelectedText();
+    if (window.matchMedia('(max-width: 950px)').matches) setIsSidebarOpen(false);
   };
   const fullPageView = !showAppSettings && sidebarTab === 'chat';
   const manuscriptView = !showAppSettings && sidebarTab === 'project';
@@ -178,11 +184,10 @@ function App() {
         >
           {visited.map(area => <div key={area + (rootPath ?? '')} className="min-h-0 h-full" hidden={showAppSettings || area !== activeArea}>
             <FileExplorer area={area} rootPath={rootPath} activeFilePath={documents[area].activeFilePath ?? undefined}
-              onFileSelect={path => void handleFileSelect(path, area)} onSaveAs={documents[area].saveAs}
+              onFileSelect={(path, line) => void handleFileSelect(path, area, line)} onSaveAs={documents[area].saveAs}
               projectName={projectName} onProjectNameChange={area === 'fiction' ? handleProjectNameChange : undefined}
               onRootPathChange={area === 'fiction' ? manuscript.changeProject : undefined}
-              performMutation={documents[area].performMutation} onRelocate={documents[area].relocate}
-              onSearchSelect={async (path, line) => { if (await documents[area].open(path)) setJumpLine({ line, request: Date.now() }); }} />
+              performMutation={documents[area].performMutation} onRelocate={documents[area].relocate} />
           </div>)}
           {showAppSettings ? <SettingsNavigation activeSectionId={settingsSectionId} onSelect={setSettingsSectionId} />
             : sidebarTab === 'skills' ? <SkillExplorer key={rootPath} {...skills.explorer} /> : sidebarTab === 'chat' && (

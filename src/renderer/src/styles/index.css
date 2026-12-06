@@ -312,10 +312,6 @@ body {
   50% { opacity: 0.9; }
 }
 
-@media (hover: none) {
-  .chat-message-actions { opacity: 0.55; }
-}
-
 .chat-thinking-preview {
   mask-image: linear-gradient(to bottom, transparent 0, black 22%, black 100%);
 }
