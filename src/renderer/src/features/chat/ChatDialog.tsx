@@ -11,7 +11,7 @@ import { useChatModel } from './useChatModel';
 import { modelSelectionKey } from '../../modelProviders';
 import { genId, createEmptySession, normalizeLoadedSession, getMessageText, attachedChatImages, prepareUserTurn, turnReviewAnchors, type ChatSessionCommand } from './chat-state'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, MessageSquare, Pencil, Plus, Trash2 } from 'lucide-react';
+import { ArrowDown, Feather, MessageSquare, Pencil, Plus, Trash2 } from 'lucide-react';
 import type { ChatImageAttachment, ChatMessage as ChatMessageType, ChatSession, SelectedTextContext } from '../../global';
 import type { AppSettingsState } from '../../global';
 import { TITLE_MAX_LENGTH } from '../../../../shared/title-constants';
@@ -410,7 +410,10 @@ export const ChatDialog: React.FC<ChatDialogProps> = ({
         >
           <div className="chat-timeline">
           {session.messages.length === 0 ? (
-            <div className="chat-empty"><MessageSquare size={28} aria-hidden="true" /><h2>暂无消息</h2></div>
+            <div className="chat-empty">
+              <Feather size={32} strokeWidth={1.65} className="aw-text-muted" aria-hidden="true" />
+              <h2>暂无消息</h2>
+            </div>
           ) : session.messages.map((message) => {
             let key = message.id;
             if (message.role === 'tool') {

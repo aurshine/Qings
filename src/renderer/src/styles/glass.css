@@ -209,7 +209,6 @@
 .app-shell .chat-workspace { background: transparent; }
 .app-shell .chat-header { min-height: 52px; padding: 0 20px; border-bottom-color: var(--aw-border-soft); }
 .app-shell .chat-empty { gap: 10px; margin-top: clamp(36px, 14vh, 128px); padding: 24px; }
-.app-shell .chat-empty > svg { width: 26px; height: 26px; color: var(--aw-tertiary-fg); }
 .app-shell .chat-empty h2 { font-size: var(--aw-text-title); font-weight: var(--aw-weight-semibold); letter-spacing: -.02em; }
 .app-shell .chat-empty p { font-size: var(--aw-text-control); }
 .app-shell .chat-composer { background: transparent; padding-block: 12px 14px; }
@@ -238,6 +237,16 @@
   .app-shell .workbench-main { margin: 0; border-radius: 0; border: 0; box-shadow: none; }
   .app-shell .workbench-companion { margin: 0; border-radius: 0; border-inline: 0; }
   .app-shell .workbench-companion.is-side:not(.hidden):not(.is-collapsed) { border-top: 1px solid var(--aw-border); }
+  .app-shell .chat-workspace[data-variant='sidebar'] .chat-message-scrollbar:has(.chat-empty) {
+    align-content: safe center;
+    padding-block: 8px;
+  }
+  .app-shell .chat-workspace[data-variant='sidebar'] .chat-empty {
+    flex-direction: row;
+    justify-content: center;
+    margin-block: 0;
+    padding-block: 0;
+  }
   .app-shell .aw-skill-workspace > div { padding: 20px; }
   .app-shell .app-rail { padding-top: 6px; }
 }
