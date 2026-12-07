@@ -38,7 +38,7 @@
 
 「ChatGPT 套餐」属于订阅服务。授权前可从「添加服务商」进入账号设置，授权后从「模型服务」打开。
 
-`chatgpt-auth.ts` 实现系统浏览器登录、本机回环回调、PKCE、state、OIDC nonce 和身份校验，持有项目内的注册、刷新、撤销与账号切换。模型调用绑定创建 runtime 时的账号，退出会取消该账号在途请求。向界面返回账号状态，令牌仅由主进程取用。子任务经父进程模型桥请求。
+`chatgpt-auth.ts` 实现系统浏览器登录、本机回环回调、PKCE、state、OIDC nonce 和身份校验，持有项目内的注册、刷新、撤销与账号切换。模型调用绑定创建 runtime 时的账号，退出会取消该账号在途请求。向界面返回账号状态，令牌仅由主进程取用。只读子会话使用同一套主进程模型授权。
 
 `chatgpt-provider.ts` 以独立 provider 使用官方 Responses 路线，流式调用携带完整 input，禁用服务端存储，保留可续聊的加密推理。套餐计费依据账号侧信息，项目用量记录 token。 [OpenAI 账号连接规范](https://developers.openai.com/siwc/token-sharing-open-source)
 

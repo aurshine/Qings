@@ -56,7 +56,8 @@ export function ToolMessage({ message, loadReadPage, nested = false }: { message
   const query = resultText(result?.query) ?? resultText(input.query);
   const readCount = requests.length || items.length || Number(Boolean(path));
   const readPath = resultText(items[0]?.path) ?? resultText(requests[0]?.path) ?? path;
-  const titleTarget = delegation ? resultText(input.agent) ?? resultText(result?.agent)
+  const task = resultText(input.task);
+  const titleTarget = delegation ? task
     : toolName === 'read' ? nested && readCount === 1 && readPath
       ? [resourceName(readPath), items[0] && readRange(items[0])].filter(Boolean).join(' · ')
       : `${readCount} 个资源`
@@ -87,14 +88,13 @@ export function ToolMessage({ message, loadReadPage, nested = false }: { message
 
   const errorText = message.error ?? resultText(result?.error) ?? '未记录失败原因';
   const attemptedEdit = status === 'error' && toolName === 'edit' ? resultText(input.old_text) : undefined;
-  const task = resultText(input.task);
   const report = resultText(result?.report);
 
   return <div className={nested ? 'chat-tool-card chat-subagent-step' : 'chat-tool-card'} data-state={state}>
     <Button type="button" className="chat-tool-trigger" aria-expanded={open} aria-controls={open ? detailsId : undefined} onClick={() => setOpen(value => !value)}>
       <span className="chat-tool-icon"><Icon size={15} aria-hidden="true" /></span>
       <span className="chat-tool-title">
-        <strong>{label}</strong>{titleTarget && <span>{titleTarget}</span>}
+        <strong>{label}</strong>{titleTarget && <span className={delegation ? 'chat-subagent-title' : undefined}>{titleTarget}</span>}
         {delegation && subagentModel && <span>{subagentModel.provider}/{subagentModel.model}</span>}
         {hitCountLabel && <span className="chat-tool-hit-count">{hitCountLabel}</span>}
       </span>

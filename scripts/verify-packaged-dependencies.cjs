@@ -44,10 +44,11 @@ function present(name, unpacked = false) {
     assert.equal(fs.statSync(path.join(archive + '.unpacked', name)).size, entry.size)
   }
 }
-for (const name of ['index', 'pi-subagent-worker', 'pi-subagent-extension']) present(`out/main/${name}.mjs`)
+present('out/main/index.mjs')
 present('out/renderer/index.html')
 present('out/preload/index.js')
-present('node_modules/@earendil-works/pi-coding-agent/dist/main.js')
+present('node_modules/@earendil-works/pi-coding-agent/dist/index.js')
+present('node_modules/@earendil-works/pi-agent-core/dist/index.js')
 // Pi 1.3 uses jiti for extension loading; esbuild is only a development dependency.
 present('node_modules/jiti/lib/jiti.mjs')
 present('node_modules/jiti/dist/jiti.cjs')
@@ -56,6 +57,8 @@ present('node_modules/velopack/lib/native/velopack_nodeffi_win_x64_msvc.node', t
 present('node_modules/@koromix/koffi-win32-x64/win32_x64/koffi.node', true)
 assert(fs.statSync(path.join(directory, 'resources/licenses/velopack.txt')).size > 0)
 assert.equal(fs.existsSync(path.join(directory, 'resources/models')), false, 'Removed search models must not ship')
+assert.equal(fs.existsSync(path.join(directory, 'resources/ai/subagents')), false, 'Removed subagent roles must not ship')
+assert.equal([...entries.keys()].some(name => /^out\/main\/pi-subagent-/.test(name)), false, 'Removed subagent process entries must not ship')
 
 function physicalSize(location) {
   if (!fs.existsSync(location)) return 0

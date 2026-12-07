@@ -18,139 +18,116 @@ interface ChatEvents {
   'ai:chat-stream:end': AiChatStreamEndData
 }
 
-const activeStreams = new Map<string, { controller: AbortController; completion: Promise<UsageReport | undefined> }>()
+const activeRuns = new Map<string, { root: string; controller: AbortController; completion: Promise<UsageReport | undefined> }>()
 
 /** Includes preparation, child tools and durable run finalization. */
-export function hasRunningChats(): boolean {
-  return activeStreams.size > 0
+export function hasRunningChats(root?: string): boolean {
+  if (root === undefined) return activeRuns.size > 0
+  return [...activeRuns.values()].some(run => run.root === root)
 }
 
 export async function chat(currentRootPath: string | null, params: AiChatParams, send: ChatEventSink,
   persistUsage?: (requestId: string, usage: UsageReport, model: ProjectModelRef) => void): Promise<AiChatResult> {
   const requestId = params.requestId || REQUEST_ID_PREFIX + randomUUID()
   const startedAt = Date.now()
-  logInfo('agent.chat.start', { requestId, sessionId: params.sessionId, model: params.model, provider: params.provider, stream: !!params.stream,  hasProject: !!currentRootPath })
-  let sessionOwner: ConversationSession | undefined
-  let sessionStarted = false
-  let turnChanges: ReturnType<typeof beginTurnChanges> | undefined
-  const controller = new AbortController()
-  let registered = false
-  let observedUsage: UsageReport | undefined
   const mainModel = { provider: params.provider, model: params.model }
-  const usageByModel = new Map<string, { model: ProjectModelRef; usage: UsageReport }>()
-  const saveUsage = () => {
-    for (const { model, usage } of usageByModel.values()) persistUsage?.(requestId, usage, model)
-  }
-  let finishRun!: (usage: UsageReport | undefined) => void
-  const completion = new Promise<UsageReport | undefined>(resolve => { finishRun = resolve })
+  logInfo('agent.chat.start', { requestId, sessionId: params.sessionId, ...mainModel, stream: !!params.stream, hasProject: !!currentRootPath })
+  const controller = new AbortController()
+  const { signal } = controller
   try {
-    if (activeStreams.has(requestId)) throw new Error('请求正在运行')
+    if (activeRuns.has(requestId)) throw new Error('请求正在运行')
     if (!currentRootPath || !params.sessionId || !params.userMessageId) throw new Error('对话缺少项目、会话或用户轮次标识')
     if (!params.input || Object.hasOwn(params, 'messages')) throw new Error('对话仅接受本轮用户消息；原生历史由主进程持有')
-    activeStreams.set(requestId, { controller, completion })
-    registered = true
-    const session = sessionOwner = await ConversationSession.open(currentRootPath, params.sessionId)
+  } catch (error) {
+    return { stream: false, response: null, error: describeFailure(error) }
+  }
+
+  const { promise: completion, resolve: settle } = Promise.withResolvers<UsageReport | undefined>()
+  activeRuns.set(requestId, { root: currentRootPath, controller, completion })
+  const publish: ChatEventSink = (channel, payload) => {
+    try { send(channel, payload) }
+    catch (error) { logError('agent.chat.notification', error, { requestId, channel }) }
+  }
+  const usageByModel = new Map<string, { model: ProjectModelRef; usage: UsageReport }>()
+  let session: ConversationSession | undefined
+  let turnChanges: ReturnType<typeof beginTurnChanges> | undefined
+  let runTurn: Awaited<ReturnType<typeof prepareConversationTurn>>
+  try {
+    const owner = await ConversationSession.open(currentRootPath, params.sessionId)
     turnChanges = beginTurnChanges(currentRootPath, requestId)
-    const input = await session.start(requestId, params.input, params.inputMetadata, params.sessionTitle)
-    sessionStarted = true
-    const runTurn = await prepareConversationTurn(session, {
-      params, input, onFilesCommitted: turnChanges.record,
-      signal: controller.signal,
-      onResourceChange: payload => send('ai:resource-changed', payload),
+    const input = await owner.start(requestId, params.input, params.inputMetadata, params.sessionTitle)
+    session = owner
+    runTurn = await prepareConversationTurn(session, {
+      params, input, onFilesCommitted: turnChanges.record, signal,
+      onResourceChange: payload => publish('ai:resource-changed', payload),
       onUsage: (usage, model = mainModel) => {
-        observedUsage = addTokenUsage(observedUsage, usage)
         const key = JSON.stringify([model.provider, model.model])
         usageByModel.set(key, { model, usage: addTokenUsage(usageByModel.get(key)?.usage, usage) })
       },
     })
-
-    if (!params.stream) {
-      const { assistant, toolCallsExecuted } = await runTurn()
-      const status = controller.signal.aborted ? 'stopped' : 'completed'
-      turnChanges.finish(status)
-      await session.finish(status)
-      sessionStarted = false
-      saveUsage()
-      activeStreams.delete(requestId)
-      finishRun(observedUsage)
-      logInfo('agent.chat.end', { requestId, status, durationMs: Date.now() - startedAt, toolCalls: toolCallsExecuted })
-      return { stream: false, response: { id: assistant?.responseId ?? '', message: assistant ?? null, usage: observedUsage, stopReason: assistant?.stopReason } } as const
-    }
-
-    ;(async () => {
-      let stopReason: AiChatStreamEndData['stopReason']
-      let failed = false
-      let failureMessage: string | undefined
-      let failureType = 'unknown'
-      try {
-        const { assistant } = await runTurn(chunk => {
-          if (!activeStreams.has(requestId)) return
-          send('ai:chat-stream:chunk', { requestId, chunk })
-        })
-        stopReason = assistant?.stopReason
-      } catch (error) {
-        failed = true
-        if (!controller.signal.aborted) logError('agent.chat.stream', error, { requestId, model: params.model, provider: params.provider })
-        if (!controller.signal.aborted && activeStreams.has(requestId)) {
-          const aiError = serializeAIError(error)
-          failureType = aiError.type
-          failureMessage = formatDiagnosticMessage(aiError.message, 'AI 回复失败')
-        }
-      } finally {
-        const finalUsage = observedUsage
-        if (!controller.signal.aborted && activeStreams.has(requestId)) {
-          send('ai:chat-stream:chunk', { requestId, chunk: { type: 'phase', phase: 'finalizing' } })
-        }
-        try { saveUsage() }
-        catch (error) {
-          failed = true; logError('agent.chat.usage', error, { requestId })
-          failureMessage = [failureMessage, formatDiagnosticMessage(error, '保存用量失败')].filter(Boolean).join('\n')
-        }
-        try {
-          turnChanges?.finish(controller.signal.aborted ? 'stopped' : failed ? 'failed' : 'completed')
-        } catch (error) {
-          failed = true
-          logError('agent.chat.changeSet', error, { requestId })
-          failureMessage = [failureMessage, formatDiagnosticMessage(error, '保存本轮修改记录失败')].filter(Boolean).join('\n')
-        }
-        try { await session.finish(controller.signal.aborted ? 'stopped' : failed ? 'failed' : 'completed', failureMessage); sessionStarted = false }
-        catch (error) {
-          failed = true; logError('agent.session.finish', error, { requestId })
-          failureMessage = [failureMessage, formatDiagnosticMessage(error, '保存会话失败')].filter(Boolean).join('\n')
-        }
-        if (activeStreams.has(requestId)) {
-          if (failureMessage && !controller.signal.aborted) send('ai:chat-stream:chunk', { requestId, chunk: { error: failureType, message: failureMessage } })
-          activeStreams.delete(requestId)
-          send('ai:chat-stream:end', { requestId, usage: finalUsage, stopReason, status: controller.signal.aborted ? 'stopped' : failed ? 'failed' : 'completed' })
-        }
-        logInfo('agent.chat.end', { requestId, status: controller.signal.aborted ? 'stopped' : failed ? 'failed' : 'completed', stopReason, durationMs: Date.now() - startedAt })
-        finishRun(finalUsage)
-      }
-    })()
-    return { stream: true, requestId } as const
   } catch (error) {
-    const aiError = serializeAIError(error)
-    const failureMessage = formatDiagnosticMessage(aiError.message, 'AI 回复失败')
-    try { turnChanges?.finish(controller.signal.aborted ? 'stopped' : 'failed') }
-    catch (saveError) { logError('agent.chat.changeSet', saveError, { requestId }) }
-    if (sessionStarted) {
-      try { await sessionOwner!.finish(controller.signal.aborted ? 'stopped' : 'failed', failureMessage) }
-      catch (saveError) { logError('agent.session.finish', saveError, { requestId }) }
+    return finish(false, undefined, describeFailure(error))
+  }
+
+  const stream = !!params.stream
+  const result = runTurn(stream ? chunk => publish('ai:chat-stream:chunk', { requestId, chunk }) : undefined).then(
+    turn => finish(stream, turn),
+    error => finish(stream, undefined, describeFailure(error)),
+  )
+  if (!stream) return result
+  void result.catch(error => logError('agent.chat.finish', error, { requestId }))
+  return { stream: true, requestId }
+
+  function describeFailure(error: unknown) {
+    if (!signal.aborted) logError('agent.chat', error, { requestId, ...mainModel })
+    const { type, message } = serializeAIError(error)
+    return { type, message: formatDiagnosticMessage(message, 'AI 回复失败') }
+  }
+
+  function finish(stream: boolean, turn?: Awaited<ReturnType<ConversationSession['runTurn']>>,
+    failure?: { type: string; message: string }): AiChatResult {
+    const status = () => signal.aborted ? 'stopped' : failure ? 'failed' : 'completed'
+    const saveFailed = (area: string, error: unknown, fallback: string) => {
+      logError(area, error, { requestId })
+      const message = formatDiagnosticMessage(error, fallback)
+      failure = failure ? { ...failure, message: `${failure.message}\n${message}` } : { type: 'unknown', message }
     }
-    logError('agent.chat', error, { requestId, model: params.model, provider: params.provider })
-    saveUsage()
-    if (registered) activeStreams.delete(requestId)
-    finishRun(observedUsage)
-    return { stream: false, response: null, error: { type: aiError.type, message: failureMessage } }
+    let usage: UsageReport | undefined
+    try {
+      if (stream && !signal.aborted) publish('ai:chat-stream:chunk', { requestId, chunk: { type: 'phase', phase: 'finalizing' } })
+      for (const record of usageByModel.values()) {
+        usage = addTokenUsage(usage, record.usage)
+        try { persistUsage?.(requestId, record.usage, record.model) }
+        catch (error) { saveFailed('agent.chat.usage', error, '保存用量失败') }
+      }
+      try { turnChanges?.finish(status()) }
+      catch (error) { saveFailed('agent.chat.changeSet', error, '保存本轮修改记录失败') }
+      try { session?.finish(status(), failure?.message) }
+      catch (error) { saveFailed('agent.session.finish', error, '保存会话失败') }
+    } finally {
+      activeRuns.delete(requestId)
+      settle(usage)
+    }
+
+    const terminalStatus = status()
+    const assistant = turn?.assistant
+    const stopReason = assistant?.stopReason
+    if (stream) {
+      if (failure && terminalStatus === 'failed') {
+        publish('ai:chat-stream:chunk', { requestId, chunk: { error: failure.type, message: failure.message } })
+      }
+      publish('ai:chat-stream:end', { requestId, usage, stopReason, status: terminalStatus })
+    }
+    logInfo('agent.chat.end', { requestId, status: terminalStatus, stopReason, durationMs: Date.now() - startedAt, toolCalls: turn?.toolCallsExecuted })
+    if (failure) return { stream: false, response: null, error: failure }
+    return { stream: false, response: { id: assistant?.responseId ?? '', message: assistant ?? null, usage, stopReason } }
   }
 }
 
 export async function abortChat(requestId: string) {
-  const stream = activeStreams.get(requestId)
-  if (stream) {
-    logWarn('agent.chat.abort', { requestId })
-    stream.controller.abort()
-    return stream.completion
-  }
-  return undefined
+  const run = activeRuns.get(requestId)
+  if (!run) return undefined
+  logWarn('agent.chat.abort', { requestId })
+  run.controller.abort()
+  return run.completion
 }

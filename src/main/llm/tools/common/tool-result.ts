@@ -44,7 +44,7 @@ function toolModelText(receipt: ToolResult<ToolPayload>, facts: ToolPayload = {}
       return [create_tag('resource', { path: item.path, ...(item.pagination as ToolPayload ?? {}) }, '\n' + String(item.text ?? '') + '\n'), ...diagnosticNodes(item.diagnostics)]
     }), failed ? { succeeded: items.length - failed, failed } : {})
   }
-  if (receipt.tool_name === 'subagent') return wrap([create_tag('qings_report', { agent: data.agent }, String(data.report ?? ''))])
+  if (receipt.tool_name === 'subagent') return wrap([create_tag('qings_report', {}, String(data.report ?? ''))])
   if (receipt.tool_name === 'search') {
     const groups = new Map<string, string[]>()
     for (const hit of records(data.hits)) {

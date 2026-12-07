@@ -34,7 +34,6 @@ async function main() {
   const runtime = await loadPiFixture(`
     export { initPromptLoader } from './src/main/llm/prompt-loader';
     export { chat } from './src/main/llm/conversation';
-    export { ConversationSession } from './src/main/llm/conversation/conversation-session';
     export { initializeRuntimeConfiguration } from './src/main/llm/runtime/runtime-config';
     export { initializeToolRegistryConfiguration } from './src/main/llm/registry/tool-registry';
     export { setProjectName } from './src/main/project/project-ui-state-store';
@@ -90,8 +89,6 @@ async function main() {
     fs.writeFileSync(path.join(output, 'full-prompt.md'), `# Offline mock prompt export\n\nThis is a new mock conversation using bundled Skills. Project memory is empty unless --memory-file was supplied. Tool definitions are a separate model input, included below for inspection. Character and byte sizes are not token counts.\n\n## System prompt\n\n${systemPrompt}\n\n## Tool definitions\n\n\`\`\`json\n${toolsText}\n\`\`\`\n`, 'utf8')
     console.log(`Exported to ${output}\nSystem prompt: ${summary.systemPrompt.characters} characters\nTools: ${tools.length}, ${summary.tools.characters} characters\nActual model token usage: 0`)
   } finally {
-    const owner = await runtime.ConversationSession.open(root, 'prompt-export')
-    owner.releaseRuntime()
     delete globalThis.__qingsFixtureModel
     const resolved = fs.realpathSync(temporary)
     assert.equal(path.dirname(resolved).toLowerCase(), fs.realpathSync(os.tmpdir()).toLowerCase())

@@ -1,128 +1,110 @@
-import { createProjectTools } from '../registry/tool-registry'
-import type { AiToolExecutionContext } from '../tools/common/tool-context'
+import { Agent, type AgentTool } from '@earendil-works/pi-agent-core'
+import { createAssistantMessageEventStream } from '@earendil-works/pi-ai'
 import type { TObject } from 'typebox'
-import { AsyncLocalStorage } from 'node:async_hooks'
-import path from 'node:path'
-import type { ToolDefinition } from '@earendil-works/pi-coding-agent'
-import { emptyUsage, stageUsage } from '../../../shared/token-usage'
+import type { SubagentStep } from '../../../shared/app-contracts'
 import type { UsageReport } from '../../../shared/ai-contracts'
 import type { ProjectModelRef } from '../../../shared/model-catalog'
-import type { AssistantMessage } from '@earendil-works/pi-ai'
-import type { ProjectModel } from '../models/model-resolver'
+import type { SubagentTrace, SubagentUpdate } from '../../../shared/tool-result'
+import { stageUsage } from '../../../shared/token-usage'
 import { createAuxiliaryModelRouter } from '../models/auxiliary-model-router'
 import { chatGPTStreamIntent } from '../models/chatgpt-provider'
-import { getToolMetadata } from '../registry/tool-metadata'
-import { launchPiSubagent } from '../../desktop/pi-subagent-process'
-import { getAiResourcesRoot } from '../runtime/runtime-config'
-import { bindAgentAccess, type AgentAccess } from './agent-access'
-import { resolveProjectPath } from '../../project/project-path-guard'
+import type { ProjectModel } from '../models/model-resolver'
+import { installPiToolResultBoundary } from '../runtime/pi-tool-result-boundary'
+import { recordSubagentTool } from './subagent-trace'
 
-interface SubagentRuntime {
-  root: string; model: ProjectModel; tools: ToolDefinition<TObject>[]
-  onUsage: (usage: UsageReport, model: ProjectModelRef) => void; signal?: AbortSignal
-  context: AiToolExecutionContext
-  writeQueue: Promise<unknown>
+export interface SubagentRunOptions {
+  root: string
+  model: ProjectModel
+  read?: AgentTool<TObject>
+  onUsage: (usage: UsageReport, model: ProjectModelRef) => void
 }
-const hosts = new AsyncLocalStorage<SubagentRuntime>()
-export function bundledAgentsDirectory(): string { return path.join(getAiResourcesRoot(), 'subagents') }
 
-/** Adapter for the official example's spawn boundary; no agent loop lives here. */
-export async function spawnPi(args: string[], cwd: string, access: AgentAccess, onModelAttempt: (model: ProjectModelRef) => void) {
-  const host = hosts.getStore()
-  if (!host) throw new Error('Subagent has no bound project')
-  host.signal?.throwIfAborted()
-  const resolvedCwd = resolveProjectPath(host.root, path.relative(host.root, path.resolve(cwd)) || '.', { allowRoot: true, expect: 'directory' })
-  const modelIndex = args.indexOf('--model'), toolIndex = args.indexOf('--tools')
-  const primary = host.model.model
-  if (modelIndex >= 0 && args[modelIndex + 1] !== `${primary.provider}/${primary.id}`) throw new Error('子任务仅可使用本轮已绑定的项目模型')
-  if (toolIndex < 0) throw new Error('子任务角色未声明工具权限')
-  const route = createAuxiliaryModelRouter(host.root, { provider: primary.provider, model: primary.id }, {}, host.model)
-  const initialModel = await route.resolve(host.signal)
-  const descriptor = initialModel.model
-  const available = new Set(host.tools.map(tool => tool.name))
-  const requested = args[toolIndex + 1].split(',').filter(name => available.has(name))
-  // Tool names and per-resource grants are independent maxima, intersected with the parent.
-  const childTools = createProjectTools({ ...host.context, rootPath: host.root, signal: host.signal,
-    ...bindAgentAccess(access, host.context),
-  }, requested)
-  const childAvailable = new Map(childTools.map(tool => [tool.name, tool]))
-  // Passing filtered-out names to Pi can reactivate same-named built-in tools.
-  const childArgs = [...args]
-  childArgs[toolIndex + 1] = childTools.map(tool => tool.name).join(',')
-  if (modelIndex >= 0) childArgs[modelIndex + 1] = `${descriptor.provider}/${descriptor.id}`
-  else childArgs.splice(-1, 0, '--model', `${descriptor.provider}/${descriptor.id}`)
-  if (initialModel !== host.model) {
-    const thinkingIndex = childArgs.indexOf('--thinking')
-    if (thinkingIndex >= 0) childArgs.splice(thinkingIndex, 2)
-    if (initialModel.reasoningEffort) childArgs.splice(-1, 0, '--thinking', initialModel.reasoningEffort)
+export async function runSubagent({ root, model: parent, read, onUsage }: SubagentRunOptions,
+  task: string, signal?: AbortSignal, update?: (update: SubagentUpdate) => void): Promise<{ trace: SubagentTrace; report: string; error?: string }> {
+  const trace: SubagentTrace = { steps: [], reads: [] }
+  let report = ''
+  let note = ''
+  const publishNote = () => {
+    if (!note.trim()) return
+    const step: SubagentStep = { role: 'assistant', id: 'note:' + trace.steps.length, content: note }
+    note = ''
+    trace.steps.push(step)
+    update?.({ subagentStep: step })
   }
-  const controllers = new Map<string, AbortController>(), jobs = new Set<Promise<void>>()
-  let closed = false
-  let activeModel: ProjectModelRef = { provider: descriptor.provider, model: descriptor.id }
-  const track = (job: Promise<void>) => { jobs.add(job); void job.finally(() => jobs.delete(job)).catch(() => {}) }
-  return launchPiSubagent(childArgs, resolvedCwd, { model: descriptor, tools: childTools.map(({ name, description, parameters }) => ({ name, description, parameters })) }, (request, reply) => {
-    if (request.type === 'cancel') { controllers.get(request.id)?.abort(); return }
-    if (closed) return
-    const controller = new AbortController(); controllers.set(request.id, controller)
-    const cancel = () => controller.abort()
-    host.signal?.addEventListener('abort', cancel, { once: true })
-    if (host.signal?.aborted) cancel()
-    const run = async () => {
-      let failedMessage: AssistantMessage | undefined
-      try {
-        controller.signal.throwIfAborted()
-        if (request.type === 'model') {
-          const message = await route.run(async (config, signal) => {
-            failedMessage = undefined
-            const model = config.model
-            const reasoning = config === initialModel ? request.reasoningEffort ?? config.reasoningEffort : config.reasoningEffort
-            const identity = { provider: model.provider, model: model.id }
-            onModelAttempt(identity)
-            const response = config.runtime.streamSimple(model, request.context, {
-              ...config.options, env: {}, signal, maxRetries: 0,
-              timeoutMs: config.options.timeoutMs ?? host.model.options.timeoutMs,
-              sessionId: `subagent:${request.id}`, cacheRetention: 'none', maxTokens: request.maxTokens,
-              reasoning: reasoning === 'off' ? undefined : reasoning, ...chatGPTStreamIntent(reasoning),
-            })
-            // Let Pi read transport deltas, but pass only the final attempt to the child.
-            for await (const _ of response) { /* Drain the event queue. */ }
-            const result = await response.result()
-            activeModel = identity
-            host.onUsage(stageUsage(result.usage, 'conversation:subagent'), activeModel)
-            if (result.stopReason === 'error' || result.stopReason === 'aborted' || result.stopReason === 'pending') {
-              failedMessage = result.stopReason === 'pending' ? undefined : result
-              throw new Error(result.errorMessage ?? '子任务模型请求失败')
-            }
-            return { result, reason: result.stopReason }
-          }, controller.signal)
-          reply({ type: 'model-event', id: request.id, event: { type: 'done', reason: message.reason, message: message.result } })
-        } else {
-          if (!childAvailable.has(request.name) || !requested.includes(request.name)) throw new Error('子任务请求未授权工具')
-          const execute = async () => { controller.signal.throwIfAborted(); return childAvailable.get(request.name)!.execute(request.id, request.args, controller.signal, undefined, undefined!) }
-          const write = getToolMetadata(request.name)?.category === 'write'
-          const work = write ? host.writeQueue.then(execute) : execute()
-          if (write) host.writeQueue = work.catch(() => {})
-          const result = await work
-          if (result.usage) host.onUsage(stageUsage(result.usage, 'conversation:subagent:tools'), activeModel)
-          reply({ type: 'tool-result', id: request.id, result })
-        }
-      } catch (error) {
-        if (request.type === 'tool') reply({ type: 'tool-result', id: request.id, error: error instanceof Error ? error.message : String(error) })
-        else reply({ type: 'model-event', id: request.id, event: { type: 'error', reason: controller.signal.aborted ? 'aborted' : 'error', error: failedMessage ?? {
-          role: 'assistant', api: descriptor.api, provider: descriptor.provider, model: descriptor.id, content: [],
-          usage: emptyUsage(),
-          stopReason: controller.signal.aborted ? 'aborted' : 'error', errorMessage: error instanceof Error ? error.message : String(error), timestamp: Date.now(),
-        } } })
-      } finally { controllers.delete(request.id); host.signal?.removeEventListener('abort', cancel) }
-    }
-    track(run())
-  }, async () => {
-    closed = true; for (const controller of controllers.values()) controller.abort()
-    await Promise.allSettled([...jobs])
-  })
-}
 
-/** Bind one invocation; child dispatch may only use this project's model and permissions. */
-export function withSubagentRuntime<T>(options: Omit<SubagentRuntime, 'writeQueue'>, run: () => T): T {
-  return hosts.run({ ...options, writeQueue: Promise.resolve() }, run)
+  try {
+    const route = createAuxiliaryModelRouter(root, { provider: parent.model.provider, model: parent.model.id }, {}, parent)
+    const initial = await route.resolve(signal)
+    // Agent uses the supplied task and tool declarations without the coding assistant's default prompt.
+    const agent = new Agent({
+      initialState: { model: initial.model, tools: read ? [read] : [] },
+      streamFn: async (_model, context, request) => {
+        const { message, reason } = await route.run(async (config, requestSignal) => {
+          const model = config.model
+          const identity = { provider: model.provider, model: model.id }
+          if (trace.model?.provider !== identity.provider || trace.model?.model !== identity.model) {
+            trace.model = identity
+            update?.({ subagentModel: identity })
+          }
+          const reasoning = config.reasoningEffort
+          const response = config.runtime.streamSimple(model, context, {
+            ...config.options, env: {}, signal: requestSignal, maxRetries: 0, cacheRetention: 'none',
+            timeoutMs: config.options.timeoutMs ?? parent.options.timeoutMs,
+            reasoning: reasoning === 'off' ? undefined : reasoning, ...chatGPTStreamIntent(reasoning),
+          })
+          // Keep failed attempts out of the child's transcript while accounting for their usage.
+          for await (const _ of response) { /* Drain the provider stream. */ }
+          const message = await response.result()
+          onUsage(stageUsage(message.usage, 'conversation:subagent'), identity)
+          if (message.stopReason === 'error' || message.stopReason === 'aborted' || message.stopReason === 'pending') {
+            throw new Error(message.errorMessage || '子任务模型请求失败')
+          }
+          return { message, reason: message.stopReason }
+        }, request?.signal)
+        const stream = createAssistantMessageEventStream()
+        stream.push({ type: 'done', reason, message })
+        return stream
+      },
+    })
+    const restore = installPiToolResultBoundary(agent, root)
+    const unsubscribe = agent.subscribe(event => {
+      if (event.type === 'message_end' && event.message.role === 'assistant') {
+        publishNote()
+        note = event.message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n')
+        if (note.trim()) report = note
+      }
+      if (event.type === 'tool_execution_start' || event.type === 'tool_execution_end') {
+        publishNote()
+        const step = recordSubagentTool(trace, event)
+        if (step) update?.({ subagentStep: step })
+        if (event.type === 'tool_execution_end' && event.result.usage && trace.model) {
+          onUsage(stageUsage(event.result.usage, 'conversation:subagent:tools'), trace.model)
+        }
+      }
+    })
+    const abort = () => agent.abort()
+    signal?.addEventListener('abort', abort, { once: true })
+    try {
+      signal?.throwIfAborted()
+      await agent.prompt(task)
+      signal?.throwIfAborted()
+      const final = agent.state.messages.findLast(message => message.role === 'assistant')
+      if (final?.stopReason !== 'stop' || !note.trim()) {
+        throw new Error(final?.errorMessage || agent.state.errorMessage || '子任务未完成报告')
+      }
+      return { trace, report: note }
+    } finally {
+      unsubscribe()
+      restore()
+      signal?.removeEventListener('abort', abort)
+    }
+  } catch (error) {
+    for (const step of trace.steps) {
+      if (step.role === 'tool' && step.status === 'running') {
+        step.status = 'error'
+        step.error = '执行中断，未收到工具回执'
+      }
+    }
+    return { trace, report, error: signal?.aborted ? '[CANCELLED] 子任务已取消' : error instanceof Error ? error.message : String(error) }
+  }
 }

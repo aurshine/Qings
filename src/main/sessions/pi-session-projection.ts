@@ -56,15 +56,10 @@ function indexMessageVersions(manager: SessionManager, all: SessionEntry[]) {
   return { entryOrder, paths }
 }
 
-function projectBranchMessages(all: SessionEntry[], branch: SessionEntry[], root: string, id: string, running: boolean, imageNames: Map<string, string>): ChatMessage[] {
+function projectBranchMessages(branch: SessionEntry[], root: string, id: string, running: boolean, imageNames: Map<string, string>): ChatMessage[] {
   const messages: ChatMessage[] = []
   let metadata: InputMetadata | undefined
   const tools = new Map<string, Extract<ChatMessage, { role: 'tool' }>>()
-  const toolDetails = new Map<string, string>()
-  for (const entry of all) if (entry.type === 'custom' && entry.customType === 'qings.tool') {
-    const data = entry.data as { entryId: string; displayDetails: string }
-    toolDetails.set(data.entryId, data.displayDetails)
-  }
   // Pi retains every retry in the native journal. Only the final assistant response
   // of each user turn determines whether that turn presents a model failure.
   const terminalAssistants = new Set<string>()
@@ -135,14 +130,11 @@ function projectBranchMessages(all: SessionEntry[], branch: SessionEntry[], root
         tool.status = message.isError ? 'error' : 'success'
         tool.output = message.content.filter(block => block.type === 'text').map(block => block.text).join('\n')
         tool.error = message.isError ? (message.details as { receipt?: { data?: string } })?.receipt?.data ?? tool.output : undefined
-        const nativeDisplay = () => message.details === undefined ? undefined : JSON.stringify(toolDisplayDetails(message.details))
+        tool.displayDetails = message.details === undefined ? undefined : JSON.stringify(toolDisplayDetails(message.details))
         if (message.toolName === 'subagent') {
           const trace = (message.details as ToolResultDetails | undefined)?.subagent
-          tool.displayDetails = nativeDisplay()
           tool.subagentModel = trace?.model
           tool.subagentSteps = trace?.steps
-        } else {
-          tool.displayDetails = toolDetails.get(entry.id) ?? nativeDisplay()
         }
       }
     }
@@ -151,6 +143,7 @@ function projectBranchMessages(all: SessionEntry[], branch: SessionEntry[], root
 }
 
 function attachMessageVersions(messages: ChatMessage[], activeUsers: SessionEntry[], { entryOrder, paths }: ReturnType<typeof indexMessageVersions>): void {
+  if (paths.size < 2) return
   for (const message of messages) {
     if (message.role !== 'user') continue
     const index = activeUsers.findIndex(user => user.id === message.id)
@@ -207,10 +200,9 @@ export function projectPiSession(manager: SessionManager, id: string, root: stri
   if (!all.length) return null
   const branch = manager.getBranch()
   const activeUsers = userEntries(branch)
-  const versions = indexMessageVersions(manager, all)
   const imageNames = indexChatImages(all)
-  const messages = projectBranchMessages(all, branch, root, id, running, imageNames)
-  attachMessageVersions(messages, activeUsers, versions)
+  const messages = projectBranchMessages(branch, root, id, running, imageNames)
+  if (branch.length < all.length) attachMessageVersions(messages, activeUsers, indexMessageVersions(manager, all))
   return { id, title: manager.getSessionName() ?? '新会话', createdAt: manager.getHeader()!.timestamp,
     updatedAt: all.at(-1)!.timestamp, leafId: manager.getLeafId(), nextImageNumber: imageNames.size + 1,
     messages, runStatus: projectRunStatus(branch, activeUsers, running), usage: projectSessionUsage(all), usageTurns: [] }

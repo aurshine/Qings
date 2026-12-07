@@ -15,7 +15,10 @@ async function main() {
       if (!context.messages.some(message => message.role === 'toolResult' && message.toolCallId === 'fixture-skill')) return fixture.stream(fixture.assistant('', { stopReason: 'toolUse', content: [{ type: 'toolCall', id: 'fixture-skill', name: 'read', arguments: { requests: [{ path: '/skill/custom-skill-creator/SKILL.md' }] } }] }))
       return fixture.stream(fixture.assistant('# 阅读结论\n\n同一上下文中的完整交付'))
     }
-    if (mode === 'tools' && !context.messages.some(message => message.role === 'toolResult' && message.toolCallId === 'fixture-read')) return fixture.stream(fixture.assistant('', { stopReason: 'toolUse', content: [{ type: 'toolCall', id: 'fixture-read', name: 'read', arguments: { requests: [{ path: '/fiction' }] } }] }))
+    if (mode === 'tools' && !context.messages.some(message => message.role === 'toolResult' && message.toolCallId === 'fixture-read')) return fixture.stream(fixture.assistant('', { stopReason: 'toolUse', content: [
+      { type: 'toolCall', id: 'fixture-read', name: 'read', arguments: { requests: [{ path: '/fiction' }] } },
+      { type: 'toolCall', id: 'fixture-invalid-read', name: 'read', arguments: { requests: [] } },
+    ] }))
     if (mode === 'memory-write' && !context.messages.some(message => message.role === 'toolResult' && message.toolCallId === 'fixture-memory')) return fixture.stream(fixture.assistant('', { stopReason: 'toolUse', content: [{ type: 'toolCall', id: 'fixture-memory', name: 'write', arguments: { mode: 'overwrite', path: '/memory/memory.md', content: 'Memory written in turn' } }] }))
     if (mode === 'stop-write') return fixture.stream(fixture.assistant('', { stopReason: 'toolUse', content: [{ type: 'toolCall', id: 'stop-write', name: 'edit', arguments: { path: '/fiction/stop.md', old_text: '左手', new_text: '右手' } }, { type: 'toolCall', id: 'skip-write', name: 'write', arguments: { mode: 'overwrite', path: '/fiction/skipped.md', content: 'skipped' } }] }))
     if (mode === 'failed') return fixture.stream(fixture.assistant('', { stopReason: 'error', errorMessage: 'simulated model failure' }))
@@ -29,7 +32,7 @@ async function main() {
     }
     return fixture.stream(fixture.assistant('已完成小说讨论'))
   })
-  const loadConversation = name => loadPiFixture(`export { readTurnChanges } from './src/main/project/turn-change-store'; export { getProjectVfs } from './src/main/project/project-vfs'; export { initPromptLoader } from './src/main/llm/prompt-loader'; export { chat, abortChat, hasRunningChats } from './src/main/llm/conversation/chat-run'; export { ConversationSession } from './src/main/llm/conversation/conversation-session'; export { initializeRuntimeConfiguration } from './src/main/llm/runtime/runtime-config'; export { initializeToolRegistryConfiguration } from './src/main/llm/registry/tool-registry'; export { setProjectName } from './src/main/project/project-ui-state-store';`, name, {
+  const loadConversation = name => loadPiFixture(`export { readTurnChanges } from './src/main/project/turn-change-store'; export { getProjectVfs } from './src/main/project/project-vfs'; export { initPromptLoader } from './src/main/llm/prompt-loader'; export { chat, abortChat, hasRunningChats } from './src/main/llm/conversation/chat-run'; export { ConversationSession } from './src/main/llm/conversation/conversation-session'; export { initializeRuntimeConfiguration } from './src/main/llm/runtime/runtime-config'; export { initializeToolRegistryConfiguration } from './src/main/llm/registry/tool-registry'; export { setProjectName } from './src/main/project/project-ui-state-store'; export { projectPiSession } from './src/main/sessions/pi-session-projection'; export { applyChunk } from './src/shared/chat-projection';`, name, {
     '../models/model-resolver': 'export const resolveClientConfig = async () => globalThis.__qingsFixtureModel;',
   })
   const initialize = runtime => {
@@ -44,6 +47,8 @@ async function main() {
   try {
     const pool = await runtime.getProjectVfs(root)
     const owner = await runtime.ConversationSession.open(root, 'conversation')
+    const { SessionManager } = await import('@earendil-works/pi-coding-agent')
+    const liveTools = []
     let display = { id: 'conversation', title: '小说讨论', leafId: null, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 }, usageTurns: [], messages: [] }
     for (const status of ['completed', 'failed', 'stopped', 'tools']) {
       mode = status
@@ -55,14 +60,24 @@ async function main() {
       const errors = []
       const contexts = []
       const breakdowns = []
+      const contextLeaves = []
       const displayEvents = []
       assert.equal(runtime.hasRunningChats(), false)
       const pendingChat = runtime.chat(root, params, (channel, payload) => {
         if (channel === 'ai:chat-stream:end') finish(payload)
         if (channel === 'ai:chat-stream:chunk' && 'error' in payload.chunk) errors.push(payload.chunk)
-        if (channel === 'ai:chat-stream:chunk' && payload.chunk.type === 'context_usage') contexts.push(payload.chunk.tokens)
-        if (channel === 'ai:chat-stream:chunk' && payload.chunk.type === 'context_usage') breakdowns.push(payload.chunk.breakdown)
-        if (channel === 'ai:chat-stream:chunk' && payload.chunk.type === 'session_event') displayEvents.push(payload.chunk.event)
+        if (channel === 'ai:chat-stream:chunk' && payload.chunk.type === 'context_usage') {
+          contexts.push(payload.chunk.tokens)
+          breakdowns.push(payload.chunk.breakdown)
+          contextLeaves.push(owner.manager.getLeafId())
+        }
+        if (channel === 'ai:chat-stream:chunk' && payload.chunk.type === 'session_event') {
+          displayEvents.push(payload.chunk.event)
+          if (status === 'tools') runtime.applyChunk(liveTools, payload.chunk)
+        }
+        if (status === 'completed' && payload.chunk?.type === 'phase' && payload.chunk.phase === 'finalizing') {
+          throw new Error('Simulated progress notification failure')
+        }
       })
       assert.equal(runtime.hasRunningChats(), true, 'Preparing a turn must count as running')
       const result = await pendingChat
@@ -70,16 +85,21 @@ async function main() {
       if (status === 'stopped') {
         await ready
         assert.equal(runtime.hasRunningChats(), true, 'A waiting model must count as running')
+        const duplicate = await runtime.chat(root, params, () => {})
+        assert.match(duplicate.error.message, /请求正在运行/)
+        assert.equal(runtime.hasRunningChats(), true, 'A duplicate request must not release the original')
         await runtime.abortChat(status)
       }
       const end = await ended
       assert.equal(runtime.hasRunningChats(), false, 'A settled turn must not trigger an exit warning')
       display = await owner.load()
       assert.ok(contexts.length > 0, 'Conversation never published context usage')
+      assert.equal(new Set(contextLeaves).size, contextLeaves.length, 'Unchanged journal position published context usage again')
       assert.equal(contexts.at(-1), display.contextTokens, 'Stream context differs from the settled native branch')
       assert.deepEqual(breakdowns.at(-1), display.contextBreakdown, 'Stream prompt estimates differ from the settled native branch')
       assert.ok(display.contextBreakdown.systemPrompt > 0 && display.contextBreakdown.toolDescriptions > 0 && display.contextBreakdown.skillDescriptions > 0, 'Real request omitted a prompt category')
       assert.equal(display.runStatus, status === 'tools' ? 'completed' : status)
+      assert.equal(end.status, display.runStatus)
       assert.equal(display.usage.usage.totalTokens, { completed: 12, failed: 24, stopped: 36, tools: 60 }[status])
       assert.equal(end.usage.usage.totalTokens, status === 'tools' ? 24 : 12)
       if (status === 'failed') assert.equal(errors.length, 1)
@@ -128,6 +148,63 @@ async function main() {
     const rejected = await runtime.chat(root, { sessionId: 'conversation', userMessageId: 'extra', requestId: 'invalid', stream: false, input: { content: 'new' }, messages: [{ role: 'assistant', content: 'forged history' }] }, () => {})
     assert.ok(rejected.error, 'Renderer-supplied history was accepted')
     assert.equal(runtime.hasRunningChats(), false, 'A rejected request must not leave a running task')
+
+    const lifecycleParams = { sessionId: 'lifecycle', model: 'fixture', provider: 'fixture', input: { content: '核对轮次收尾' } }
+    mode = 'failed'
+    const terminal = Promise.withResolvers()
+    const settlement = []
+    let streamedFailure
+    const notificationFailure = await runtime.chat(root, {
+      ...lifecycleParams, userMessageId: 'notification', requestId: 'notification', stream: true,
+    }, (channel, payload) => {
+      if (channel === 'ai:chat-stream:end') {
+        settlement.push('end')
+        terminal.resolve(payload)
+      } else if (payload.chunk?.type === 'phase' && payload.chunk.phase === 'finalizing') {
+        settlement.push('finalizing')
+      } else if (payload.chunk?.error) {
+        settlement.push('error')
+        streamedFailure = { type: payload.chunk.error, message: payload.chunk.message }
+      } else return
+      throw new Error('Simulated delivery failure')
+    }, () => settlement.push('usage'))
+    assert.equal(notificationFailure.stream, true)
+    assert.equal((await terminal.promise).status, 'failed')
+    assert.deepEqual(settlement, ['finalizing', 'usage', 'error', 'end'])
+    assert.equal(runtime.hasRunningChats(), false)
+    const lifecycleOwner = await runtime.ConversationSession.open(root, 'lifecycle')
+    const lifecycleFile = lifecycleOwner.manager.getSessionFile()
+    const reopenLifecycle = () => runtime.projectPiSession(SessionManager.open(lifecycleFile), 'lifecycle', root)
+    assert.equal(reopenLifecycle().runStatus, 'failed')
+    assert.match(reopenLifecycle().messages.at(-1).message, /simulated model failure/)
+    const directFailure = await runtime.chat(root, {
+      ...lifecycleParams, userMessageId: 'direct-failure', requestId: 'direct-failure', stream: false,
+    }, () => {})
+    assert.deepEqual(directFailure, { stream: false, response: null, error: streamedFailure })
+    assert.equal(reopenLifecycle().runStatus, 'failed')
+
+    mode = 'memory-write'
+    const usageFailure = await runtime.chat(root, {
+      ...lifecycleParams, userMessageId: 'usage-failure', requestId: 'usage-failure', stream: false,
+    }, () => {}, () => { throw new Error('Simulated usage write failure') })
+    assert.equal(usageFailure.response, null)
+    assert.match(usageFailure.error.message, /Simulated usage write failure/)
+    assert.equal(runtime.hasRunningChats(), false)
+    assert.equal(reopenLifecycle().runStatus, 'failed')
+    assert.match(reopenLifecycle().messages.at(-1).message, /Simulated usage write failure/)
+    const usageChanges = runtime.readTurnChanges(root, 'usage-failure')
+    assert.equal(usageChanges.status, 'failed')
+    assert.ok(usageChanges.files.some(file => file.path === '/memory/memory.md' && file.after === 'Memory written in turn'))
+    const callsBeforePreparation = calls.length
+    const starting = runtime.chat(root, {
+      ...lifecycleParams, userMessageId: 'stop-preparing', requestId: 'stop-preparing', stream: true,
+    }, () => {})
+    const stopping = runtime.abortChat('stop-preparing')
+    assert.equal((await starting).stream, false)
+    assert.equal(await stopping, undefined)
+    assert.equal(reopenLifecycle().runStatus, 'stopped')
+    assert.equal(calls.length, callsBeforePreparation, 'Stopped preparation must not contact the model')
+
     const failedToolOwner = await runtime.ConversationSession.open(root, 'failed-tool-view')
     failedToolOwner.manager.appendMessage(fixture.assistant('', { stopReason: 'toolUse', content: [{ type: 'toolCall', id: 'private-tool', name: 'read', arguments: {} }] }))
     failedToolOwner.manager.appendMessage({ role: 'toolResult', toolName: 'read', toolCallId: 'private-tool', isError: true, content: [{ type: 'text', text: 'private-provider-diagnostic' }], details: { diagnostic: 'private-provider-diagnostic' }, timestamp: Date.now() })
@@ -139,18 +216,22 @@ async function main() {
     mode = 'stop-write'
     fs.writeFileSync(path.join(root, 'stop.md'), '\uFEFF伤口在左手。\r\n')
     await pool.transaction('/fiction', async tx => { await tx.declare('/fiction/stop.md', 'file'); await tx.declare('/fiction/skipped.md', 'file') })
-    let finishWrite, stopWrite, usageWrites = 0
+    let finishWrite, stopWrite, runningWhenSaving, usageWrites = 0
     const endedWrite = new Promise(resolve => { finishWrite = resolve })
     const beforeWriteCalls = calls.length
     await runtime.chat(root, { sessionId: 'conversation', userMessageId: 'stop-write', requestId: 'stop-write', model: 'fixture', provider: 'fixture', stream: true, input: { content: '修改伤口位置' } }, (channel, payload) => {
       if (channel === 'ai:resource-changed') stopWrite = runtime.abortChat('stop-write')
-      if (channel === 'ai:chat-stream:end') finishWrite(payload)
+      if (channel === 'ai:chat-stream:end') {
+        finishWrite(payload)
+        throw new Error('Simulated delivery failure after stopping')
+      }
     }, () => {
-      assert.equal(runtime.hasRunningChats(), true, 'Stopping and persistence must still count as running')
+      runningWhenSaving = runtime.hasRunningChats()
       usageWrites++
     })
     const writeEnd = await endedWrite
-    await stopWrite
+    assert.deepEqual(await stopWrite, writeEnd.usage)
+    assert.equal(runningWhenSaving, true, 'Stopping and persistence must still count as running')
     assert.equal(runtime.hasRunningChats(), false)
     assert.equal(writeEnd.status, 'stopped')
     assert.equal(calls.length - beforeWriteCalls, 1)
@@ -164,6 +245,20 @@ async function main() {
     const stoppedChanges = runtime.readTurnChanges(root, 'stop-write')
     assert.equal(stoppedChanges.status, 'stopped')
     assert.deepEqual(stoppedChanges.files, [{ path: '/fiction/stop.md', before: '\uFEFF伤口在左手。\r\n', after: '\uFEFF伤口在右手。\r\n' }])
+
+    const reopenedTools = SessionManager.open(owner.manager.getSessionFile())
+    const toolCards = manager => runtime.projectPiSession(manager, 'conversation', root).messages.filter(message => message.role === 'tool' && liveTools.some(tool => tool.toolCallId === message.toolCallId))
+    const cards = toolCards(reopenedTools)
+    assert.deepEqual(cards.map(card => card.status), ['success', 'error'])
+    assert.equal(reopenedTools.getEntries().some(entry => entry.type === 'custom' && entry.customType === 'qings.tool'), false)
+    for (const card of cards) {
+      const live = liveTools.find(tool => tool.toolCallId === card.toolCallId)
+      for (const key of ['status', 'output', 'error', 'displayDetails']) assert.equal(card[key], live[key], `${card.toolCallId}: persisted ${key}`)
+      const entry = reopenedTools.getEntries().find(entry => entry.type === 'message' && entry.message.role === 'toolResult' && entry.message.toolCallId === card.toolCallId)
+      assert.equal(entry.message.details.receipt.ok, card.status === 'success')
+      reopenedTools.appendCustomEntry('qings.tool', { entryId: entry.id, displayDetails: card.displayDetails })
+    }
+    assert.deepEqual(toolCards(SessionManager.open(reopenedTools.getSessionFile())), cards)
 
     mode = 'completed'
     const send = (host, sessionId, requestId, content = requestId, systemPromptName = 'main-agent') => host.chat(root, {
@@ -193,7 +288,7 @@ async function main() {
     for (const value of ['Project first', 'Memory first', 'Catalog first']) assert.ok(initial.includes(value), value)
     assert.deepEqual(Array.from(initial.matchAll(/^## (.+)$/gm), match => match[1]), [
       '身份与目标', '作品资源', '任务理解与资料获取', '幕后企划', '正文创作与修订',
-      'Skill', '长期记忆', '工具与交付约定', '当前项目记忆',
+      'Skill', '长期记忆', '交付约定', '当前项目记忆',
     ])
     assert.match(initial, /^## Skill\n\n<skills>\n[\s\S]*?\n<available_skills>[\s\S]*?\n<\/skills>\n\n## 长期记忆$/m)
     assert.match(initial, /\n## 当前项目记忆\n\n<project_memory>\nMemory first\n<\/project_memory>$/)
@@ -221,8 +316,6 @@ async function main() {
     assert.equal((await pool.query('/memory/memory.md', tx => tx.snapshot('/memory/memory.md'))).content, 'Memory written in turn')
     mode = 'completed'
 
-    const original = await runtime.ConversationSession.open(root, snapshotId)
-    original.releaseRuntime()
     const reopenedHost = initialize(await loadConversation('conversation-reopened'))
     const reopened = await reopenedHost.ConversationSession.open(root, snapshotId)
     const firstUser = (await reopened.load()).messages.find(message => message.role === 'user')
@@ -230,10 +323,8 @@ async function main() {
     assert.equal((await send(reopenedHost, snapshotId, 'fork-prompt')).error, undefined)
     assert.equal(withoutMemory(lastPrompt()), withoutMemory(initial), 'The static prompt snapshot did not survive reopen and fork')
     assert.match(lastPrompt(), /<project_memory>\nMemory written in turn\n<\/project_memory>$/)
-    reopened.releaseRuntime()
     assert.equal((await send(runtime, 'prompt-snapshot-new', 'new-prompt')).error, undefined)
     for (const value of ['Project updated', 'Memory written in turn', 'Catalog updated']) assert.ok(lastPrompt().includes(value), value)
-    ;(await runtime.ConversationSession.open(root, 'prompt-snapshot-new')).releaseRuntime()
 
     const legacy = await runtime.ConversationSession.open(root, 'legacy-prompt')
     const savedLegacyText = 'Saved writing rules\n\n<qings_tool_context/>\n\n<runtime_context>\n\n<project_memory description="/memory/memory.md 完整内容。">\nLegacy memory\n</project_memory>\n\n</runtime_context>'
@@ -246,17 +337,15 @@ async function main() {
     assert.match(lastPrompt(), /^Saved writing rules/)
     assert.doesNotMatch(lastPrompt(), /Legacy memory|Memory written in turn|<project_memory\b|<cwd>|<qings_tool_context\/>/)
     assert.doesNotMatch(JSON.stringify(calls.at(-1).context.messages.filter(message => message.role === 'system')), /Legacy memory/)
-    legacy.releaseRuntime()
 
     await pool.transaction('/memory/memory.md', tx => tx.content('/memory/memory.md', ''))
     assert.equal((await send(runtime, snapshotId, 'clear-memory-prompt')).error, undefined)
     assert.equal(lastPrompt(), withoutMemory(initial), 'Clearing memory left a stale briefing in the request')
-    ;(await runtime.ConversationSession.open(root, snapshotId)).releaseRuntime()
-    console.log('Verified the real chat → Agent → Pi journal path: host history, frozen prompt rules, per-turn memory refresh, stable caching, terminal projection, usage, errors and awaited cancellation.')
+    console.log('Verified chat → Agent → Pi journal: fixed prompt, per-turn memory, tool receipt reload, shared settlement, failed notifications and awaited cancellation.')
   } finally {
-    ;(await runtime.ConversationSession.open(root, 'conversation')).releaseRuntime()
     fs.rmSync(root, { recursive: true, force: true })
     delete globalThis.__qingsFixtureModel
   }
 }
-main().catch(error => { console.error(error); process.exitCode = 1 })
+const watchdog = setTimeout(() => { console.error('Conversation verification did not settle'); process.exit(1) }, 30000)
+main().catch(error => { console.error(error); process.exitCode = 1 }).finally(() => clearTimeout(watchdog))

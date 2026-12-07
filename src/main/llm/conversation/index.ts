@@ -2,6 +2,7 @@ import type { ChatSession } from '../../../shared/app-contracts'
 import { ConversationSession } from './conversation-session'
 
 export { abortChat, chat, hasRunningChats } from './chat-run'
+export { releaseProjectConversations } from './conversation-session'
 export { generateChatTitle } from './model-requests'
 export { listChatSessions, saveChatAssets } from '../../sessions/chat-session-store'
 

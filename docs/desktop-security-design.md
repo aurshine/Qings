@@ -12,7 +12,7 @@
 
 `src/main/desktop/project-context.ts` 持有当前项目、挂载引用和通知 revision。打开路径先解析真实目录，由 `src/main/project/project-lifecycle.ts` 恢复待处理提交并挂载 VFS，再签发或复用 ProjectRef，记录上次目录。资源准备成功是签发条件。跨项目结果和通知携带身份，消费方依据项目与资源身份接纳。[VFS 设计](vfs-module-design.md)
 
-`src/renderer/src/workbench/project-lifecycle.ts` 切换后为旧项目排空聊天、文档、配置和缓存，再请求主进程释放。主进程停止搜索和统计任务，等项目提交队列完成，复查项目仍非活动后关闭 VFS 并释放项目资源。成功后撤销授权。同一项目的在途释放可以合并，重新打开等待在途释放。
+`src/renderer/src/workbench/project-lifecycle.ts` 切换后为旧项目排空聊天、文档、配置和缓存，再请求主进程释放。主进程确认该项目的聊天已结束，释放期间暂停接收新操作，等项目提交队列完成后关闭资源。释放成功时丢弃该项目的会话对象并撤销授权。同一项目的在途释放可以合并，重新打开等待在途释放。
 
 ## 关闭与更新
 

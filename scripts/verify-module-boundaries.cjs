@@ -86,7 +86,7 @@ for (const file of files('src')) {
       assert(!target.endsWith('/registry/tool-registry'), `Tool helper depends on tool registration: ${file}`)
     }
     if (file === 'src/main/llm/subagents/subagent-runtime.ts') {
-      assert(!target.startsWith('src/main/llm/subagents/upstream/') && !target.endsWith('/tools/subagent'), `Subagent runtime depends on dispatch/registration: ${file} -> ${target}`)
+      assert(!target.startsWith('src/main/llm/tools/') && !target.startsWith('src/main/llm/registry/'), `Subagent runtime depends on tool registration: ${file} -> ${target}`)
     }
     if (file.startsWith('src/main/llm/')) {
       assert(!target.startsWith('src/main/ipc/') && !target.endsWith('/desktop/project-context') && !target.endsWith('/desktop/window'), `LLM depends on desktop state or transport: ${file}`)

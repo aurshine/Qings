@@ -18,8 +18,9 @@ export function sessionEventPhase(event: AgentSessionEvent): Extract<ChatStreamC
   return undefined
 }
 
+// In Pi 1.3.0, message_end listeners run before the message is appended to the journal.
 const CONTEXT_USAGE_EVENTS = new Set<AgentSessionEvent['type']>([
-  'agent_start', 'message_end', 'turn_end', 'compaction_start', 'compaction_end', 'agent_end',
+  'agent_start', 'turn_end', 'compaction_start', 'compaction_end', 'agent_settled',
 ])
 
 export function shouldPublishContextUsage(event: AgentSessionEvent): boolean {

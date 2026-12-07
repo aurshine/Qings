@@ -193,27 +193,31 @@ export async function verifyChatLifecycle() {
   flushSync(() => root.unmount())
   assert(chunks.size === 0 && endings.size === 0, 'Unmount leaked subscriptions')
   const cards = createRoot(document.getElementById('root')!)
-  const toolMessage = { id: 'tool', role: 'tool' as const, toolName: 'create', toolCallId: 'write', input: { explanation: 'untrusted explanation' }, status: 'running' as const, timestamp: 1 }
+  const writePath = '/fiction/test.md'
+  const toolMessage = { id: 'tool', role: 'tool' as const, toolName: 'write', toolCallId: 'write',
+    input: { path: writePath, mode: 'overwrite', content: '<script>literal content</script>\n正文', explanation: 'untrusted explanation' }, status: 'running' as const, timestamp: 1 }
   const renderCard = (message: Parameters<typeof ToolMessage>[0]['message']) => flushSync(() => cards.render(<ToolMessage message={message} />))
   renderCard(toolMessage)
   const button = document.querySelector('button')!
   assert(button.getAttribute('aria-expanded') === 'false', 'Tool card should start collapsed')
   flushSync(() => button.click())
-  assert(document.body.textContent?.includes('等待执行结果'), 'Expanded running card lacks pending state')
-  renderCard({ ...toolMessage, status: 'success', displayDetails: JSON.stringify({ path: 'chapters/test.md', content: '<script>literal content</script>\n正文' }) })
-  assert(document.body.textContent?.includes('chapters/test.md') && document.body.textContent.includes('正文'), 'Tool details did not update while expanded')
+  assert(button.getAttribute('aria-expanded') === 'true' && button.textContent?.includes('运行中'), 'Expanded running card lacks pending state')
+  const runningDetails = document.querySelector('.chat-tool-body')?.textContent
+  assert(runningDetails?.includes(writePath) && !runningDetails.includes('正文'), 'Running card presented input as a completed result')
+  renderCard({ ...toolMessage, status: 'success', displayDetails: JSON.stringify({ path: writePath, changed: true }) })
+  assert(button.textContent?.includes('已完成') && document.querySelector('.chat-tool-body')?.textContent?.includes('正文'), 'Tool details did not update while expanded')
   assert(!document.querySelector('script') && !document.body.textContent?.includes('untrusted explanation'), 'Tool details rendered markup or model explanation')
   flushSync(() => button.click())
-  assert(button.textContent?.includes('chapters/test.md') && !document.body.textContent?.includes('正文'), 'Collapsing the card must keep its target and hide the result')
+  assert(button.textContent?.includes(writePath) && !document.querySelector('.chat-tool-body'), 'Collapsing the card must keep its target and hide the result')
   const preview = '片段预览'.repeat(60)
   const tail = '超出预览的原文'
-  renderCard({ ...toolMessage, toolName: 'read', status: 'success', displayDetails: JSON.stringify({ items: [{ kind: 'file', path: '/fiction/read.md', text_preview: preview, text_preview_truncated: true }] }) })
+  renderCard({ ...toolMessage, toolName: 'read', input: { requests: [{ path: '/fiction/read.md' }] }, status: 'success', displayDetails: JSON.stringify({ items: [{ kind: 'file', path: '/fiction/read.md', text_preview: preview, text_preview_truncated: true }] }) })
   assert(!document.querySelector('.chat-tool-body'), 'Read contents must be collapsed by default')
   flushSync(() => button.click())
   const readDetails = document.querySelector('.chat-tool-body')
   assert(readDetails?.textContent?.includes('/fiction/read.md') && readDetails.textContent.includes('仅显示节选'), 'Current read details lost virtual path or preview status')
   assert(readDetails.textContent.includes(preview) && !readDetails.textContent.includes(tail), 'One expansion must show the bounded preview')
-  renderCard({ ...toolMessage, toolName: 'search', input: { query: '确切搜索词' }, status: 'success', output: JSON.stringify({ fiction: [], sketch: [], pagination: { total: 0 } }) })
+  renderCard({ ...toolMessage, toolName: 'search', input: { query: '确切搜索词' }, status: 'success', displayDetails: JSON.stringify({ hits: [], pagination: { total: 0 } }) })
   assert(document.body.textContent?.includes('确切搜索词'), 'Current search lost invocation keyword')
   const diagnostic = 'AI 回复失败：opencode API error (403): {"type":"FreeTierError","message":"OpenCode\'s free tier can only be used from within OpenCode"}\n附加诊断：' + 'long-diagnostic-'.repeat(80)
   flushSync(() => cards.render(<div style={{ width: 280 }}><ChatMessage message={{ id: 'error', role: 'error', message: diagnostic, timestamp: 1 }} onCopyMessage={() => {}} onRetryMessage={() => {}} onEditMessage={() => {}} /></div>))

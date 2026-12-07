@@ -29,7 +29,6 @@ export function projectToolFailure(name: string, id: string, text: string, rootP
   if (typeof target?.path === 'string') {
     try { segments(target.path); facts.path = failureText(target.path, rootPath) } catch { /* Invalid addresses are not reliable facts. */ }
   }
-  if (name === 'subagent' && typeof args?.agent === 'string') facts.agent = failureText(args.agent, rootPath)
   const availableHere = available.includes(name)
   const raw = text.replace(/^Error: /, '')
   let reason = raw

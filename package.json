@@ -1,6 +1,6 @@
 {
   "name": "qings",
-  "appVersion": "0.0.25",
+  "appVersion": "0.0.26",
   "private": true,
   "main": "out/main/index.mjs",
   "author": "Your Name",
@@ -81,9 +81,7 @@
     "verify:chat-branches": "electron scripts/verify-chat-branches.cjs",
     "verify:chat-message-ui": "electron scripts/verify-chat-message-ui.cjs",
     "verify:ui-system": "electron scripts/verify-ui-system.cjs",
-    "verify:pi-subagents": "electron scripts/verify-pi-subagents.cjs",
-    "verify:subagent-config": "node scripts/verify-subagent-config.cjs",
-    "verify:subagent-output": "node scripts/verify-subagent-output.cjs",
+    "verify:pi-subagents": "node scripts/verify-pi-subagents.cjs",
     "verify:model-management-ui": "electron scripts/verify-model-management-ui.cjs",
     "verify:tool-lifecycle": "node scripts/verify-tool-lifecycle.cjs",
     "verify:tool-output-ui": "electron scripts/verify-tool-output-ui.cjs",

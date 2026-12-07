@@ -52,7 +52,7 @@ async function main() {
     if (++requests > 24) throw new Error('Evaluation turn exceeded its model request budget')
     return streamSimple(descriptor, context, { ...options, apiKey: 'local-evaluation', temperature: 0, maxTokens: 4096, timeoutMs: 30000 })
   })
-  const runtime = await loadPiFixture(`export { chat, abortChat } from './src/main/llm/conversation/chat-run'; export { ConversationSession } from './src/main/llm/conversation/conversation-session'; export { initPromptLoader } from './src/main/llm/prompt-loader'; export { initializeRuntimeConfiguration } from './src/main/llm/runtime/runtime-config'; export { initializeToolRegistryConfiguration } from './src/main/llm/registry/tool-registry'; export { editMemory, listMemoryDocuments, readCreativeMemory } from './src/main/project/memory-service'; export { configureProjectVfs, getProjectVfs } from './src/main/project/project-vfs'; export { readTurnChanges } from './src/main/project/turn-change-store';`, 'memory-evaluation', {
+  const runtime = await loadPiFixture(`export { chat, abortChat } from './src/main/llm/conversation/chat-run'; export { ConversationSession, releaseProjectConversations } from './src/main/llm/conversation/conversation-session'; export { initPromptLoader } from './src/main/llm/prompt-loader'; export { initializeRuntimeConfiguration } from './src/main/llm/runtime/runtime-config'; export { initializeToolRegistryConfiguration } from './src/main/llm/registry/tool-registry'; export { editMemory, listMemoryDocuments, readCreativeMemory } from './src/main/project/memory-service'; export { configureProjectVfs, getProjectVfs } from './src/main/project/project-vfs'; export { readTurnChanges } from './src/main/project/turn-change-store';`, 'memory-evaluation', {
     '../models/model-resolver': 'export const resolveClientConfig = async () => globalThis.__qingsMemoryEvalModel;',
   })
   const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'qings-agent-eval-'))
@@ -66,7 +66,6 @@ async function main() {
     resource.aiDirectory = path.join(captured, 'ai')
   }
   const snapshot = async root => Object.fromEntries(await Promise.all((await runtime.listMemoryDocuments(root)).map(async item => [item.path, (await runtime.readCreativeMemory(root, item.path)).content])))
-  const sessions = []
   let failures = 0
   try {
     for (const item of cases) for (const [variant, resource] of Object.entries(variants)) {
@@ -91,7 +90,6 @@ async function main() {
       if (item.memory) await runtime.editMemory(root, Object.entries(item.memory).map(([address, content]) => ({ path: address, digest: null, content })))
       const evidence = { id: item.id, variant, model: modelId, endpoint: url.origin, prompt, aiDirectory, memoryAction: item.memoryAction, initial: await snapshot(root), turns: [] }
       const turn = async (sessionId, content, number) => {
-        sessions.push([root, sessionId])
         requests = 0
         const requestId = `${item.id}-${variant}-${number}`, events = []
         const timer = setTimeout(() => { void runtime.abortChat(requestId) }, 90000)
@@ -106,15 +104,15 @@ async function main() {
       try {
         for (const [number, message] of item.messages.entries()) await turn('learn', message, number)
         evidence.saved = await snapshot(root)
-        ;(await runtime.ConversationSession.open(root, 'learn')).releaseRuntime()
+        runtime.releaseProjectConversations(root)
         if (item.recall !== undefined) await turn('fresh-recall', item.recall, item.messages.length)
       } catch (error) { evidence.error = error.message; failures++ }
+      finally { runtime.releaseProjectConversations(root) }
       evidence.final = await snapshot(root)
       fs.writeFileSync(path.join(reportDir, `${item.id}-${variant}.json`), JSON.stringify(evidence, null, 2))
       console.log(`${item.id}/${variant}: ${evidence.error ? 'incomplete' : 'recorded; semantic review required'}`)
     }
   } finally {
-    for (const [root, id] of sessions) (await runtime.ConversationSession.open(root, id)).releaseRuntime()
     delete globalThis.__qingsMemoryEvalModel
     assert.equal(path.dirname(sandbox), path.resolve(os.tmpdir()), 'Cleanup must stay in the temporary directory')
     fs.rmSync(sandbox, { recursive: true, force: true })

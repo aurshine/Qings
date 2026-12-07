@@ -5,7 +5,7 @@ const LABELS: Record<string, string> = {
   path: '路径', destination: '目标路径', destination_order: '移动后顺序', absolutePath: '完整路径', name: '名称', title: '标题', id: '资源 ID',
   content: '内容', content_line_count: '本次读取行数', entries: '目录子项', information: '角色信息', old_text: '替换前', operation: '操作',
   new_text: '替换后', character_count: '长期记忆字符数',
-  reached_end: '当前序列已读完', kind: '资源类型', agent: '子任务角色', report: '最终报告', searched_partitions: '已搜索分区', completeness: '检索覆盖', complete: '覆盖完整', failed: '分区失败', incomplete_files: '覆盖不完整的文件',
+  reached_end: '当前序列已读完', kind: '资源类型', report: '最终报告', searched_partitions: '已搜索分区', completeness: '检索覆盖', complete: '覆盖完整', failed: '分区失败', incomplete_files: '覆盖不完整的文件',
   line: '行位置', replacements: '替换次数', characters: '字符数',
   resources: '资源', related: '关联资源', matches: '匹配结果', hits: '检索结果', partition: '资源分区', resource_version: '原文版本', end_offset: '结束行', start: '起始位置', end: '结束位置', text: '文本', character: '角色',
   workspace: '工作区', plot: '幕后企划', pagination: '分页', area: '资源区域',

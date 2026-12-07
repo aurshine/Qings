@@ -22,13 +22,11 @@ async function main() {
   runtime.initializeRuntimeConfiguration(path.resolve(__dirname, '../resources/ai'))
   runtime.initializeToolRegistryConfiguration(path.resolve(__dirname, '../resources/ai'))
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'qings-chat-errors-'))
-  const owners = []
   try {
     for (const scenario of ['connection', 'recovered', '403', 'secret', 'empty', 'nonstream', 'setup']) {
       mode = scenario; attempts = 0
       globalThis.__qingSetupFailure = scenario === 'setup'
       const owner = await runtime.ConversationSession.open(root, scenario)
-      owners.push(owner)
       let finish
       const ended = new Promise(resolve => { finish = resolve })
       const errors = []
@@ -74,7 +72,6 @@ async function main() {
     }
     console.log('Verified detailed chat errors, three-attempt retry exhaustion, retry recovery, 403 diagnostics, redaction, fallback, setup/non-stream failures and JSONL reopen.')
   } finally {
-    for (const owner of owners) owner.releaseRuntime()
     fs.rmSync(root, { recursive: true, force: true })
     delete globalThis.__qingsErrorModel
     delete globalThis.__qingSetupFailure

@@ -38,7 +38,7 @@ flowchart LR
 | 对话服务 | `src/main/llm/conversation/index.ts` 提供生成、停止、任务查询、标题、会话列表、历史与工具详情、分支、删除和附件入口 | `src/main/ipc/chat.ts` 和 `src/main/ipc/sessions.ts` 对接助手。`conversation-turn.ts` 装配每轮请求与初始提示词，`conversation-session.ts` 管理原生会话、提示词快照与分支。[AI 会话](ai-runtime.md) |
 | 会话持久化 | `src/main/sessions/` 管理 Pi 会话文件、输入元数据与图片，派生 UI 历史和上下文估算。`chat-image-references.ts` 负责资产的会话编号与本轮引用校验 | 会话服务复用存储，renderer 读取 `ChatSession` 和展示事件。[AI 会话](ai-runtime.md) |
 | 模型、凭据和用量 | `src/main/llm/models/model-settings.ts` 提供目录、配置、选择和 API 密钥操作。`src/main/llm/models/chatgpt-auth.ts` 持有 ChatGPT 账号流程和账号模型目录，`src/main/llm/models/chatgpt-reasoning.ts` 定义套餐模型的默认档位与目录声明映射。`src/main/project/llm-config-store.ts` 统一读写项目 AI 配置，`src/main/project/ai-settings-store.ts` 管理模型选择和辅助模型顺序。`src/main/project/token-usage-store.ts` 管理项目账本 | 设置和聊天消费 Qings DTO。`src/renderer/src/modelProviders.tsx` 为聊天和 `src/renderer/src/features/settings/AuxiliaryModelsPanel.tsx` 提供共同的可选模型。凭据经 `src/main/desktop/secretStore.ts`，`src/main/project/model-config-store.ts` 校验 YAML 中的模型定义并生成 Pi 运行时输入。聊天 IPC 将调用用量及 Provider ID 写入项目账本，`src/renderer/src/features/settings/UsageSection.tsx` 通过 preload 读取用量并用项目模型目录展示服务商名称。[模型配置与用量](model-design.md) |
-| Agent、工具与子任务 | `src/main/llm/prompt-composer.ts` 组装初始模板，`src/main/llm/runtime/` 装配 Pi、主提示词插入段落和执行边界，`src/main/llm/registry/` 组装工具与 Skill 目录，`src/main/llm/tools/` 持有 schema、授权入口和业务回执，`src/main/llm/subagents/` 管独立任务和父子进程桥 | 子任务模型桥和 `conversation/model-requests.ts` 的标题生成共用 `models/auxiliary-model-router.ts`。模型请求、工具权限、角色目录和提示资源的职责分别归各适配器。[Agent 装配](agent-architecture.md) · [工具结果与停止](tool-output-design.md) · [视听方法与转译](media-production-design.md) |
+| Agent、工具与子任务 | `src/main/llm/prompt-composer.ts` 组装主提示，`src/main/llm/runtime/` 装配 Pi 和执行边界，`src/main/llm/registry/` 组装工具与 Skill 目录，`src/main/llm/tools/` 持有 schema、授权入口和业务回执，`src/main/llm/subagents/` 执行一次性只读子会话 | 子会话和 `conversation/model-requests.ts` 的标题生成共用 `models/auxiliary-model-router.ts`。 [Agent 装配](agent-architecture.md) · [工具结果与停止](tool-output-design.md) · [视听方法与转译](media-production-design.md) |
 | 打包和更新 | `electron.vite.config.ts` 装配各运行入口，`electron-builder.yml` 负责应用目录，`scripts/package-windows.cjs` 生成安装与更新产物。`src/main/desktop/app-update.ts` 提供检查、下载和应用更新 | `build.yml` 上传 Actions 构建产物。`release.yml` 通过 `scripts/release-version.cjs` 检查 `master` 的版本变化，由 `scripts/github-release.cjs` 发布 GitHub Release。设置通过 preload 读取和订阅 `src/shared/app-update.ts` 定义的更新状态及下载进度，重启沿用关闭工作区流程。[构建、安装与更新](packaging-design.md) |
 
 ## 界面功能与协作接口
@@ -60,7 +60,7 @@ flowchart LR
 
 1. **打开或切换项目** → 工作台经 preload 请求切换 → 桌面层规范化物理根 → project-lifecycle 恢复待提交事务并挂载 VFS → 桌面层签发或复用 ProjectRef。旧项目等待自己的聊天、工作副本、配置和缓存收尾，再请求释放。
 2. **读取或保存资源** → 功能经 ElectronAPI 请求 → 可信 IPC 解析 ProjectRef → 领域服务校验路径、资源类型和版本 → VFS 按当前磁盘声明读取或提交 → IPC 回传快照或领域结果。需要发布的改动附带 ProjectRef、resourceId 和 revision，界面依据项目与资源身份刷新。
-3. **生成聊天** → conversation 入口绑定固定项目与会话 → 轮次加载模型、最新已提交的记忆简报、会话固定提示和获准工具 → ConversationSession 驱动 Pi 并持久化原生历史 → stream-events 投影为 Qings 事件。结束前等待用量、改动记录和已开始的工具收尾。
+3. **生成聊天** → conversation 入口绑定固定项目与会话 → 轮次加载模型、最新已提交的记忆简报、会话固定提示和获准工具 → ConversationSession 驱动 Pi 并持久化原生历史 → stream-events 投影为 Qings 事件。`chat-run.ts` 等待已开始的工具并负责会话和改动记录收尾。 [会话运行](ai-runtime.md#流式事件与收尾)
 4. **AI 编辑与审阅** → 工具验证能力并通过项目 VFS 修改 → 资源提交成功后通知本轮记录回调 → 对话结束时保存有净改动的文件前后快照 → 聊天按请求 ID 查询左右对比。
 5. **关闭或应用更新** → 桌面层请求 renderer 收尾 → 工作台可确认停止任务并排空文档与配置写入 → 主进程等待项目资源队列 → 关闭窗口或应用已验证的更新包。
 

@@ -3,7 +3,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const os = require('node:os')
 const { loadPiFixture, modelFixture, projectModelFixture } = require('./pi-verification-fixture.cjs')
-const entry = "export { ConversationSession } from './src/main/llm/conversation/conversation-session'; export { runPiSession } from './src/main/llm/runtime/pi-agent-runtime'; export { listChatSessions } from './src/main/sessions/chat-session-store'; export { projectContextTokens, projectContextBreakdown } from './src/main/sessions/pi-context-usage';"
+const entry = "export { ConversationSession } from './src/main/llm/conversation/conversation-session'; export { listChatSessions } from './src/main/sessions/chat-session-store'; export { projectContextUsage } from './src/main/sessions/pi-context-usage';"
 async function main() {
   const runtime = await loadPiFixture(entry, 'sessions')
   const fixture = await modelFixture()
@@ -20,44 +20,56 @@ async function main() {
       usage: { ...fixture.usage, cost: { input: 0.1, output: 0.2, cacheRead: 0.3, cacheWrite: 0.4, total: 1 } },
     })))
     const prompt = await session.resolvePrompt(async () => ({ text: 'Novel system', skills: [] }))
-    await session.runTurn({ model, prompt, input, tools: [] })
-    await session.finish('completed')
+    let tokens
+    await session.runTurn({ model, prompt, input, tools: [], onChunk: chunk => {
+      if (chunk.type === 'context_usage') tokens = chunk.tokens
+    } })
+    session.finish('completed')
+    return tokens
   }
   try {
-    const { SessionManager, estimateTokens } = await import('@earendil-works/pi-coding-agent')
+    const { SessionManager, estimateTokens, createAgentSession, SettingsManager, DefaultResourceLoader } = await import('@earendil-works/pi-coding-agent')
+    const contextTokens = async manager => (await runtime.projectContextUsage(manager)).contextTokens
+    const contextBreakdown = async manager => (await runtime.projectContextUsage(manager)).contextBreakdown
     const promptMetrics = SessionManager.inMemory(root)
-    assert.equal(runtime.projectContextBreakdown(promptMetrics), undefined, 'Missing system state must remain unknown')
+    assert.equal(await contextBreakdown(promptMetrics), undefined, 'Missing system state must remain unknown')
     const tool = { name: 'read', description: 'Read a resource', parameters: { type: 'object', properties: { path: { type: 'string' } } } }
     const promptLeaf = promptMetrics.appendMessage({ role: 'system', content: 'base', sections: { preamble: 'root'.repeat(10), skills: 'catalog'.repeat(4) }, toolsAdded: [tool], timestamp: 1 })
-    const initialBreakdown = runtime.projectContextBreakdown(promptMetrics)
+    const initialBreakdown = await contextBreakdown(promptMetrics)
     assert.deepEqual(initialBreakdown, { systemPrompt: 11, skillDescriptions: 7, toolDescriptions: Math.ceil(JSON.stringify([tool]).length / 4) })
     promptMetrics.appendMessage({ role: 'toolResult', toolCallId: 'read-skill', toolName: 'read', content: [{ type: 'text', text: 'Skill body'.repeat(1000) }], isError: false, timestamp: 2 })
-    assert.deepEqual(runtime.projectContextBreakdown(promptMetrics), initialBreakdown, 'Loaded Skill body was miscounted as catalog description')
+    assert.deepEqual(await contextBreakdown(promptMetrics), initialBreakdown, 'Loaded Skill body was miscounted as catalog description')
     promptMetrics.appendMessage({ role: 'system', content: '', sections: { preamble: 'next', skills: null }, toolsRemoved: [{ name: 'read' }], timestamp: 3 })
-    assert.deepEqual(runtime.projectContextBreakdown(promptMetrics), { systemPrompt: 2, skillDescriptions: 0, toolDescriptions: 0 }, 'Prompt replacement, removed skills or tools retained stale estimates')
+    assert.deepEqual(await contextBreakdown(promptMetrics), { systemPrompt: 2, skillDescriptions: 0, toolDescriptions: 0 }, 'Prompt replacement, removed skills or tools retained stale estimates')
     promptMetrics.branch(promptLeaf)
-    assert.deepEqual(runtime.projectContextBreakdown(promptMetrics), initialBreakdown, 'Inactive branch changed prompt estimates')
+    assert.deepEqual(await contextBreakdown(promptMetrics), initialBreakdown, 'Inactive branch changed prompt estimates')
     const metrics = SessionManager.inMemory(root)
-    assert.equal(await runtime.projectContextTokens(metrics), null)
+    assert.equal(await contextTokens(metrics), null)
     metrics.appendMessage({ role: 'user', content: '第一条', timestamp: 1 })
     const firstLeaf = metrics.appendMessage(fixture.assistant('第一版', { usage: { ...fixture.usage, input: 300, output: 100, cacheRead: 100, totalTokens: 500 } }))
-    assert.equal(await runtime.projectContextTokens(metrics), 500, 'Context omitted cached tokens')
+    assert.equal(await contextTokens(metrics), 500, 'Context omitted cached tokens')
     metrics.appendUsage('conversation:subagent', 'fixture', 'fixture', { ...fixture.usage, input: 90000, totalTokens: 90002 })
-    assert.equal(await runtime.projectContextTokens(metrics), 500, 'Child consumption inflated parent context')
+    assert.equal(await contextTokens(metrics), 500, 'Child consumption inflated parent context')
     const trailing = { role: 'user', content: '补充剧情。'.repeat(300), timestamp: 2 }
     metrics.appendMessage(trailing)
-    assert.equal(await runtime.projectContextTokens(metrics), 500 + estimateTokens(trailing), 'Trailing context was omitted')
+    assert.equal(await contextTokens(metrics), 500 + estimateTokens(trailing), 'Trailing context was omitted')
     metrics.appendMessage(fixture.assistant('第二版', { usage: { ...fixture.usage, input: 1400, totalTokens: 1402 } }))
-    assert.equal(await runtime.projectContextTokens(metrics), 1402)
+    assert.equal(await contextTokens(metrics), 1402)
     metrics.branch(firstLeaf)
-    assert.equal(await runtime.projectContextTokens(metrics), 500, 'Inactive branch remained in current context')
+    assert.equal(await contextTokens(metrics), 500, 'Inactive branch remained in current context')
     owner=await runtime.ConversationSession.open(root,'native-test')
     await assert.rejects(owner.start('forged-snapshot', { content: 'x' }, { snapshot: { messages: [] } }))
     await turn(owner,'u1','第一版')
-    await turn(owner,'u2','继续讨论')
+    const liveContextTokens = await turn(owner,'u2','继续讨论')
     assert.equal(owner.manager.buildSessionContext().messages.filter(m=>m.role==='user').length,2)
     const count=owner.manager.getEntries().length
+    const getTree = owner.manager.getTree
+    let treesRead = 0
+    owner.manager.getTree = () => { treesRead++; return getTree.call(owner.manager) }
     let display=await owner.load()
+    owner.manager.getTree = getTree
+    assert.equal(treesRead, 0, 'Single-branch load built a version tree')
+    assert.equal(display.messages.some(message => message.versions), false)
     assert.equal(Object.hasOwn(display.messages[0], 'runtimeEntries'), false)
     display.usage={prompt_tokens:0,completion_tokens:0,total_tokens:0}
     assert.equal((await owner.load()).usage.usage.totalTokens,24)
@@ -80,7 +92,7 @@ async function main() {
     // A fresh module and the actual Pi JSONL file restore the selected tree leaf and versions.
     const recovered=await loadPiFixture(entry,'sessions-reopen')
     const reopened=await recovered.ConversationSession.open(root,'native-test')
-    assert.equal((await reopened.load()).contextTokens, owner.runtime.getContextUsage().tokens, 'Reopened context differs from native runtime')
+    assert.equal((await reopened.load()).contextTokens, liveContextTokens, 'Reopened context differs from the streamed native runtime')
     assert.deepEqual((await reopened.load()).contextBreakdown, (await owner.load()).contextBreakdown, 'Reopened prompt estimates differ from the live branch')
     assert.ok((await reopened.load()).contextBreakdown.systemPrompt > 0)
     assert.notEqual((await reopened.load()).contextTokens, (await reopened.load()).usage.usage.totalTokens, 'Context was derived from cumulative consumption')
@@ -118,7 +130,6 @@ async function main() {
     await turn(parallelOwner, 'isolated-user', '独立讨论')
     assert.equal(reopened.manager.buildSessionContext().messages.some(m => JSON.stringify(m).includes('独立讨论')), false)
     assert.equal((await parallelOwner.load()).usage.usage.totalTokens, 12)
-    parallelOwner.runtime.dispose()
     parallelOwner.manager.appendMessage({ role: 'user', content: '尚未完成', timestamp: Date.now() })
     const interrupted = await loadPiFixture(entry, 'sessions-interrupted')
     const interruptedOwner = await interrupted.ConversationSession.open(root, 'another-session')
@@ -130,7 +141,15 @@ async function main() {
     await owner.select(originalLeaf)
     for(let i=0;i<5;i++) await turn(owner,'long-'+i,'正文来源 chapter.md；备选结局未确认。'.repeat(900))
     const originalEntries=owner.manager.getEntries().filter(e=>e.type==='message').map(e=>e.id)
-    await owner.runtime.compact('保留小说正文事实、作者决定与备选提案的区别。')
+    const manualModel = await projectModelFixture(fixture.descriptor, () => fixture.stream(fixture.assistant('保留正文事实和作者已确认的决定。')))
+    const settingsManager = SettingsManager.inMemory()
+    const resourceLoader = new DefaultResourceLoader({ cwd: root, agentDir: root, settingsManager,
+      noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true })
+    await resourceLoader.reload()
+    const { session: manual } = await createAgentSession({ cwd: root, agentDir: root, sessionManager: owner.manager,
+      model: manualModel.model, modelRuntime: manualModel.runtime, settingsManager, resourceLoader, tools: [] })
+    try { await manual.compact('保留小说正文事实、作者决定与备选提案的区别。') }
+    finally { manual.dispose() }
     assert.equal((await owner.load()).contextTokens, null, 'Pre-compaction usage survived compaction')
     const compactRecovery=await loadPiFixture(entry,'sessions-compacted-reopen')
     const compactReopened=await compactRecovery.ConversationSession.open(root,'native-test')
@@ -148,19 +167,27 @@ async function main() {
       rootCalls++
       return fixture.stream(fixture.assistant('小说讨论。'.repeat(1500),{usage:{...fixture.usage,input:3400,totalTokens:3402}}))
     }}
+    const compactModel = await projectModelFixture(transport.model, transport.stream)
+    const compactChunks = []
     for(let i=0;i<2;i++){
       const input=await compactOwner.start('auto-run-'+i,{content:'保留章节证据。'.repeat(1000)})
-      compactOwner.runtime?.dispose()
-      const r=await runtime.runPiSession(await projectModelFixture(transport.model,transport.stream),'Novel system',input,[],undefined,undefined,{sessionManager:compactOwner.manager,cwd:root,onSession:s=>{compactOwner.runtime=s}})
-      await compactOwner.finish('completed')
+      await compactOwner.runTurn({ model: compactModel, prompt: { text: 'Novel system', skills: [] }, projectMemory: '',
+        input, tools: [], onChunk: chunk => compactChunks.push(chunk) })
+      compactOwner.finish('completed')
     }
     assert.equal(rootCalls,2);assert.ok(compactCalls>0)
     assert.ok(compactOwner.manager.getEntries().some(e=>e.type==='compaction'))
-    assert.ok((await compactOwner.load()).usage.stages.find(item => item.stage === 'conversation:compaction'))
-    compactOwner.runtime.dispose();reopened.runtime?.dispose()
+    const compacted = await compactOwner.load()
+    assert.ok(compacted.usage.stages.find(item => item.stage === 'conversation:compaction'))
+    const compactionStarted = compactChunks.findIndex(chunk => chunk.type === 'session_event' && chunk.event.type === 'compaction_start')
+    assert.ok(compactionStarted >= 0)
+    assert.equal(compactChunks.slice(compactionStarted + 1).find(chunk => chunk.type === 'context_usage').tokens, null)
+    const latestMetrics = compactChunks.findLast(chunk => chunk.type === 'context_usage')
+    assert.equal(latestMetrics.tokens, compacted.contextTokens)
+    assert.deepEqual(latestMetrics.breakdown, compacted.contextBreakdown)
     await owner.select(alternativeLeaf)
     assert.equal((await owner.load()).messages.at(-1).content,'第二版')
     console.log('Verified native Pi sessions: persistence, project isolation, branch navigation/restart, immutable model history, cumulative usage and SDK manual/automatic compaction.')
-  }finally{owner?.runtime?.dispose();fs.rmSync(root,{recursive:true,force:true});fs.rmSync(other,{recursive:true,force:true})}
+  }finally{fs.rmSync(root,{recursive:true,force:true});fs.rmSync(other,{recursive:true,force:true})}
 }
 main().catch(error=>{console.error(error);process.exitCode=1})

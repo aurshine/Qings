@@ -8,17 +8,18 @@
 | `listChatSessions`、`loadChatSession`、`setChatSessionTitle`、`deleteChatSession` | 项目及会话 ID，返回会话摘要、展示快照或操作结果 | `conversation/index.ts` 和 `sessions/` |
 | `readChatToolText` | 项目、会话和工具调用 ID、读取结果项序号、文本偏移，以及可选的子步骤调用 ID。分页返回当前分支中该次读取记录的原文 | `conversation/index.ts` 和 `sessions/pi-session-projection.ts` |
 | `forkChatBranch`、`selectChatBranch` | 当前用户消息的原生 ID 或目标分支 ID，返回所选分支的展示快照 | `conversation/conversation-session.ts` |
+| `releaseProjectConversations` | 桌面层在项目释放成功时丢弃该项目的会话对象 | `conversation/conversation-session.ts` |
 | `saveChatAssets` | 绑定项目和会话的上传图片 | `sessions/chat-session-store.ts`、`sessions/chat-image-assets.ts` |
 | `generateChatTitle` | 首条用户输入和当前对话模型标识，经辅助模型路由返回有效标题或失败诊断 | `conversation/model-requests.ts` |
 
 调用从 `src/main/ipc/chat.ts` 和 `src/main/ipc/sessions.ts` 进入 `src/main/llm/conversation/index.ts`。IPC 将 ProjectRef 解析为授权项目根。会话按项目根与会话 ID 管理，当前轮次通过 `AiChatParams` 和 `ChatTurnInput` 提交。主进程校验当前用户输入、会话状态和请求 ID，历史由会话日志重建。跨进程 DTO 定义在 `src/shared/ai-contracts.ts`、`src/shared/app-contracts.ts` 和 `src/shared/electron-api.ts`。
 
-`chat-run.ts` 建立请求状态和本轮文件改动字典。`conversation-turn.ts` 每轮装配项目模型和已授权工具，读取一次已提交的项目记忆简报。`ConversationSession` 在首次准备时用原生 SessionManager 的 `qings.system_prompt` 条目保存主模板、项目名和自动发现的 Skill 目录，重开和同一会话的分支复用这份固定配置。`runtime/pi-agent-runtime.ts` 按该模板的占位符渲染本轮请求，Pi 管理工具声明、消息循环与上下文压缩。 [Agent 装配](agent-architecture.md) · [项目长期记忆](memory-design.md)
+`chat-run.ts` 持有活跃请求和本轮文件改动记录。`conversation-turn.ts` 每轮装配项目模型和已授权工具，读取一次已提交的项目记忆简报。`ConversationSession` 在首次准备时用原生 SessionManager 的 `qings.system_prompt` 条目保存主模板、项目名和自动发现的 Skill 目录，重开和同一会话的分支复用这份固定配置。`runtime/pi-agent-runtime.ts` 按模板渲染请求，Pi 执行模型和工具循环并管理上下文压缩，执行结束即释放本轮运行时。 [Agent 装配](agent-architecture.md) · [项目长期记忆](memory-design.md)
 
 ## 持久会话与编辑分支
 
-- `sessions/pi-session-store.ts` 持有 `.Qings/pi/sessions/` 的路径和原生 SessionManager 读写。Pi 消息、分支、响应、工具结果、用量和压缩记录进入同一日志。Qings custom entries 保存请求与输入来源、附件元数据、工具展示、分支选择、业务错误和封存状态。
-- `sessions/pi-session-projection.ts` 从原生树生成只读 `ChatSession`。用户消息、分支和改动审阅沿用原生 entry ID 与请求 ID。编辑或重试切回原用户轮次的父节点，新输入进入新的分支，切换聊天分支只影响会话选择。生成期间拒绝分支切换。
+- `sessions/pi-session-store.ts` 持有 `.Qings/pi/sessions/` 的路径和原生 SessionManager 读写。Pi 消息、分支、响应、工具结果、用量和压缩记录进入同一日志。Qings custom entries 保存请求与输入来源、附件元数据、分支选择、业务错误和轮次终态。
+- `sessions/pi-session-projection.ts` 从原生树生成只读 `ChatSession`。用户消息、分支和改动审阅沿用原生 entry ID 与请求 ID。编辑或重试切回原用户轮次之前，新输入进入新的分支。`qings.selection` 记录待替换轮次，重开也可以核对原轮次的附件范围。版本比较在当前路径之外存在日志条目时执行。生成期间拒绝分支切换。
 - 通过附件按钮选择文件，或在聊天输入框粘贴剪贴板图片。两种方式共用附件预览、格式和大小校验。纯文本粘贴沿用编辑器。新图保存至 `.Qings/chat/assets/<sessionId>/`，提交时用资产 ID 引用。引用历史资产时直接读取原文件，删除会话时一并删除该会话的图片目录。
 - 待发缩略图和历史图片按原比例显示，点击图片或已发送消息中的图片标签可打开预览。待发缩略图只显示图片和删除按钮。通过 `@` 候选在光标处插入带资产 ID 的引用。待发图沿用「图 N」格式，从会话下一编号起按添加顺序编号，移除附件时更新其余待发图的编号。发送后，同一资产跨轮次和分支沿用首次分配的编号。候选来自当前分支和本轮附件，编辑时的历史候选取被替换轮次之前的消息。`qings.input` 保存正文片段、附件资产和显示信息，编辑与重试可恢复各个引用位置。
 - 主进程验证本轮资产属于当前会话以及允许的分支，重试或编辑可复用源消息的图片。新资产按附件顺序分配编号和写入元数据。发给模型的图片按首次引用顺序排列，正文未引用的附件放在后面。同一资产在本轮只发送一个图像块。Pi 调整图像后，Qings 通过 `message_end` 把正文使用的 `〔图 N〕` 标签插到对应图像块之前，再由 Pi 写入原生日志。图片不可用、超限、模型无视觉输入或预处理缺图时，提示失败并阻止发出本轮不完整的模型请求。
@@ -30,7 +31,9 @@
 
 ## 流式事件与收尾
 
-`conversation/stream-events.ts` 将 Pi 事件投影为 Qings 文本、思考、工具、压缩与阶段事件。渲染层使用 `src/shared/chat-projection.ts` 更新临时展示，终止后刷新会话快照。加载会话和流式更新共用 `sessions/pi-context-usage.ts` 的提示词、工具与 Skill 目录估算。新压缩后尚无有效响应时，当前 token 数为 `null`。
+`conversation/stream-events.ts` 将 Pi 事件投影为 Qings 文本、思考、工具、压缩与阶段事件。渲染层使用 `src/shared/chat-projection.ts` 更新临时展示，终止后刷新会话快照。实时上下文指标在日志边界和压缩状态变化时更新，同一位置的重复事件合并。重开使用一次原生投影估算上下文总量和提示词分项，压缩后尚无有效响应时 token 数为 `null`。
+
+流式聊天与非流式评测共用轮次收尾。宿主按模型累计用量，结束时分别保存用量、文件改动和会话终态，再释放活跃请求。聊天事件和资源通知发送失败时记录诊断，持久化和停止等待继续收尾。准备失败由请求直接返回错误。
 
 停止中止主模型与工具调度。已经进入执行的工具持有独立信号，收到正常结果后完成会话和本轮文件改动的持久化。终态为 `completed`、`stopped` 或 `failed`，此前成功提交的文件修改仍可在改动审阅中查看。失败信息脱敏后交给渲染器的统一弹出通知，界面使用简短文案。历史投影收录最终失败，Pi 日志保存原生重试轨迹。重新打开会话时可查看运行状态，ChatGPT 用量耗尽时提供用量管理入口。渲染器的 `features/chat/lifecycle.ts` 提供窗口与项目切换所需的等待入口。 [工具运行细节](tool-output-design.md)
 

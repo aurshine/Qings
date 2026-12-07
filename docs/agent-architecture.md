@@ -1,4 +1,4 @@
-# Agent、Skills 与专业子任务
+# Agent、Skills 与子任务
 
 ## 分层职责
 
@@ -11,10 +11,10 @@
 | `resources/ai/runtime.yaml`、`resources/ai/tools.yaml` | 工具目录的定位、名称、启用状态、分类和分区范围 |
 | `resources/ai/tool-descriptions/`、`src/main/llm/tools/` | 调用说明、参数 schema、执行授权、结果投影与提交 |
 | `resources/ai/skills/` | 内置任务方法、按需加载的资料与模型输入格式 |
-| `resources/ai/subagents/` | 内置独立角色的任务范围、提示和申请的逐区权限 |
+| `src/main/llm/subagents/` | 执行一次性只读子会话，记录报告、步骤和实际模型用量 |
 | `src/main/project/memory-service.ts` | 完整简报与专题记忆的读写。每个用户轮次从 `/memory/memory.md` 获取当前简报 |
 
-主会话负责作者讨论、创作、项目资源保存和审阅。剧情查询员按指定时间范围检索原文及关联企划，报告需标明完整虚拟地址、行段、短引文与判断性质。提示指导设计确认、取证和信息边界。宿主的目录、格式、容量和写入权限由资源与运行时执行。 [工具设计](tool-output-design.md)
+主会话负责作者讨论、创作、项目资源保存和审阅。提示指导设计确认、取证和信息边界。宿主的目录、格式、容量和写入权限由资源与运行时执行。 [工具设计](tool-output-design.md)
 
 主提示按任务决定取证范围。续写、剧情推演和审阅分别跟踪幕后真相、角色认知、读者认知和叙事视角，非线性叙事同时定位故事时点与阅读位置。局部文句处理使用选区和必要上下文，保留原有动机、事件结果、伏笔及视角。专项任务依据当前交付选择 Skill。主会话主动维护有跨会话价值的项目记忆，遵从本轮只读和不保存要求。 [项目长期记忆](memory-design.md)
 
@@ -34,23 +34,14 @@
 
 ## 子任务协作
 
-`src/main/llm/subagents/upstream/agents.ts` 装配内置角色 Markdown。每个文件需包含 `name`、`description`、`tools`、`access` 和系统提示正文。`tools` 可用数组或逗号分隔字符串，空数组为无工具。`access` 明确 `workspace`、`plot`、`skills`、`memory` 的 `none`、`read` 或 `write`。非法定义、重名及未知或停用工具会被拒绝。角色目录为空时省略 `subagent` 工具，合法角色可以通过增删 Markdown 调整。
+`subagent` 接收 `{ task }`。主会话决定何时委派，在 `task` 写明目标、范围、必要摘录、资料的完整虚拟路径和交付要求。剧情核对可要求附上原文行段、短引文和判断性质。主会话核实关键依据并负责整合、保存和交付。
 
-| 角色 | 交付 |
-| --- | --- |
-| `story-researcher` | 剧情事实查询与逐项来源，包括人物所知、经历及心理推断 |
-| `video-adapter` | 剧情与人物理解、视听改编及台词表达目的 |
-| `video-director` | 表演与视听分镜、动作时长和剪辑接点 |
-| `video-producer` | 素材职责、版本依赖、生产顺序和交接 |
+`tools/subagent.ts` 按父会话授权绑定正文、企划和 Skill 的 `read`，项目记忆由主会话管理。子会话仅以任务文本启动新的 Pi Agent 实例，系统提示为空。每次调用独立运行，过程和报告随主会话的工具回执保存。
 
-当前角色使用 `search` 与 `read`，正文、企划、Skill 为只读，记忆权限为 `none`。工具对外接收 `agent` 和 `task`，依次执行独立任务。需要较大范围的取证或有独立产物的专业阶段时，主会话可选择对应角色。已有充分资料的局部编辑和小范围查证由主会话处理。`task` 交接问题、范围、预期产物、版本、阅读截止与必要摘录及虚拟地址。主会话核对报告中的关键依据，整合成果并负责向作者交付。
-
-`tools/subagent.ts` 与 `subagents/upstream/` 分派，`subagents/agent-access.ts` 计算角色申请与父工具和逐分区权限的交集。`desktop/pi-subagent-process.ts` 用 Electron utilityProcess 启动 Pi CLI。`subagent-runtime.ts` 按项目辅助模型顺序选择初始模型，父进程模型桥在同一子任务中续用成功候选。模型请求失败切换时，子进程接收最终尝试的响应，已有工具结果继续参与后续请求。凭据留在父进程，子进程只启用批准工具，父会话用实际模型标识记录用量。全部模型调用失败时，子任务返回失败回执和已有阶段报告。 [模型路由与用量](model-design.md)
+`subagent-runtime.ts` 按项目辅助模型顺序请求，切换模型时继续使用同一子任务中已有的读取结果。主会话以实际模型标识记录用量，失败回执附带已有阶段报告。 [模型路由与用量](model-design.md)
 
 ## 验证与参考
 
-`verify:system-messages` 核对装配与转义，`verify:pi-conversation` 核对模型收到的段落顺序、会话快照复用、逐轮记忆刷新和工具声明，`npm run export:system-prompt` 可离线导出实际请求。`verify:tool-descriptions` 验证工具目录和 schema，`verify:skills`、`verify:pi-skills` 验证定义、链接、发现和展开。`verify:subagent-config`、`verify:pi-subagents`、`verify:subagent-output` 覆盖角色动态发现、工具交集、进程隔离、报告和停止。真实模型的证据质量需要同模型、同材料的行为评测。
+`verify:system-messages` 核对装配与转义，`verify:pi-conversation` 核对模型收到的段落顺序、会话快照复用、逐轮记忆刷新和工具声明，`npm run export:system-prompt` 可离线导出实际请求。`verify:tool-descriptions` 验证工具目录和 schema，`verify:skills`、`verify:pi-skills` 验证定义、链接、发现和展开。`verify:pi-subagents` 用本地回环服务检查子任务请求、只读范围、模型回退、报告重开和停止。
 
 `npm run evaluate:skill-routing` 复用本机回环评测链路，在合成项目中记录实际工具调用、回答及资源 Diff。用例覆盖视听设计、锁定方案转译、局部修订、缺失参考、选区润色、小说风格分析与 Skill 编写。评审分别检查 Skill 选用和产物，支持用改动前快照对照。 [用例与评分方式](../scripts/fixtures/skill-routing/rubric.md)
-
-独立角色采用派生的 Pi 分派示例，来源与许可随代码保存。 [派生实现与许可](../src/main/llm/subagents/upstream/)

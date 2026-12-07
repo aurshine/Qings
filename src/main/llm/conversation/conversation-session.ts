@@ -1,7 +1,7 @@
 import type { UserMessage } from '@earendil-works/pi-ai'
 import path from 'path'
 import { sha256Hex } from '../../desktop/content-hash'
-import type { AgentSession, AgentSessionEvent, SessionManager, Skill, ToolDefinition } from '@earendil-works/pi-coding-agent'
+import type { SessionManager, Skill, ToolDefinition } from '@earendil-works/pi-coding-agent'
 import type { TObject } from 'typebox'
 import type { ChatSession } from '../../../shared/app-contracts'
 import type { ChatStreamChunk, ChatTurnInput, AgentRunStatus, UsageReport } from '../../../shared/ai-contracts'
@@ -13,14 +13,18 @@ import { indexChatImages, prepareChatImageReferences } from '../../sessions/chat
 import { parseSchema } from '../../../shared/pi-schema'
 import { chatInputMetadataSchema, type InputMetadata } from '../../sessions/chat-input-schema'
 import { assistantForDisplay, sessionEventForDisplay, sessionEventPhase, shouldPublishContextUsage, toolPresentation } from './stream-events'
-import { toolDisplayDetails } from '../../../shared/tool-display'
-import { projectContextTokens, projectContextBreakdown } from '../../sessions/pi-context-usage'
+import { estimateContextBreakdown, projectContextUsage } from '../../sessions/pi-context-usage'
 import { redactDiagnostic } from '../../../shared/diagnostic-text'
 import type { ProjectModel } from '../models/model-resolver'
 import type { ProjectModelRef } from '../../../shared/model-catalog'
 import { runPiSession } from '../runtime/pi-agent-runtime'
 
 const owners = new Map<string, ConversationSession>()
+
+export function releaseProjectConversations(root: string): void {
+  const projectRoot = path.resolve(root)
+  for (const [key, owner] of owners) if (owner.root === projectRoot) owners.delete(key)
+}
 
 interface ConversationPrompt {
   text: string
@@ -41,11 +45,8 @@ interface ConversationRunOptions {
 
 /** Project binding and business metadata. Native messages/tree remain the sole history. */
 export class ConversationSession {
-  private runtime?: AgentSession
   private requestId?: string
   private imageLabels?: string[]
-  private forkSourceId?: string
-  private toolDetails = new Map<string, string>()
   private constructor(readonly root: string, readonly id: string, private readonly manager: SessionManager) {}
 
   static async open(root: string, id: string): Promise<ConversationSession> {
@@ -56,11 +57,10 @@ export class ConversationSession {
   }
 
   async load(): Promise<ChatSession | null> {
-    const display = projectPiSession(this.manager, this.id, this.root, !!this.runtime && !this.runtime.isIdle)
-    if (display) display.contextTokens = this.runtime ? this.runtime.getContextUsage()?.tokens ?? null : await projectContextTokens(this.manager)
-    if (display) display.contextBreakdown = projectContextBreakdown(this.manager)
-    if (display) for (const message of display.messages) if (message.role === 'tool') Object.assign(message, toolPresentation(message.toolName))
-    return display
+    const display = projectPiSession(this.manager, this.id, this.root, this.requestId !== undefined)
+    if (!display) return null
+    for (const message of display.messages) if (message.role === 'tool') Object.assign(message, toolPresentation(message.toolName))
+    return Object.assign(display, await projectContextUsage(this.manager))
   }
 
   readToolText(toolCallId: string, index: number, offset: number, childCallId?: string) {
@@ -68,9 +68,7 @@ export class ConversationSession {
   }
 
   async setTitle(rawTitle: string) {
-    const title = validateSessionTitle(rawTitle)
-    if (this.runtime) this.runtime.setSessionName(title)
-    else this.manager.appendSessionInfo(title)
+    this.manager.appendSessionInfo(validateSessionTitle(rawTitle))
     return { success: true }
   }
 
@@ -84,7 +82,7 @@ export class ConversationSession {
   }
 
   async start(requestId: string, input: ChatTurnInput, presentation?: Omit<InputMetadata, 'requestId'>, title?: string): Promise<UserMessage> {
-    if (this.requestId || (this.runtime && !this.runtime.isIdle)) throw new Error('此会话正在运行')
+    if (this.requestId) throw new Error('此会话正在运行')
     // Empty change sets are disposable; the native journal owns request identity.
     if (this.manager.getEntries().some(entry => entry.type === 'custom' && entry.customType === 'qings.input'
       && (entry.data as Partial<InputMetadata> | null)?.requestId === requestId)) throw new Error('请求已执行，不能重复运行')
@@ -94,7 +92,11 @@ export class ConversationSession {
     if (!metadata.bodyParts && (assetIds.length || metadata.images?.length || metadata.attachedImageIds?.length)) throw new Error('缺少本轮图片的正文与附件信息')
     let imageLabels: string[] | undefined
     if (metadata.bodyParts) {
-      const visible = indexChatImages(this.manager.getBranch(this.forkSourceId))
+      const branch = this.manager.getBranch()
+      const selection = branch.findLast(entry => entry.type === 'custom' && (entry.customType === 'qings.selection' || entry.customType === 'qings.input'))
+      const forkSourceId = selection?.type === 'custom' && selection.customType === 'qings.selection'
+        ? (selection.data as { forkSourceId?: string } | undefined)?.forkSourceId : undefined
+      const visible = indexChatImages(forkSourceId ? this.manager.getBranch(forkSourceId) : branch)
       const prepared = prepareChatImageReferences(message, assetIds, metadata, indexChatImages(this.manager.getEntries()), visible)
       message = prepared.message
       imageLabels = prepared.imageLabels
@@ -105,17 +107,14 @@ export class ConversationSession {
     else if (!metadata.bodyParts && metadata.sourceText === text) delete metadata.sourceText
     if (!this.manager.getSessionName()) this.manager.appendSessionInfo(validateSessionTitle(title ?? '新会话'))
     this.manager.appendCustomEntry('qings.input', { ...metadata, requestId } satisfies InputMetadata)
-    this.forkSourceId = undefined
     this.imageLabels = imageLabels
     this.requestId = requestId
     return message
   }
 
   async runTurn({ model, prompt, projectMemory, input, tools, createDelegation, signal, onChunk, onUsage }: ConversationRunOptions) {
-    if (!this.requestId || (this.runtime && !this.runtime.isIdle)) throw new Error('会话未准备好执行本轮消息')
+    if (!this.requestId) throw new Error('会话未准备好执行本轮消息')
     onChunk?.({ type: 'phase', phase: 'reading' })
-    // Per-turn model credentials and tool closures require a fresh SDK runtime. The journal stays open.
-    this.disposeRuntime()
     const reportUsage = (usage: UsageReport, identity?: ProjectModelRef) => {
       onUsage?.(usage, identity)
       onChunk?.({ type: 'usage', usage })
@@ -125,22 +124,24 @@ export class ConversationSession {
       for (const item of usage.stages) this.manager.appendUsage(item.stage, identity.provider, identity.model, item.usage)
       reportUsage(usage, identity)
     })
-    const result = await runPiSession(model, prompt.text, input, tools, event => {
-      this.observe(event)
-      if (!onChunk) return
+    let lastContext: { leafId: string | null; compacting: boolean } | undefined
+    const result = await runPiSession(model, prompt.text, input, tools, onChunk && ((event, runtime) => {
       const phase = sessionEventPhase(event)
       if (phase) onChunk({ type: 'phase', phase })
       const chunk = sessionEventForDisplay(event)
       if (chunk) onChunk(chunk)
-      if (shouldPublishContextUsage(event)) {
-        onChunk({ type: 'context_usage', tokens: event.type === 'compaction_start' ? null : this.runtime?.getContextUsage()?.tokens ?? null,
-          breakdown: projectContextBreakdown(this.manager) })
-      }
-    }, signal, {
+      if (!shouldPublishContextUsage(event)) return
+      const leafId = this.manager.getLeafId()
+      const compacting = event.type === 'compaction_start'
+      if (lastContext?.leafId === leafId && lastContext.compacting === compacting) return
+      lastContext = { leafId, compacting }
+      onChunk({ type: 'context_usage', tokens: compacting ? null : runtime.getContextUsage()?.tokens ?? null,
+        breakdown: estimateContextBreakdown(runtime.messages) })
+    }), signal, {
       sessionId: this.cacheId(), sessionManager: this.manager, cwd: this.root,
       promptSkills: prompt.skills, projectMemory,
       extraTools: delegation ? [delegation] : [],
-      onSession: session => { this.runtime = session }, onUsage: reportUsage,
+      onUsage: reportUsage,
       reasoningEffort: model.reasoningEffort,
       imageLabels: this.imageLabels,
     })
@@ -148,45 +149,17 @@ export class ConversationSession {
     return { assistant: assistant && assistantForDisplay(assistant), toolCallsExecuted: result.toolCallsExecuted }
   }
 
-  private observe(event: AgentSessionEvent): void {
-    if (event.type === 'tool_execution_end' && event.toolName !== 'subagent' && event.result.details !== undefined) {
-      this.toolDetails.set(event.toolCallId, JSON.stringify(toolDisplayDetails(event.result.details)))
-    }
-  }
-
-  async finish(status: AgentRunStatus, failureMessage?: string): Promise<void> {
+  finish(status: AgentRunStatus, failureMessage?: string): void {
     try {
-      for (const [toolCallId, displayDetails] of this.toolDetails) {
-        const result = this.manager.getBranch().findLast(entry => entry.type === 'message' && entry.message.role === 'toolResult' && entry.message.toolCallId === toolCallId)
-        if (result) this.manager.appendCustomEntry('qings.tool', { entryId: result.id, displayDetails })
-      }
       if (this.requestId && status === 'failed' && failureMessage) this.manager.appendCustomEntry('qings.business_error', { requestId: this.requestId, message: redactDiagnostic(failureMessage) })
       if (this.requestId) this.manager.appendCustomEntry('qings.run', { requestId: this.requestId, status })
-    } finally { this.requestId = undefined; this.imageLabels = undefined; this.toolDetails.clear() }
-  }
-
-  private assertIdle(): void { if (this.requestId || (this.runtime && !this.runtime.isIdle)) throw new Error('请先停止当前生成') }
-  private disposeRuntime(): void {
-    this.runtime?.dispose()
-    this.runtime = undefined
-  }
-
-  releaseRuntime(): void {
-    this.assertIdle()
-    this.disposeRuntime()
-  }
-
-  private async navigate(entryId: string | null): Promise<void> {
-    this.assertIdle()
-    if (this.runtime && entryId) {
-      const result = await this.runtime.navigateTree(entryId, { summarize: false })
-      if (result.cancelled || result.aborted) throw new Error('分支切换已取消')
-    } else {
-      if (entryId) this.manager.branch(entryId)
-      else this.manager.resetLeaf()
-      this.disposeRuntime()
+    } finally {
+      this.requestId = undefined
+      this.imageLabels = undefined
     }
   }
+
+  private assertIdle(): void { if (this.requestId) throw new Error('请先停止当前生成') }
 
   async fork(userId: string): Promise<ChatSession> {
     this.assertIdle()
@@ -198,24 +171,23 @@ export class ConversationSession {
       if (parent.type === 'custom' && parent.customType === 'qings.input') { parent = parent.parentId ? this.manager.getEntry(parent.parentId) : undefined; break }
       parent = parent.parentId ? this.manager.getEntry(parent.parentId) : undefined
     }
-    await this.navigate(parent?.id ?? null)
-    this.forkSourceId = userId
-    this.manager.appendCustomEntry('qings.selection', { leafId: parent?.id ?? null, selectedAt: Date.now() })
+    if (parent) this.manager.branch(parent.id)
+    else this.manager.resetLeaf()
+    this.manager.appendCustomEntry('qings.selection', { leafId: parent?.id ?? null, selectedAt: Date.now(), forkSourceId: userId })
     return (await this.load())!
   }
 
   async select(id: string): Promise<ChatSession> {
     this.assertIdle()
     if (!this.manager.getEntry(id)) throw new Error('会话分支不存在')
-    await this.navigate(id)
-    this.forkSourceId = undefined
+    this.manager.branch(id)
     this.manager.appendCustomEntry('qings.selection', { leafId: id, selectedAt: Date.now() })
     return (await this.load())!
   }
 
   private cacheId(): string { return sha256Hex(this.root + '\0' + this.manager.getSessionId()) }
   async delete(): Promise<void> {
-    this.releaseRuntime()
+    this.assertIdle()
     await deleteChatImageAssets(this.root, this.id)
     deletePiSession(this.root, this.id)
     owners.delete(this.root + '\0' + this.id)

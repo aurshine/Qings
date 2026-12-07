@@ -46,10 +46,7 @@ export async function prepareConversationTurn(session: ConversationSession, opti
     return { text, skills: resources.getSessionSkills() }
   })
   const { value: projectMemory, change } = await readMemoryForPrompt(root, signal)
-  if (change) {
-    try { onResourceChange(change) }
-    catch { /* The restored declaration is already durable. */ }
-  }
+  if (change) onResourceChange(change)
   signal.throwIfAborted()
   return (onChunk?: (chunk: ChatStreamChunk) => void) => {
     return session.runTurn({ model, prompt, projectMemory, input, tools, signal, onChunk, onUsage,

@@ -10,11 +10,7 @@ export default defineConfig({
     define: { __dirname: 'import.meta.dirname' },
     build: {
       rollupOptions: {
-        input: {
-          index: resolve('src/main/index.ts'),
-          'pi-subagent-worker': resolve('src/main/desktop/pi-subagent-worker.ts'),
-          'pi-subagent-extension': resolve('src/main/llm/subagents/pi-subagent-extension.ts'),
-        },
+        input: { index: resolve('src/main/index.ts') },
         output: { format: 'es', entryFileNames: '[name].mjs' },
         // Keep ws optional native accelerators inside its runtime try/catch.
         external: ['bufferutil', 'utf-8-validate'],

@@ -42,8 +42,6 @@ async function main() {
   const inputGroups = await Promise.all([
     buildInputs('src/main/index.ts', 'node'),
     buildInputs('src/main/project/search/resource-text-worker.ts', 'node'),
-    buildInputs('src/main/desktop/pi-subagent-worker.ts', 'node'),
-    buildInputs('src/main/llm/subagents/pi-subagent-extension.ts', 'node'),
     buildInputs('src/preload/index.ts', 'node'),
     buildInputs('src/renderer/src/main.tsx', 'browser'),
     buildInputs('src/renderer/src/themes/background-theme.worker.ts', 'browser'),

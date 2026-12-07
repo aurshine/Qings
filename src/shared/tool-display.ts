@@ -20,7 +20,7 @@ export function toolTextPage(value: string, offset: number): ChatToolTextPage {
 export function toolDisplayDetails(details: unknown): unknown {
   if (details && typeof details === 'object' && 'receipt' in details && 'display' in details) {
     const { receipt, display } = details as ToolResultDetails
-    if (receipt?.ok && receipt.tool_name === 'subagent') return { agent: receipt.data.agent, report: receipt.data.report }
+    if (receipt?.ok && receipt.tool_name === 'subagent') return { report: receipt.data.report }
     return display
   }
   return details

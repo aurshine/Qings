@@ -45,7 +45,7 @@ const schemas = new Map(tools.map(tool => [tool.name, tool.parameters]))
 const examples = require('./fixtures/tool-descriptions/inputs.json')
 for (const { id, expectedCalls } of examples) {
   for (const call of expectedCalls) {
-    if (call.name === 'subagent') continue // The separately registered tool is verified by verify:pi-schemas.
+    if (call.name === 'subagent') continue // The model-facing declaration is verified by verify:pi-subagents.
     const schema = schemas.get(call.name)
     assert(schema, `${id} references an unavailable resource tool: ${call.name}`)
     assert(Value.Check(schema, call.arguments), `${id} uses invalid ${call.name} arguments`)

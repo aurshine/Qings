@@ -2,7 +2,7 @@
 
 ## 构建和打包边界
 
-`electron.vite.config.ts` 分别构建主进程、preload 和 renderer。搜索 Worker、Pi utilityProcess 及扩展独立构建。提示词、AI 资源与许可证由 `electron-builder.yml` 配置复制。该文件管理 Windows x64 应用目录、ASAR、fuses 和原生依赖过滤，应用身份为 `com.qings.app`。
+`electron.vite.config.ts` 分别构建主进程、preload 和 renderer。搜索 Worker 独立构建。提示词、AI 资源与许可证由 `electron-builder.yml` 配置复制。该文件管理 Windows x64 应用目录、ASAR、fuses 和原生依赖过滤，应用身份为 `com.qings.app`。
 
 应用版本以 `package.json` 的 `appVersion` 为准。`scripts/package-windows.cjs` 将它交给 Electron Builder 写入产物的标准 `version` 字段，再通过 `scripts/packaging-tools.cjs` 查找固定版本 Velopack，将应用目录打成更新产物。工具版本见 `.config/dotnet-tools.json`。标准构建通过 `npm run setup:packaging` 还原工具，再由 `npm run dist:win` 输出版本目录。`npm run dist:dir` 复用应用目录构建。已有本地运行时和匹配 vpk DLL 时由打包脚本发现，也可通过 QINGS_DOTNET 与 QINGS_VPK_DLL 指定工具。
 

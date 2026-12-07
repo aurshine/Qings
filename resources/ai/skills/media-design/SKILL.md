@@ -12,19 +12,19 @@ disable-model-invocation: true
 
 先确定本轮用途、故事范围与已定方案；已有方案或局部修订从缺口开始。为画面与声音补足的表演、构图、光色和编配属于制作设计决定，不能反过来当成原著设定事实。
 
-## 按任务与角色按需读取
+## 按任务选择资料
 
-| 当前任务 / 角色 | 必读资料 | 说明 |
+| 当前任务 | 必读资料 | 说明 |
 | --- | --- | --- |
-| 改编轻小说、确定人物处境/所知与表演动作（`video-adapter`） | [故事理解与表演](references/story-and-acting.md) | 叙事边界、防剧透与可见/可听表演的共用底座 |
+| 改编轻小说、确定人物处境/所知与表演动作 | [故事理解与表演](references/story-and-acting.md) | 叙事边界、防剧透与可见/可听表演的共用底座 |
 | 建立或检查画面构图、光影、色彩与动漫风格取向 | [视觉审美基础](references/visual-aesthetics.md) | 角色、场景、插图、分镜共用母法；纯音乐任务不读 |
 | 立项定调、角色造型设定、场景与世界观空间设计 | [角色与场景美术](references/character-and-world.md) | 含项目风格圣经模板、造型剪影与空间生态 |
 | 剧情插图、封面、多格漫画、视频参考帧与画面描述 | [图片设计](references/image-design.md) | 含五层画面描述法、带字构图与局部编辑规则 |
-| 动画演出、镜头语言、动态质感、剪辑与单镜分镜（`video-director`） | [视频导演](references/video-direction.md) | 专注纯视听导演与分镜交付 |
+| 动画演出、镜头语言、动态质感、剪辑与单镜分镜 | [视频导演](references/video-direction.md) | 专注纯视听导演与分镜交付 |
 | 配乐、BGM、角色主题、印象曲或声画协同 | [音乐与声音设计](references/audio-design.md) | 含听觉景别、配器谱系与五层听觉描述法 |
-| 多片段生产、先图后视频规则、资产与协作交接（`video-producer`） | [制片与交接](references/production-and-handoffs.md) | 含[画面参考规则](references/production-and-handoffs.md#画面参考规则)、三道门禁与返修 |
+| 多片段生产、先图后视频规则、资产与协作交接 | [制片与交接](references/production-and-handoffs.md) | 含[画面参考规则](references/production-and-handoffs.md#画面参考规则)、三道门禁与返修 |
 
-独立图片、独立设定或独立音乐可直接完成对应任务，不要求视频上游。完整视频工程才按制片交接资料组织多角色协作。
+独立图片、独立设定或独立音乐可直接按对应主题完成。完整视频工程按制片交接资料组织依赖与阶段产物。
 
 ## 交付与核查
 

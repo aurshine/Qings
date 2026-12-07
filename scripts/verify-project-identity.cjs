@@ -15,12 +15,14 @@ async function main() {
       "export { getProjectVfs } from './src/main/project/project-vfs'",
       "export { beginTurnChanges } from './src/main/project/turn-change-store'",
       "export { requireOpenedProjectPath } from './src/main/desktop/project-context'",
+      "export { ConversationSession } from './src/main/llm/conversation/conversation-session'",
       "import { registerChatHandlers } from './src/main/ipc/chat'",
       "import { registerProjectHandlers } from './src/main/ipc/project'",
       "import { registerFileHandlers } from './src/main/ipc/files'",
       "import { registerManuscriptHandlers } from './src/main/ipc/manuscripts'",
       "import { registerSkillHandlers } from './src/main/ipc/skills'",
-      "registerProjectHandlers(); registerChatHandlers(); registerFileHandlers(); registerManuscriptHandlers(); registerSkillHandlers()",
+      "import { registerSessionHandlers } from './src/main/ipc/sessions'",
+      "registerProjectHandlers(); registerChatHandlers(); registerFileHandlers(); registerManuscriptHandlers(); registerSkillHandlers(); registerSessionHandlers()",
     ].join('\n'), 'project-identity', {
       electron: [
         'export const app = { getPath: () => globalThis.identityVerification.sandbox, getAppPath: () => process.cwd() };',
@@ -28,6 +30,7 @@ async function main() {
         'export const shell = { showItemInFolder: filename => { globalThis.identityVerification.revealed = filename } }; export const safeStorage = {}; export const net = {}; export const utilityProcess = {};',
       ].join('\n'),
       '../desktop/window': 'export const handleTrustedIpc = (channel, handler) => globalThis.identityVerification.handlers.set(channel, handler); export const completeWindowClose = () => {};',
+      '../models/model-resolver': 'export const resolveClientConfig = () => globalThis.identityVerification.resolveModel()',
     })
     const invoke = async (channel, ...args) => handlers.get(channel)(event, ...args)
     const first = path.join(sandbox, 'book-a'), second = path.join(sandbox, 'book-b'), external = path.join(sandbox, 'external')
@@ -137,18 +140,45 @@ async function main() {
     assert.deepEqual(await invoke('ai:turnChangeSummary', a, 'turn-a'), {
       id: 'turn-a', status: 'completed', files: [{ path: address, displayPath: address, kind: 'modified' }],
     })
+    const oldRoot = production.requireOpenedProjectPath(a)
+    const firstSession = await production.ConversationSession.open(oldRoot, 'switch-session')
+    firstSession.manager.appendMessage(await firstSession.start('native-round', { content: '作品 A 的检查记录' }, undefined, '检查记录'))
+    firstSession.finish('completed')
+    const originalSession = await invoke('chat:loadSession', a, firstSession.id)
+    const ready = Promise.withResolvers()
+    const modelGate = Promise.withResolvers()
+    globalThis.identityVerification.resolveModel = () => { ready.resolve(); return modelGate.promise }
+    const preparing = invoke('ai:chat', { projectPath: a, sessionId: 'preparing', requestId: 'preparing', userMessageId: 'preparing',
+      provider: 'fixture', model: 'fixture', input: { content: '准备阶段' }, stream: true })
+    await Promise.race([ready.promise, preparing.then(result => { throw new Error('Chat bypassed the preparation gate: ' + JSON.stringify(result)) })])
     const b = await invoke('project:setCurrentPath', second)
     assert.notEqual(a, b)
     assert.equal(await invoke('ai:turnChangeSummary', b, 'turn-a'), null)
     await assert.rejects(invoke('ai:turnChangeFile', b, 'turn-a', address), /改动文件不存在/)
     await assert.rejects(invoke('manuscript:read', address, b), /未声明/)
     await assert.rejects(invoke('project:release', b), /当前项目/)
-    await Promise.all([invoke('project:release', a), invoke('project:release', a)])
+    try { await assert.rejects(invoke('project:release', a), /请先停止此项目的生成任务/) }
+    finally {
+      const stopping = invoke('ai:chat:abort', 'preparing')
+      modelGate.reject(new Error('Fixture stopped before the model request'))
+      await stopping
+      assert.equal((await preparing).stream, false)
+    }
+    const secondRoot = production.requireOpenedProjectPath(b)
+    const secondSession = await production.ConversationSession.open(secondRoot, firstSession.id)
+    const releasing = invoke('project:release', a)
+    const duplicateRelease = invoke('project:release', a)
+    await assert.rejects(invoke('chat:loadSession', a, firstSession.id), /项目正在释放/)
+    await Promise.all([releasing, duplicateRelease])
+    assert.equal(await production.ConversationSession.open(secondRoot, firstSession.id), secondSession)
     await assert.rejects(invoke('fs:getDirectoryTree', a, '/fiction'), /项目尚未打开/)
     await assert.rejects(invoke('fs:listResourceDirectory', a, '/'), /项目尚未打开/)
     await assert.rejects(invoke('ai:turnChangeFile', a, 'turn-a', address), /项目尚未打开/)
     const reopened = await invoke('project:setCurrentPath', first)
     assert.notEqual(reopened, a)
+    const reopenedSession = await production.ConversationSession.open(oldRoot, firstSession.id)
+    assert.notEqual(reopenedSession, firstSession, 'Closed project retained its session owner')
+    assert.deepEqual(await invoke('chat:loadSession', reopened, reopenedSession.id), originalSession)
     const snapshot = await invoke('manuscript:read', address, reopened)
     assert.equal(snapshot.content, '正文A')
     assert.equal(snapshot.resourceId, initial.resourceId)
@@ -163,7 +193,7 @@ async function main() {
     const draft = await invoke('manuscript:readDraft', address, reopened)
     assert.equal(draft.content, '恢复稿')
     assert.equal(draft.baseline, '当前基线')
-    console.log('Verified real project IPC adapters, physical project isolation, mount revocation, body-only saves, successful notifications, stale saves and authorized external copies.')
+    console.log('Verified project IPC, mount revocation, active-chat release guards, native session reopening, resource isolation and authorized saves.')
   } finally {
     delete globalThis.identityVerification
     assert.equal(path.dirname(path.resolve(sandbox)), path.resolve(temp))

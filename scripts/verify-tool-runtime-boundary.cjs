@@ -20,7 +20,7 @@ async function main() {
   const cliRequire = createRequire(path.resolve(__dirname, '../node_modules/@earendil-works/pi-coding-agent/dist/index.js'))
   for (const name of ['pi-agent-core']) {
     const installed = cliRequire.resolve('@earendil-works/' + name + '/package.json')
-    assert.equal(JSON.parse(fs.readFileSync(installed, 'utf8')).version, '1.3.0', 'Re-audit the CLI dependency boundary before upgrading Pi')
+    assert.equal(JSON.parse(fs.readFileSync(installed, 'utf8')).version, '1.3.0', 'Re-audit the SDK dependency boundary before upgrading Pi')
   }
   const { SessionManager } = await import('@earendil-works/pi-coding-agent')
   const runtime = await loadPiFixture("export { runPiSession } from './src/main/llm/runtime/pi-agent-runtime'; export { projectToolResult, toolSuccess } from './src/main/llm/tools/common/tool-result'; export { readRecordedToolText } from './src/main/sessions/pi-session-projection';", 'tool-boundary')
@@ -38,7 +38,7 @@ async function main() {
       const id = `call-${scenario}`
       const name = scenario === 'unknown' ? 'missing' : 'read'
       const events = [], requests = []
-      let executes = 0, before = 0, after = 0, session
+      let executes = 0, before = 0, after = 0, session, disposed = false
       const manager = SessionManager.create(root, path.join(root, scenario))
       const model = await projectModelFixture(fixture.descriptor, context => {
         requests.push(structuredClone(context))
@@ -61,6 +61,8 @@ async function main() {
           if (event.type === 'tool_execution_end') events.push(structuredClone(event))
         }, undefined, { cwd: root, sessionManager: manager, onSession: value => {
           session = value
+          const dispose = session.dispose.bind(session)
+          session.dispose = () => { disposed = true; dispose() }
           const beforeHook = session.agent.beforeToolCall, afterHook = session.agent.afterToolCall
           session.agent.beforeToolCall = async (...args) => {
             before++
@@ -70,6 +72,7 @@ async function main() {
           session.agent.afterToolCall = async (...args) => { after++; return afterHook?.(...args) }
 
         } })
+        assert.equal(disposed, true, 'Completed Pi runtime retained its listeners')
         assert.equal(requests.length, 2)
         assert.equal(executes, ['success', 'exception'].includes(scenario) ? 1 : 0)
         assert.equal(before, ['success', 'exception', 'blocked'].includes(scenario) ? 1 : 0)
@@ -124,7 +127,7 @@ async function main() {
         }
         if (scenario === 'truncated') assert.match(request.content[0].text, /not executed.*output token limit/)
         if (scenario === 'blocked') assert.match(request.content[0].text, /permission denied/)
-      } finally { session?.dispose() }
+      } finally { if (!disposed) session?.dispose() }
     }
 
     // Exercise production admission and independent execution signals with controlled gates.
@@ -132,7 +135,7 @@ async function main() {
       const parallel = scenario.startsWith('parallel')
       const stopped = new AbortController(), gate = deferred(), ready = deferred()
       const starts = [], ends = [], events = []
-      let session, requests = 0
+      let requests = 0
       const model = await projectModelFixture(fixture.descriptor, () => {
         requests++
         return fixture.stream(fixture.assistant('', { stopReason: 'toolUse', content: ['first', 'second'].map(id => ({ type: 'toolCall', id, name: 'read', arguments: { offset: 1 } })) }))
@@ -154,7 +157,7 @@ async function main() {
         if (scenario === 'before-start' && event.type === 'tool_execution_start') {
           stopped.abort(); ready.resolve()
         }
-      }, stopped.signal, { cwd: root, sessionManager: manager, onSession: value => { session = value } })
+      }, stopped.signal, { cwd: root, sessionManager: manager })
       try {
         await ready.promise
         stopped.abort()
@@ -180,7 +183,7 @@ async function main() {
         }
         assert.ok(events.some(event => event.type === 'tool_execution_start'))
         if (scenario === 'before-start') assert.ok(results.every(message => message.isError), 'Nonexecuted calls were marked successful')
-      } finally { gate.resolve(); await run; session?.dispose() }
+      } finally { gate.resolve(); await run }
     }
     console.log('Verified Pi 1.3.0 error causes, recovery and native timing across events/model/native JSONL; gated pre-start, sequential and parallel stop admission.')
   } finally { fs.rmSync(root, { recursive: true, force: true }) }

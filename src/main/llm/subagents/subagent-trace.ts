@@ -1,12 +1,11 @@
-import type { AgentSessionEvent } from '@earendil-works/pi-coding-agent'
-import type { AgentToolResult } from '@earendil-works/pi-agent-core'
+import type { AgentEvent, AgentToolResult } from '@earendil-works/pi-agent-core'
 import type { SubagentStep } from '../../../shared/app-contracts'
 import { toolDisplayDetails } from '../../../shared/tool-display'
 import type { SubagentTrace, ToolPayload, ToolResultDetails } from '../../../shared/tool-result'
 
 export function recordSubagentTool(
   trace: SubagentTrace,
-  event: Extract<AgentSessionEvent, { type: 'tool_execution_start' | 'tool_execution_end' }>,
+  event: Extract<AgentEvent, { type: 'tool_execution_start' | 'tool_execution_end' }>,
 ): SubagentStep | undefined {
   if (event.type === 'tool_execution_start') {
     const step: SubagentStep = { id: 'tool:' + event.toolCallId, role: 'tool', toolCallId: event.toolCallId,

@@ -6,10 +6,10 @@ const { pathToFileURL } = require('node:url')
 const { loadPiFixture, modelFixture, projectModelFixture } = require('./pi-verification-fixture.cjs')
 
 async function verify() {
-  const runtime = await loadPiFixture("export { ConversationSession } from './src/main/llm/conversation/conversation-session'; export { saveChatAssets } from './src/main/sessions/chat-session-store'; export { openPiSession } from './src/main/sessions/pi-session-store'; export { buildUserAiContent } from './src/renderer/src/features/chat/chat-state'; export { runPiSession } from './src/main/llm/runtime/pi-agent-runtime';", 'chat-images')
+  const runtime = await loadPiFixture("export { ConversationSession, releaseProjectConversations } from './src/main/llm/conversation/conversation-session'; export { saveChatAssets } from './src/main/sessions/chat-session-store'; export { openPiSession } from './src/main/sessions/pi-session-store'; export { buildUserAiContent } from './src/renderer/src/features/chat/chat-state'; export { runPiSession } from './src/main/llm/runtime/pi-agent-runtime';", 'chat-images')
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'qings-chat-images-'))
   try {
-    const owner = await runtime.ConversationSession.open(root, 'image-session')
+    let owner = await runtime.ConversationSession.open(root, 'image-session')
     const base64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aNXsAAAAASUVORK5CYII='
     const image = { id: 'upload-id', assetId: 'asset-id', name: 'image-1', originalName: 'reference.png', mimeType: 'image/png', dataUrl: 'data:image/png;base64,' + base64, size: Buffer.from(base64, 'base64').length }
     const initialSave = await runtime.saveChatAssets(root, owner.id, [image])
@@ -34,8 +34,14 @@ async function verify() {
     assert.equal(loaded.messages[0].requestId, 'image-request')
     assert.equal(JSON.stringify(owner.manager.getEntries().filter(e => e.type === 'custom')).includes('base64'), false)
     await owner.fork(nativeId)
+    await owner.setTitle('参考图')
+    const released = owner
+    runtime.releaseProjectConversations(root)
+    owner = await runtime.ConversationSession.open(root, released.id)
+    assert.notEqual(owner, released)
+    assert.equal((await owner.load()).title, '参考图')
     const siblingInput = await owner.start('image-sibling', { content }, withAttachments([metadata]))
-    assert.equal(siblingInput.content.at(-1).data, base64, 'Sibling branch could not reuse the session asset')
+    assert.equal(siblingInput.content.at(-1).data, base64, 'Reopened sibling branch could not reuse the original session asset')
     owner.manager.appendMessage(siblingInput)
     await owner.finish('completed')
     assert.equal((await owner.select(nativeId)).messages[0].images[0].dataUrl, dataUrl, 'Branch switch lost the original image')

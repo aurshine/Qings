@@ -38,7 +38,7 @@ interface PiSessionOptions {
 /** Pi AgentSession owns continuation, retry, cancellation and automatic compaction. */
 export async function runPiSession(
   chatModel: ProjectModel, systemPrompt: string, input: UserMessage, tools: ToolDefinition<TObject>[],
-  onEvent?: (event: AgentSessionEvent) => void, signal?: AbortSignal, options: PiSessionOptions = {},
+  onEvent?: (event: AgentSessionEvent, session: AgentSession) => void, signal?: AbortSignal, options: PiSessionOptions = {},
 ): Promise<{ messages: AgentMessage[]; usage?: UsageReport; toolCallsExecuted: number }> {
   if (input?.role !== 'user') throw new Error('Pi 会话需要本轮用户输入')
   const content = typeof input.content === 'string' ? input.content : input.content.filter(block => block.type === 'text').map(block => block.text).join('\n')
@@ -150,25 +150,27 @@ export async function runPiSession(
     }))
     return response
   }
-  const restoreToolBoundary = installPiToolResultBoundary(session.agent, cwd)
   const finishTurn = session.agent.finishTurn
-  session.agent.finishTurn = async (...args) => signal?.aborted ? { action: 'end' } : (await finishTurn?.(...args)) ?? undefined
-  options.onSession?.(session)
-  const unsubscribe = session.subscribe(event => {
-    if (event.type === 'tool_execution_start') {
-      logInfo('agent.tool.start', { sessionId: options.sessionId, tool: event.toolName, toolCallId: event.toolCallId, args: describeToolArgs(event.args as Record<string, unknown>) })
-    }
-    if (event.type === 'tool_execution_end') {
-      if (event.result.usage) report(stageUsage(event.result.usage, 'conversation:tools'))
-      const text = (event.result.content as AgentToolResult<unknown>['content']).filter(block => block.type === 'text').map(block => block.text).join('\n')
-      if (event.isError) logError('agent.tool.end', new Error(text), { tool: event.toolName, toolCallId: event.toolCallId })
-      else logInfo('agent.tool.end', { tool: event.toolName, toolCallId: event.toolCallId })
-    }
-    onEvent?.(event)
-  })
   const abort = () => { void session.abort() }
-  signal?.addEventListener('abort', abort, { once: true })
+  let restoreToolBoundary: (() => void) | undefined
+  let unsubscribe: (() => void) | undefined
   try {
+    restoreToolBoundary = installPiToolResultBoundary(session.agent, cwd)
+    session.agent.finishTurn = async (...args) => signal?.aborted ? { action: 'end' } : (await finishTurn?.(...args)) ?? undefined
+    options.onSession?.(session)
+    unsubscribe = session.subscribe(event => {
+      if (event.type === 'tool_execution_start') {
+        logInfo('agent.tool.start', { sessionId: options.sessionId, tool: event.toolName, toolCallId: event.toolCallId, args: describeToolArgs(event.args as Record<string, unknown>) })
+      }
+      if (event.type === 'tool_execution_end') {
+        if (event.result.usage) report(stageUsage(event.result.usage, 'conversation:tools'))
+        const text = (event.result.content as AgentToolResult<unknown>['content']).filter(block => block.type === 'text').map(block => block.text).join('\n')
+        if (event.isError) logError('agent.tool.end', new Error(text), { tool: event.toolName, toolCallId: event.toolCallId })
+        else logInfo('agent.tool.end', { tool: event.toolName, toolCallId: event.toolCallId })
+      }
+      onEvent?.(event, session)
+    })
+    signal?.addEventListener('abort', abort, { once: true })
     signal?.throwIfAborted()
     const expanded = resources ? await resources.expandSkillCommand(content) : content
     await session.prompt(expanded, { images, expandPromptTemplates: true, source: 'rpc' })
@@ -181,11 +183,12 @@ export async function runPiSession(
     }
     return { messages: session.messages, usage, toolCallsExecuted }
   } finally {
-    await Promise.all(pendingUsage)
+    await Promise.allSettled(pendingUsage)
     session.agent.streamFunction = piStream
     session.agent.finishTurn = finishTurn
-    restoreToolBoundary()
-    signal?.removeEventListener('abort', abort); unsubscribe()
-    if (!options.onSession) session.dispose()
+    restoreToolBoundary?.()
+    signal?.removeEventListener('abort', abort)
+    unsubscribe?.()
+    session.dispose()
   }
 }

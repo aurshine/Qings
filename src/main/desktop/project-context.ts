@@ -5,6 +5,7 @@ import { app, type WebContents } from 'electron'
 import { configureLogProjectProvider, logError, logInfo } from './debug-log'
 import { saveLastProjectPath } from './last-project-store'
 import { mountProjectResources, releaseProjectResources } from '../project/project-lifecycle'
+import { hasRunningChats, releaseProjectConversations } from '../llm/conversation'
 import type { ProjectRef, ResourceChange, ProjectResourceChange, ProjectResourceSnapshot } from '../../shared/project-ref'
 
 let currentRootPath: string | null = null
@@ -16,9 +17,15 @@ const releases = new Map<string, Promise<void>>()
 export function getCurrentProjectPath(): string | null { return currentRootPath }
 configureLogProjectProvider(getCurrentProjectPath)
 
-export function requireOpenedProjectPath(rootPath: ProjectRef): string {
-  const root = mounts.get(rootPath)
+function mountedProjectPath(projectRef: ProjectRef): string {
+  const root = mounts.get(projectRef)
   if (!root) throw new Error('项目尚未打开或身份无效')
+  return root
+}
+
+export function requireOpenedProjectPath(projectRef: ProjectRef): string {
+  const root = mountedProjectPath(projectRef)
+  if (releases.has(root)) throw new Error('项目正在释放，请重新打开项目')
   return root
 }
 
@@ -27,7 +34,7 @@ export async function setCurrentProjectPath(rootPath: string): Promise<ProjectRe
     currentRootPath = null;
     return null
   }
-  const nextRootPath = rootPath.startsWith('project_') ? requireOpenedProjectPath(rootPath) : fs.realpathSync(rootPath)
+  const nextRootPath = rootPath.startsWith('project_') ? mountedProjectPath(rootPath) : fs.realpathSync(rootPath)
   if (!fs.statSync(nextRootPath).isDirectory()) throw new Error('项目路径不是目录')
   await releases.get(nextRootPath)?.catch(() => {})
   const durationsMs = await mountProjectResources(nextRootPath)
@@ -48,10 +55,12 @@ export async function releaseOpenedProject(projectRef: ProjectRef): Promise<void
   if (currentRootPath && path.resolve(currentRootPath) === path.resolve(root)) throw new Error('不能释放当前项目')
   const pending = releases.get(root)
   if (pending) return pending
+  if (hasRunningChats(root)) throw new Error('请先停止此项目的生成任务')
   const release = (async () => {
     await releaseProjectResources(root, () => {
       if (currentRootPath && path.resolve(currentRootPath) === path.resolve(root)) throw new Error('项目已重新激活，取消释放')
     })
+    releaseProjectConversations(root)
     mounts.delete(projectRef); roots.delete(root); revisions.delete(projectRef)
   })()
   releases.set(root, release)

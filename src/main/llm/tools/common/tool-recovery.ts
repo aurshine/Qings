@@ -24,8 +24,6 @@ export function toolRecovery(tool: string, code: string): string {
       return '根据错误检查操作限制，只在已授权范围内继续；若任务依赖受限资源，则说明缺少的访问权限。'
     case 'CANCELLED':
       return '等待用户恢复任务。继续前先核对当前资源状态和已有阶段结果。'
-    case 'UNKNOWN_AGENT':
-      return '从报错列出的可用角色中选择符合任务目标的 agent，再发起委派。'
     default:
       if (writeTools.has(tool)) return '先读取相关资源，核对本次操作是否已经生效，再决定是否重试；若状态无法确认，请说明阻塞。'
       if (tool === 'subagent') return '先核对阶段报告和相关资源状态。可完成的部分继续处理；需要重新委派时，只交给子任务尚未完成的工作。'
