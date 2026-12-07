@@ -36,7 +36,8 @@ async function main() {
           return
         }
         response.write(`data: ${JSON.stringify({ ...chunk, choices: [{ index: 0, delta: { content: '场景设计' }, finish_reason: null }] })}\n\n`)
-        response.end(`data: ${JSON.stringify({ ...chunk, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: 20, completion_tokens: 4, total_tokens: 24 } })}\n\ndata: [DONE]\n\n`)
+        const promptTokens = responseMode === 'context-pressure' ? 60_000 : 20
+        response.end(`data: ${JSON.stringify({ ...chunk, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: promptTokens, completion_tokens: 4, total_tokens: promptTokens + 4 } })}\n\ndata: [DONE]\n\n`)
         return
       }
       response.writeHead(400, { 'content-type': 'application/json' })
@@ -118,6 +119,70 @@ async function main() {
     const beforeTimeout = captures.length
     assert.equal((await runtime.generateChatTitle(root, { provider: 'title-fixture', model: 'writer', userPrompt: 'hello', timeout: 500 })).success, false)
     assert.equal(captures.length, beforeTimeout + 1, 'Optional title work must not retry stalled requests')
+
+    responseMode = 'title'
+    const { runPiSession } = await loadPiFixture(`export { runPiSession } from './src/main/llm/runtime/pi-agent-runtime';`, 'model-capacities')
+    const provider = 'strata-fixture'
+    const qwen = { id: 'Qwen4', contextWindow: 262144 }
+    const verre = { id: 'Verre', contextWindow: 65536, maxTokens: 8192 }
+    const legacy = { id: 'legacy-model' }
+    const saveModels = models => runtime.updateModelConfig(root, provider, { api: 'openai-completions', baseUrl, models })
+    const resolve = (model, reasoning_effort) => runtime.resolveClientConfig(root, { provider, model, reasoning_effort, timeout: 5000 })
+    const catalogModels = async () => (await runtime.getModelCatalog(root)).find(item => item.id === provider).models
+    await saveModels([qwen, verre, legacy])
+    assert.deepEqual((await runtime.readModelConfig(root))[provider].models, [qwen, verre, legacy])
+    assert.deepEqual((await catalogModels()).map(({ id, contextWindow }) => [id, contextWindow]), [['Qwen4', 262144], ['Verre', 65536], ['legacy-model', 128000]])
+    const run = (config, content, sessionManager = native.SessionManager.inMemory(root)) => runPiSession(config, '协作测试',
+      { role: 'user', content, timestamp: Date.now() }, [], undefined, undefined,
+      { cwd: root, promptSkills: [], sessionManager, reasoningEffort: config.reasoningEffort })
+    for (const [id, window, maxOutput] of [['Qwen4', 262144, 16384], ['Verre', 65536, 8192], ['Qwen4', 262144, 16384]]) {
+      const config = await resolve(id)
+      assert.equal(config.model.contextWindow, window)
+      assert.equal(config.model.maxTokens, maxOutput)
+      await run(config, '测试最大输出')
+      const { body } = captures.at(-1)
+      assert.equal(body.max_completion_tokens ?? body.max_tokens, maxOutput, `${id} sent another model's output limit`)
+    }
+
+    const mappedQwen = { ...qwen, thinkingLevelMap: { off: 'off', low: '', high: 'high', xhigh: 'xhigh' } }
+    await saveModels([mappedQwen, verre, legacy])
+    assert.deepEqual((await catalogModels()).find(model => model.id === qwen.id).thinkingLevels, ['off', 'low', 'high', 'xhigh'])
+    for (const [level, effort] of Object.entries({ off: 'off', low: 'low', high: 'high', xhigh: 'xhigh' })) {
+      await run(await resolve(qwen.id, level), '测试思考档位')
+      assert.equal(captures.at(-1).body.reasoning_effort, effort, `${level} used the wrong provider effort value`)
+    }
+    runtime.saveAISettings(root, { defaultProvider: provider, defaultModel: qwen.id, modelThinkingLevels: { [`${provider}/${qwen.id}`]: 'medium' } })
+    await assert.rejects(resolve(qwen.id, 'medium'), /不支持选择的思考强度/)
+    assert.equal((await resolve(qwen.id)).reasoningEffort, undefined, 'Removing an active thinking level must return to Auto')
+    await assert.rejects(resolve(verre.id, 'off'), /不支持选择的思考强度/, 'Off also requires opt-in')
+    await run(await resolve(verre.id), '未启用思考档位')
+    assert(!Object.hasOwn(captures.at(-1).body, 'reasoning_effort'), 'A model without enabled levels sent an effort override')
+
+    await saveModels([{ ...qwen, thinkingLevelMap: { off: 'off' } }, verre, legacy])
+    await run(await resolve(qwen.id, 'off'), '只启用关闭档位')
+    assert.equal(captures.at(-1).body.reasoning_effort, 'off', 'Off must reach the server when it is the only enabled level')
+    await saveModels([qwen, verre, legacy])
+    assert.deepEqual((await catalogModels()).find(model => model.id === qwen.id).thinkingLevels, [])
+    await assert.rejects(resolve(qwen.id, 'off'), /不支持选择的思考强度/, 'Disabling the last level must also revoke its request option')
+    await saveModels([mappedQwen, verre, legacy])
+
+    for (const [id, expected] of [['Qwen4', false], ['Verre', true]]) {
+      const manager = native.SessionManager.inMemory(root)
+      const config = await resolve(id)
+      responseMode = 'title'
+      await run(config, '需要被归纳的旧情节', manager)
+      responseMode = 'context-pressure'
+      await run(config, '近期情节。'.repeat(17_000), manager)
+      assert.equal(manager.getBranch().some(entry => entry.type === 'compaction'), expected, `${id} used the wrong compaction threshold`)
+    }
+
+    const { contextWindow: _previousWindow, ...clearedQwen } = mappedQwen
+    await saveModels([clearedQwen, verre, legacy])
+    assert(!Object.hasOwn((await runtime.readModelConfig(root))[provider].models[0], 'contextWindow'))
+    assert.equal((await resolve(qwen.id)).model.contextWindow, 128000, 'Clearing the window must restore the existing model default')
+    assert.equal((await resolve(verre.id)).model.contextWindow, 65536, 'Clearing one model changed another model')
+    assert.equal((await resolve(legacy.id)).model.maxTokens, 16384, 'Existing ID-only models lost their output default')
+
     responseMode = 'error'
     await runtime.saveAISettings(root, { defaultProvider: 'fixture', defaultModel: 'openai-completions', defaultThinkingLevel: 'off', modelThinkingLevels: {} })
     const { settings } = parse(fs.readFileSync(configFile, 'utf8'))
@@ -127,7 +192,7 @@ async function main() {
     assert(!Object.hasOwn(runtime.readAISettings(root), 'aiTemperature'))
     assert(!fs.existsSync(path.join(root, '.Qings/pi/sampling.json')), 'Saving model settings must not create a sampling file')
     assert(!JSON.stringify(settings).includes('key-project'))
-    console.log('Verified native API transports, title off/budget enforcement and stream deadlines, URL security, credentials and Pi settings persistence.')
+    console.log('Verified native API transports, custom capacities and compaction, thinking effort payloads, title budget and deadlines, URL security, and credentials.')
   } finally {
     if (originalOffline === undefined) delete process.env.PI_OFFLINE
     else process.env.PI_OFFLINE = originalOffline

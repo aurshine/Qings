@@ -41,9 +41,11 @@ window.electronAPI = {
   listResourceDirectory: async () => [{ kind: 'directory', path: '/fiction', name: 'fiction' }],
   onAiResourceChanged: () => () => {},
   getModelCatalog: async () => [{ id: 'fixture', name: 'DeepSeek', isCustom: true, configured: !chatGPT, models: [
-    { id: 'chat', name: 'DeepSeek Chat', api: 'openai-completions', baseUrl: 'http://fixture.invalid', contextWindow: 128000, thinkingLevels: [], isCustom: true },
-    { id: 'small', name: 'lfm3', api: 'openai-completions', baseUrl: 'http://fixture.invalid', contextWindow: 64000, thinkingLevels: [], isCustom: true },
-    { id: 'long', name: 'LongModelNameThatExceedsTheAvailableSpaceInTheCompanionComposer', api: 'openai-completions', baseUrl: 'http://fixture.invalid', contextWindow: 64000, thinkingLevels: [], isCustom: true },
+    { id: 'chat', name: 'DeepSeek Chat', api: 'openai-completions', baseUrl: 'http://fixture.invalid', contextWindow: 128000, thinkingLevels: ['off'], isCustom: true },
+    { id: 'small', name: 'lfm3', api: 'openai-completions', baseUrl: 'http://fixture.invalid', contextWindow: 64000, thinkingLevels: ['off'], isCustom: true },
+    { id: 'qwen4', name: 'Qwen4', api: 'openai-completions', baseUrl: 'http://fixture.invalid', contextWindow: 262144, thinkingLevels: ['off', 'low', 'high', 'xhigh'], isCustom: true },
+    { id: 'verre', name: 'Verre', api: 'openai-completions', baseUrl: 'http://fixture.invalid', contextWindow: 65536, thinkingLevels: [], isCustom: true },
+    { id: 'long', name: 'LongModelNameThatExceedsTheAvailableSpaceInTheCompanionComposer', api: 'openai-completions', baseUrl: 'http://fixture.invalid', contextWindow: 64000, thinkingLevels: ['off'], isCustom: true },
   ] }, { id: 'chatgpt', name: 'ChatGPT 套餐', isCustom: false, configured: chatGPT, models: [
     { id: 'plan-model', name: 'ChatGPT 套餐模型', api: 'openai-responses', baseUrl: 'https://api.openai.com/v1', contextWindow: 128000, thinkingLevels: ['off', 'low'], isCustom: false },
   ] }],
@@ -76,7 +78,7 @@ function Harness() {
   useAppTheme(theme)
   return <ModelCatalogProvider root={project}><div style={{ height: 660, display: 'flex', justifyContent: sidebar ? 'flex-end' : undefined, background: 'var(--aw-bg)' }}>
     <WorkbenchCompanion visible fullPage={!sidebar} collapsed={false} value="chat" onChange={() => {}} onCollapse={() => {}}
-      panels={[{ id: 'chat', label: 'AI 助手', icon: <MessageSquare size={16} />, content: <ChatDialog rootPath={project} appSettings={{ themeId: theme, defaultProvider: plan ? 'chatgpt' : 'fixture', defaultModel: plan ? 'plan-model' : 'chat', selectedModels: { fixture: ['chat', 'small', 'long'], chatgpt: ['plan-model'] } }} onSettingsPatch={() => {}} selectedTextContext={null} variant={sidebar ? 'sidebar' : 'full'} sessionCommand={command} onActiveSessionChange={noop} /> }]} />
+      panels={[{ id: 'chat', label: 'AI 助手', icon: <MessageSquare size={16} />, content: <ChatDialog rootPath={project} appSettings={{ themeId: theme, defaultProvider: plan ? 'chatgpt' : 'fixture', defaultModel: plan ? 'plan-model' : 'chat', selectedModels: { fixture: ['chat', 'small', 'long', 'qwen4', 'verre'], chatgpt: ['plan-model'] } }} onSettingsPatch={() => {}} selectedTextContext={null} variant={sidebar ? 'sidebar' : 'full'} sessionCommand={command} onActiveSessionChange={noop} /> }]} />
   </div></ModelCatalogProvider>
 }
 const root = createRoot(document.getElementById('root')!)

@@ -70,11 +70,18 @@ async function main() {
     assert.equal(api.readAISettings(root).defaultModel, 'deepseek-flash')
     assert.deepEqual(api.readAISettings(root).selectedModels.chatgpt, [])
     await api.updateModelConfig(root, 'deepseek', { models: [{ id: 'special', api: 'openai-completions', baseUrl: 'https://example.test/special' }] })
-    assert.equal((await api.createProjectModelRuntime(root)).getModel('deepseek', 'special').baseUrl, 'https://example.test/special', 'Model-specific addresses must survive')
+    assert.equal((await api.createProjectModelRuntime(root)).runtime.getModel('deepseek', 'special').baseUrl, 'https://example.test/special', 'Model-specific addresses must survive')
     const projection = path.join(root, '.Qings/pi/models-runtime.json')
     fs.writeFileSync(projection, '{}')
-    assert.equal((await api.createProjectModelRuntime(root)).getModel('deepseek', 'special').baseUrl, 'https://example.test/special', 'The Pi JSON must be regenerated from YAML')
-    assert.deepEqual(JSON.parse(fs.readFileSync(projection, 'utf8')), { providers: parse(fs.readFileSync(file, 'utf8')).providers })
+    assert.equal((await api.createProjectModelRuntime(root)).runtime.getModel('deepseek', 'special').baseUrl, 'https://example.test/special', 'The Pi JSON must be regenerated from YAML')
+    const savedDefinitions = parse(fs.readFileSync(file, 'utf8')).providers
+    assert.deepEqual(JSON.parse(fs.readFileSync(projection, 'utf8')), { providers: {
+      ...savedDefinitions, deepseek: { ...savedDefinitions.deepseek, models: [{
+        ...savedDefinitions.deepseek.models[0], reasoning: false,
+        thinkingLevelMap: { off: null, minimal: null, low: null, medium: null, high: null, xhigh: null, max: null },
+      }] },
+    } }, 'The runtime projection must disable implicit levels while retaining other model fields')
+    assert(!Object.hasOwn(savedDefinitions.deepseek.models[0], 'thinkingLevelMap'), 'Preparing the runtime must not rewrite project model settings')
     assert.equal(fs.readFileSync(path.join(root, '.Qings/pi/models.json'), 'utf8'), 'obsolete model configuration')
 
     await Promise.all([

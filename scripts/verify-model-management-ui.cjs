@@ -38,17 +38,17 @@ app.whenReady().then(async () => {
       const bounds = await window.webContents.executeJavaScript(`(() => {
         const overlay = navigator.windowControlsOverlay;
         const surface = document.querySelector('.aw-ai-service-detail');
-        const overview = document.querySelector('.aw-ai-overview');
+        const directory = document.querySelector('.aw-ai-service-directory');
         const settings = surface.closest('.aw-settings-content');
         settings.scrollTop = 0;
         return { titleBottom: overlay?.getTitlebarAreaRect().bottom ?? 0,
           detailsTop: surface.getBoundingClientRect().top, detailsLeft: surface.getBoundingClientRect().left,
           detailsRight: surface.getBoundingClientRect().right, settingsRight: settings.getBoundingClientRect().right,
-          overviewVisible: overview.getClientRects().length > 0, overviewRight: overview.getBoundingClientRect().right };
+          directoryVisible: directory.getClientRects().length > 0, directoryRight: directory.getBoundingClientRect().right };
       })()`)
       if (process.platform === 'win32' && bounds.titleBottom <= 0) throw new Error('Electron did not expose the Windows titlebar overlay')
       if (bounds.detailsTop < bounds.titleBottom || bounds.detailsRight > bounds.settingsRight + 1 ||
-          bounds.overviewVisible === compact || (!compact && bounds.overviewRight > bounds.detailsLeft)) {
+          bounds.directoryVisible === compact || (!compact && bounds.directoryRight > bounds.detailsLeft)) {
         throw new Error(`Provider details do not fit the settings area: ${JSON.stringify(bounds)}`)
       }
     }
@@ -58,10 +58,22 @@ app.whenReady().then(async () => {
       await window.webContents.executeJavaScript('window.unmountPreview = window.mountModelSettingsPreview(); true')
       await window.webContents.executeJavaScript('new Promise(resolve => setTimeout(resolve, 250))')
       const capture = async name => fs.writeFileSync(path.join(output, name), (await window.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })).toPNG())
-      await capture('ai-settings-overview.png')
-      await window.webContents.executeJavaScript(`document.querySelector('[aria-label="配置服务商 OpenAI"]').click(); new Promise(resolve => setTimeout(resolve, 350))`)
-      await capture('ai-settings-provider-detail.png')
+      await capture('ai-settings-model-services.png')
+      window.setSize(1200, 1040)
+      await window.webContents.executeJavaScript(`document.querySelector('[aria-label="配置 Qwen4"]').click(); new Promise(resolve => setTimeout(resolve, 250))`)
+      await capture('ai-settings-model-editor.png')
+      window.setSize(1200, 850)
+      await window.webContents.executeJavaScript(`[...document.querySelectorAll('.aw-ai-tabs button')].find(button => button.textContent === '辅助模型').click(); new Promise(resolve => setTimeout(resolve, 250))`)
+      await capture('ai-settings-auxiliary-models.png')
       await window.webContents.executeJavaScript('window.unmountPreview()')
+      window.setSize(1200, 980)
+      for (const [theme, name] of [['wisteria-cloud', 'wisteria'], ['velvet-plum', 'dark']]) {
+        await window.webContents.executeJavaScript(`window.unmountPreview = window.mountModelSettingsPreview(${JSON.stringify(theme)}, true); new Promise(resolve => setTimeout(resolve, 180))`)
+        await window.webContents.executeJavaScript(`document.querySelector('[aria-label="配置 Qwen4"]').click(); new Promise(resolve => setTimeout(resolve, 250))`)
+        await capture(`ai-settings-model-editor-${name}.png`)
+        await window.webContents.executeJavaScript('window.unmountPreview()')
+      }
+      window.setSize(1200, 850)
     }
     console.log(await window.webContents.executeJavaScript('window.verifyModelCatalogPreload()'))
     console.log(await window.webContents.executeJavaScript('window.verifyPersistedChatModels()'))
@@ -113,12 +125,45 @@ app.whenReady().then(async () => {
       fs.writeFileSync(path.join(project, 'out/verification/chatgpt-account-menu-compact.png'), (await window.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })).toPNG())
     }
     const returned = await window.webContents.executeJavaScript(`(async () => {
-      document.querySelector('.aw-ai-detail-heading button').click();
+      document.querySelector('.aw-ai-back').click();
       await new Promise(resolve => requestAnimationFrame(resolve));
-      return !document.querySelector('.aw-ai-service-detail') && document.querySelector('.aw-ai-overview').getClientRects().length > 0 &&
+      return document.querySelector('.aw-ai-service-detail').getClientRects().length === 0 && document.querySelector('.aw-ai-service-directory').getClientRects().length > 0 &&
         document.activeElement.getAttribute('aria-label') === '添加服务商';
     })()`)
-    if (!returned) throw new Error('Returning from compact provider details did not restore the overview and its focus')
+    if (!returned) throw new Error('Returning from compact provider details did not restore the directory and its focus')
+    const editorFits = await window.webContents.executeJavaScript(`(async () => {
+      const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+      const click = label => [...document.querySelectorAll('.aw-ai-service-detail button')].find(button => button.textContent === label).click();
+      const openGoogle = async () => { document.querySelector('[aria-label="配置服务商 Google"]').click(); await frame(); };
+      await openGoogle(); click('连接'); await frame(); click('读取'); await frame();
+      if (document.querySelector('.aw-key-input input').type !== 'text') throw new Error('Compact credential preview did not reveal the fixture key');
+      document.querySelector('.aw-ai-back').click(); await frame();
+      if (document.querySelector('.aw-key-input input')) throw new Error('Returning to the services list kept the key editor mounted');
+      await openGoogle(); click('添加模型'); await frame();
+      document.querySelector('.aw-ai-editor summary').click();
+      await frame();
+      const settings = document.querySelector('.aw-settings-content');
+      const editor = document.querySelector('.aw-ai-editor');
+      const bounds = editor.getBoundingClientRect();
+      const picker = editor.querySelector('[aria-label="模型 API 类型"]');
+      picker.click(); await frame();
+      const menu = document.getElementById(picker.getAttribute('aria-controls'));
+      const menuBounds = menu.closest('.aw-select-popup').getBoundingClientRect();
+      const menuFits = menuBounds.left >= 0 && menuBounds.right <= innerWidth && menu.scrollWidth <= menu.clientWidth;
+      picker.click(); await frame();
+      return menuFits && settings.scrollWidth <= settings.clientWidth && [...editor.querySelectorAll('input, select, button')].every(node => {
+        const field = node.getBoundingClientRect();
+        return field.left >= bounds.left && field.right <= bounds.right;
+      });
+    })()`)
+    if (!editorFits) throw new Error('Custom model settings overflowed the compact workspace')
+    if (process.env.QINGS_VERIFY_SCREENSHOT) {
+      const output = path.join(project, 'out/verification/ai-settings-model-editor-compact.png')
+      await window.webContents.executeJavaScript(`document.body.removeAttribute('style');
+        document.querySelectorAll('.aw-toast-stack').forEach(node => { node.style.visibility = 'hidden' });
+        document.querySelector('.aw-settings-content').scrollTop = 0; new Promise(resolve => setTimeout(resolve, 200))`)
+      fs.writeFileSync(output, (await window.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })).toPNG())
+    }
     window.destroy()
     app.quit()
   } catch (error) {

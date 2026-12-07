@@ -497,7 +497,7 @@ export const ChatDialog: React.FC<ChatDialogProps> = ({
             compact placeholder={modelsLoading ? '正在加载模型…' : '未配置模型'}
             options={modelOptions.map(option => ({ value: modelSelectionKey(option), label: option.label, provider: option.providerName, description: option.model }))}
           /></div>
-          {activeModelSelection && onSettingsPatch && <div className="chat-reasoning-control"><ReasoningSelect
+          {activeModelSelection && activeModelSelection.thinkingLevels.length > 0 && onSettingsPatch && <div className="chat-reasoning-control"><ReasoningSelect
             compact shortLabel={isSidebar} disabled={isStreaming}
             value={getModelReasoningSetting(appSettings, activeModelSelection.provider, activeModelSelection.model, activeModelSelection.thinkingLevels)}
             options={['auto', ...activeModelSelection.thinkingLevels]}

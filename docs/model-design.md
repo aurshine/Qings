@@ -24,9 +24,19 @@
 
 ## AI 设置界面
 
-`AISection.tsx` 首屏按「辅助模型」「模型服务」展示两组列表。模型服务列出已配置的服务商和已经创建的自定义服务商，显示凭据状态及可用的已启用模型数。「添加服务商」按订阅服务和内置 API 服务展示尚未配置的候选，并提供创建自定义服务商的入口。没有凭据的自定义服务商可继续从首屏打开配置。
+`AISection.tsx` 通过「模型服务」与「辅助模型」页签组织项目设置。模型服务列出已配置的服务商和已经创建的自定义服务商，显示凭据状态及已启用的模型数。「添加服务商」按订阅服务和内置 API 服务展示尚未配置的候选，并提供创建自定义服务商的入口。
 
-「配置」在 AI 设置内容区打开服务商详情。宽窗口中列表与详情并排显示，并标出正在配置的服务商。空间不足时单独显示详情，从「返回」回到列表。详情跟随设置页滚动，布局位于原生标题栏下方。`ProviderKeyPanel.tsx` 的 API 密钥表单按需展开，收起或退出详情时卸载表单和已读取的明文值。`ProviderModelsPanel.tsx` 管理模型勾选和按需显示的添加、编辑表单。删除自定义服务商从详情发起，需确认。ChatGPT 套餐在同一位置使用账号管理面板和勾选列表。
+宽窗口在左侧保留服务商列表，右侧显示当前服务商。空间不足时在同一区域切换列表与详情，通过「服务商列表」返回并恢复焦点。已配置服务商优先打开「模型」页签。未配置服务商优先打开「连接」或「账号」，在这里管理 API 密钥或 ChatGPT 登录。离开连接页签会卸载 API 密钥表单及已读取的明文值。删除自定义服务商从连接页发起，需确认。 [Windows 列表与详情布局](https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/list-details)
+
+「模型」页签提供搜索、勾选和自定义模型管理。`ProviderModelsPanel.tsx` 在同一内容区切换模型列表与 `ModelConfigurationForm.tsx`。配置表单的「模型连接」和「容量限制」随可用宽度并排或堆叠，「思考档位」在表单内展开。保存或取消后回到列表，并保留搜索条件。
+
+## 自定义模型参数
+
+模型表单读写 YAML 的 `providers.<provider>.models` 条目。表单回填模型自己的显式值。请求地址和 API 类型可以继承服务商配置。上下文窗口 `contextWindow` 和最大输出 `maxTokens` 以 token 为单位，输入正整数。清空后保存会移除对应字段。未知自定义模型省略这两项时，Pi 分别使用 `128000` 和 `16384`。模型目录将解析后的窗口值提供给聊天占用显示，Pi 会话使用同一个窗口值安排自动压缩。实际请求的输出上限还受当次剩余上下文限制。
+
+自定义模型通过每档的「可用」开关选择思考档位。开关默认关闭。`thinkingLevelMap` 的字符串条目表示已开启的档位，空字符串沿用档位标识，缺省和 `null` 表示关闭。关闭某档并保存时会移除该档的条目。加载 Pi 时，项目按启用的档位生成 `reasoning`，并为其他档位补上 `null`。投影仅写入运行时文件。 [Pi 1.3.0 自定义模型](https://github.com/earendil-works/pi/blob/v1.3.0/packages/coding-agent/docs/models.md)
+
+聊天只在模型有可用档位时显示思考菜单。菜单与主进程校验共用同一组档位，之前保存的选择失效时回到「自动」。实际请求字段和值由各 API 的 Pi 适配器生成。表单保存时保留其他已配置的模型属性。
 
 ## 辅助模型
 
@@ -52,11 +62,6 @@
 
 ## 验证
 
-- `verify:model-catalog`、`verify:model-management-ui` 覆盖本地优先、并发刷新、跨项目隔离和更新失败。
-- `verify:model-management-ui` 检查两组首屏、服务商目录、宽窄布局、原生标题栏避让、详情返回及焦点恢复、密钥收起状态、模型表单与账号操作。
-- `verify:llm-config`、`verify:api-keys`、`verify:chatgpt` 覆盖 YAML 保存、旧文件隔离、运行时 JSON 重建、凭据、账号和经适配的 HTTP 数据。
-- `verify:llm-config` 与 `verify:model-management-ui` 覆盖辅助模型的顺序、项目隔离、非法配置保护、共用候选、面板编辑与保存失败。`verify:pi-model-requests` 与 `verify:pi-subagents` 覆盖重试、切换、用量归属和续用子任务工具结果。
-- `verify:model-transports`、`verify:pi-reasoning`、`verify:pi-caching` 检查传输、档位和缓存字段。`verify:chatgpt` 还检查新模型默认五档、远端声明优先、缓存恢复和请求参数。
-- `verify:token-usage`、`verify:chat-usage-ui` 检查实际用量归属与界面。`verify:model-management-ui` 也检查设置页的服务商标签、同名模型分组与历史用量归属。
+按改动选择 [模型设置与用量检查](scripts-guide.md#按改动选择验证)。
 
 Pi ModelRuntime 和上下文估算器以锁定依赖为准。升级时核对 `model-config-store.ts` 和 `pi-context-usage.ts` 使用的内部 SDK 接口。账户测试使用本地回调和模拟远端协议。

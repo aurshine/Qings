@@ -7,13 +7,13 @@ const temporary = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'qings-c
 app.setPath('userData', temporary)
 app.setPath('sessionData', temporary)
 app.disableHardwareAcceleration()
-const watchdog = setTimeout(() => app.exit(1), 90000)
+const watchdog = setTimeout(() => { console.error('Chat usage UI verification timed out'); app.exit(1) }, 90000)
 app.whenReady().then(async () => {
   let window
   try {
     const { build } = await import('vite')
     await build({ configFile: false, esbuild: { jsx: 'automatic' }, root, base: './', logLevel: 'error', build: { outDir: 'out/chat-usage-verification', rollupOptions: { input: 'scripts/fixtures/chat-usage-ui.html' } } })
-    window = new BrowserWindow({ show: false, width: 1100, height: 740, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } })
+    window = new BrowserWindow({ show: false, width: 1100, height: 740, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, offscreen: true } })
     const errors = []
     window.webContents.on('console-message', (_event, level, message) => { if (level >= 3) errors.push(message) })
     await window.loadFile(path.join(root, 'out/chat-usage-verification/scripts/fixtures/chat-usage-ui.html'))
@@ -55,6 +55,29 @@ app.whenReady().then(async () => {
     await shot('chat-usage-full-details.png')
     await js("document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))")
     assert.equal(await js("document.querySelector('.chat-usage-popup') === null && document.activeElement.matches('.chat-usage-trigger')"), true, 'Escape did not dismiss and restore focus')
+    const selectModel = async name => {
+      await js("(() => { const trigger = document.querySelector('.chat-model-control .aw-select-trigger'); trigger.focus(); trigger.click() })()")
+      await frame()
+      await js(`[...document.querySelectorAll('.chat-model-control [role=option]')].find(option => option.textContent.startsWith(${JSON.stringify(name)})).click()`)
+    }
+    const thinkingOptions = async () => {
+      await js("(() => { const trigger = document.querySelector('[aria-label=思考强度]'); trigger.focus(); trigger.click() })()")
+      await frame()
+      const levels = await js("[...document.querySelectorAll('.chat-reasoning-control [role=option]')].map(option => option.textContent)")
+      await js("document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))")
+      return levels
+    }
+    await selectModel('Qwen4')
+    await waitText('≈15.6%')
+    assert.deepEqual(await thinkingOptions(), ['思考 · 自动', '思考 · 关闭', '思考 · 低', '思考 · 高', '思考 · 超高'])
+    await selectModel('Verre')
+    await waitText('≈62.5%')
+    assert.equal(await js("document.querySelector('.chat-reasoning-control') === null"), true, 'A model with all custom levels off still shows a thinking picker')
+    await selectModel('Qwen4')
+    await waitText('≈15.6%')
+    await selectModel('DeepSeek Chat')
+    await waitText('≈32%')
+    console.log('Verified custom model capacity display and thinking menu through actual ChatDialog model switches.')
     await js('usageLayout(true)')
     await fit()
     await shot('chat-usage-sidebar.png')

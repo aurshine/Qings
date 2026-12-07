@@ -1,20 +1,16 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react'
-import { ChevronDown, Eye, KeyRound } from 'lucide-react'
+import { useLayoutEffect, useRef, useState } from 'react'
+import { Eye, KeyRound } from 'lucide-react'
 import { Button, Input } from '../../components/ui/controls'
 import { API_KEY_CHANGED_EVENT } from '../../constants'
 import { showError } from '../../utils/toastManager'
 
 export function ProviderKeyPanel({ rootPath, provider, configured }: { rootPath: string; provider: string; configured: boolean }) {
-  const [open, setOpen] = useState(false)
-  const editorId = useId()
-  return <div className="aw-ai-credentials">
-    <Button className="aw-ai-credential-toggle" aria-expanded={open} aria-controls={open ? editorId : undefined}
-      onClick={() => setOpen(value => !value)}>
-      <KeyRound size={16} aria-hidden="true" /><span>API 密钥</span>
+  return <div className="aw-ai-surface">
+    <div className="aw-ai-group-heading aw-ai-key-heading">
+      <h4><KeyRound size={16} aria-hidden="true" />API 密钥</h4>
       <span className="aw-ai-credential-status">{configured ? '密钥已保存' : '未配置密钥'}</span>
-      <ChevronDown size={16} aria-hidden="true" className={open ? 'rotate-180' : ''} />
-    </Button>
-    {open && <div id={editorId} className="aw-ai-credential-body"><KeyEditor rootPath={rootPath} provider={provider} configured={configured} /></div>}
+    </div>
+    <KeyEditor rootPath={rootPath} provider={provider} configured={configured} />
   </div>
 }
 
@@ -80,6 +76,5 @@ function KeyEditor({ rootPath, provider, configured }: { rootPath: string; provi
       <Button type="submit" variant="primary" disabled={busy || !apiKey.trim()}>保存</Button>
       {configured && <Button variant="danger" disabled={busy} onClick={() => { void clear() }}>清除</Button>}
     </div>
-    <p className="aw-settings-hint">密钥以明文保存在项目 .Qings/.llm.yaml</p>
   </form>
 }

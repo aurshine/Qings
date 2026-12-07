@@ -22,7 +22,7 @@ export async function readProviderModelConfig(root: string, endpoint: string): P
 export async function saveProviderApiKey(root: string | null, endpoint: string, key: string): Promise<{ ok: boolean; encrypted: boolean; error?: string }> {
   if (endpoint === CHATGPT_PROVIDER_ID) throw new Error('ChatGPT 需要通过账号登录授权')
   if (!root) return { ok: false, encrypted: false, error: '请先打开项目' }
-  const runtime = await createProjectModelRuntime(root)
+  const { runtime } = await createProjectModelRuntime(root)
   const url = runtime.getProvider(endpoint)?.baseUrl ?? runtime.getModels(endpoint)[0]?.baseUrl
   return setApiKey(endpoint, key, root, url)
 }

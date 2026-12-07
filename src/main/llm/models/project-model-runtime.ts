@@ -1,5 +1,5 @@
 import { ModelRuntime } from '@earendil-works/pi-coding-agent'
-import { InMemoryCredentialStore, getSupportedThinkingLevels } from '@earendil-works/pi-ai'
+import { InMemoryCredentialStore, getSupportedThinkingLevels, type Api, type Model } from '@earendil-works/pi-ai'
 import { llmConfigPath, piConfigPath, readLLMConfig } from '../../project/llm-config-store'
 import { preparePiModelConfig } from '../../project/model-config-store'
 import { getApiKey } from '../../desktop/secretStore'
@@ -13,12 +13,19 @@ import type { ProviderConfiguration } from '../../../shared/model-configuration'
 const MODEL_CATALOG_REFRESH_TIMEOUT_MS = 5_000
 const catalogReads = new Map<string, Promise<ProviderView[]>>()
 
+export function getProjectModelCapabilities(model: Model<Api>, provider?: ProviderConfiguration) {
+  const isCustom = provider?.models?.some(item => item.id === model.id) ?? false
+  // Pi includes off by default for models without reasoning. Custom models opt into it explicitly.
+  const thinkingLevels = isCustom && !model.reasoning ? [] : getSupportedThinkingLevels(model)
+  return { isCustom, thinkingLevels }
+}
+
 /** Each snapshot is bound to one explicit project; never uses auth.json or global credentials. */
-export async function createProjectModelRuntime(root: string): Promise<ModelRuntime> {
+export async function createProjectModelRuntime(root: string) {
   const { runtime, providers } = await restoreModelRuntime(root)
   applyLLMConfig(runtime, root, providers)
   registerChatGPTProvider(runtime, root)
-  return runtime
+  return { runtime, providers }
 }
 
 async function restoreModelRuntime(root: string) {
@@ -94,7 +101,7 @@ function projectCatalogView(runtime: ModelRuntime, root: string, config: Record<
     models: runtime.getModels(provider.id).map(model => {
       return { id: model.id, name: model.name, api: model.api, baseUrl: model.baseUrl,
         contextWindow: provider.id === CHATGPT_PROVIDER_ID && !runtime.getModel('openai', model.id) ? 0 : model.contextWindow,
-        thinkingLevels: getSupportedThinkingLevels(model), isCustom: !!config[provider.id]?.models?.some(item => item.id === model.id) }
+        ...getProjectModelCapabilities(model, config[provider.id]) }
     }),
   }))
 }

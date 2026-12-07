@@ -6,6 +6,7 @@ import { writeTextFileAtomicSync } from '../desktop/atomic-write'
 import { CHATGPT_PROVIDER_ID } from '../../shared/chatgpt'
 import type { AISettingsState } from '../../shared/ai-settings'
 import type { ProviderConfiguration } from '../../shared/model-configuration'
+import { REASONING_EFFORTS } from '../../shared/model-catalog'
 
 interface LLMProviderConfig {
   provider: string
@@ -20,8 +21,6 @@ interface LLMConfigDocument {
   settings?: Omit<AISettingsState, 'selectedModels'>
   chatgpt?: { accounts: unknown[]; selectedModels?: string[] }
 }
-
-const THINKING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
 
 export function isModelIdList(value: unknown): value is string[] {
   return Array.isArray(value) && value.every(id => typeof id === 'string' && !!id.trim())
@@ -48,11 +47,10 @@ function validateSettings(settings: unknown): void {
   if (settings === undefined) return
   if (!isMapping(settings) || (settings.defaultProvider !== undefined && typeof settings.defaultProvider !== 'string')
     || (settings.defaultModel !== undefined && typeof settings.defaultModel !== 'string')) throw new Error('默认模型配置无效')
-  if (settings.defaultThinkingLevel !== undefined && (typeof settings.defaultThinkingLevel !== 'string'
-    || !THINKING_LEVELS.includes(settings.defaultThinkingLevel))) throw new Error('思考强度无效')
+  if (settings.defaultThinkingLevel !== undefined && !REASONING_EFFORTS.some(level => level === settings.defaultThinkingLevel)) throw new Error('思考强度无效')
   const levels = settings.modelThinkingLevels
   if (levels !== undefined && (!isMapping(levels) || Object.entries(levels).some(([key, level]) =>
-    key.indexOf('/') <= 0 || typeof level !== 'string' || !THINKING_LEVELS.includes(level)))) throw new Error('模型思考强度无效')
+    key.indexOf('/') <= 0 || !REASONING_EFFORTS.some(effort => effort === level)))) throw new Error('模型思考强度无效')
   validateAuxiliaryModels(settings.auxiliaryModels)
 }
 

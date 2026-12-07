@@ -78,7 +78,7 @@ async function main() {
       modelOverrides: { [model.id]: { contextWindow: 654321 } } })
     assert.equal((await runtime.readProviderModelConfig(root, 'opencode')).modelOverrides[model.id].contextWindow, 654321)
     assert.equal(findRemote(await runtime.getModelCatalog(root)).contextWindow, 654321, 'Project overrides must still win over remote metadata')
-    assert((await runtime.createProjectModelRuntime(root)).getModel('opencode', 'project-custom'))
+    assert((await runtime.createProjectModelRuntime(root)).runtime.getModel('opencode', 'project-custom'))
 
     expireCache()
     mode = 'hold'
@@ -117,7 +117,7 @@ async function main() {
     assert(findRemote(await runtime.getModelCatalog(root)), 'Catalog timeouts must retain cached models')
     assert(Date.now() - started < 7000, 'Catalog refresh must have a bounded total wait')
     assert(requests.length > beforeTimeout, 'The timeout check must actually attempt a network refresh')
-    assert((await runtime.createProjectModelRuntime(root)).getModel('opencode', model.id), 'New runtime snapshots must restore persisted models')
+    assert((await runtime.createProjectModelRuntime(root)).runtime.getModel('opencode', model.id), 'New runtime snapshots must restore persisted models')
     console.log('Verified native Pi catalog updates, concurrent reads, project isolation, metadata/override precedence, cache restoration, offline/HTTP/timeout fallback and chat resolution without network access.')
   } finally {
     globalThis.fetch = originalFetch

@@ -30,7 +30,7 @@ export function AuxiliaryModelsPanel({ settings, onPatch, rootPath }: SectionPro
 
   return <section className="aw-ai-group" aria-labelledby={titleId}>
     <div className="aw-ai-group-heading">
-      <h3 id={titleId}>辅助模型</h3>
+      <h3 id={titleId}>调用顺序</h3>
       <ModelSelect value="" title="添加辅助模型" placeholder="添加模型" options={addOptions} onChange={add} disabled={!rootPath} compact add />
     </div>
     {models.length > 0 ? <ol className="aw-ai-list aw-auxiliary-model-list" aria-labelledby={titleId}>

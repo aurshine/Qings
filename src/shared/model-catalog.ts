@@ -1,4 +1,5 @@
-export type ReasoningEffort = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+export const REASONING_EFFORTS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const
+export type ReasoningEffort = typeof REASONING_EFFORTS[number]
 export type ReasoningSetting = 'auto' | ReasoningEffort
 export interface ProjectModelRef {
   provider: string

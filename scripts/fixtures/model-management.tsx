@@ -8,7 +8,7 @@ import { emptyUsage } from '../../src/shared/token-usage'
 import type { TokenUsageRecord } from '../../src/shared/usage-statistics'
 import type { AppSettingsState } from '../../src/renderer/src/global'
 import type { ElectronAPI } from '../../src/shared/electron-api'
-import type { ProviderConfiguration } from '../../src/shared/model-configuration'
+import { getConfiguredThinkingLevels, type ProviderConfiguration } from '../../src/shared/model-configuration'
 import { withModelReasoningSetting, type AISettingsState } from '../../src/shared/ai-settings'
 import { ToastProvider, useToast, showError, showToast } from '../../src/renderer/src/utils/toastManager'
 import { ToastContainer } from '../../src/renderer/src/components/ToastNotification'
@@ -28,32 +28,50 @@ function Notifications() {
 
 function assert(condition: unknown, message: string): asserts condition { if (!condition) throw new Error(message) }
 
-export function mountModelSettingsPreview() {
+export function mountModelSettingsPreview(themeId = 'ia-light', background = false) {
+  const strataConfig: ProviderConfiguration = { api: 'openai-completions', baseUrl: 'http://127.0.0.1:8080/v1', models: [
+    { id: 'Qwen4', contextWindow: 262144, thinkingLevelMap: { off: 'off', low: 'low', high: 'high', xhigh: 'xhigh' } },
+    { id: 'Verre', contextWindow: 65536 },
+  ] }
   const providers: ProviderView[] = [
     { id: 'openai', name: 'OpenAI', configured: true, isCustom: false, models: [] },
     { id: 'deepseek', name: 'DeepSeek', configured: true, isCustom: false, models: [] },
     { id: 'chatgpt', name: 'ChatGPT 套餐', configured: true, isCustom: false, models: [] },
-    { id: 'gateway', name: '自定义代理', configured: false, isCustom: true, models: [] },
+    { id: 'strata', name: 'Strata', configured: true, isCustom: true, api: strataConfig.api, models: [] },
   ]
   for (const [provider, ids] of [['openai', ['gpt-5.4-mini', 'gpt-5.4']], ['deepseek', ['DeepSeek V4 Flash']], ['chatgpt', ['GPT-5.4']]] as const) {
     providers.find(item => item.id === provider)!.models = ids.map(id => ({
-      id, name: id, api: 'openai-completions', baseUrl: 'https://example.test', isCustom: provider === 'openai', contextWindow: 1000, thinkingLevels: [],
+      id, name: id, api: 'openai-completions', baseUrl: 'https://example.test', isCustom: false, contextWindow: 1000, thinkingLevels: [],
     }))
   }
+  providers.at(-1)!.models = strataConfig.models!.map(model => ({ ...model, name: model.id, api: strataConfig.api!, baseUrl: strataConfig.baseUrl!,
+    isCustom: true, contextWindow: model.contextWindow!, thinkingLevels: getConfiguredThinkingLevels(model.thinkingLevelMap) }))
   const settings: AppSettingsState = {
-    themeId: 'ia-light', selectedModels: Object.fromEntries(providers.map(provider => [provider.id, provider.models.map(model => model.id)])),
-    auxiliaryModels: [{ provider: 'openai', model: 'gpt-5.4-mini' }, { provider: 'deepseek', model: 'DeepSeek V4 Flash' }, { provider: 'chatgpt', model: 'GPT-5.4' }],
+    themeId, defaultModel: 'Qwen4', defaultProvider: 'strata',
+    selectedModels: Object.fromEntries(providers.map(provider => [provider.id, provider.models.map(model => model.id)])),
+    auxiliaryModels: [{ provider: 'strata', model: 'Qwen4' }, { provider: 'deepseek', model: 'DeepSeek V4 Flash' }],
   }
-  window.electronAPI = { getModelCatalog: async () => providers } as ElectronAPI
+  window.electronAPI = { getModelCatalog: async () => providers, getModelConfig: async () => structuredClone(strataConfig) } as ElectronAPI
   const bodyStyle = document.body.getAttribute('style')
+  const previousTheme = document.documentElement.dataset.awThemeId
   document.body.removeAttribute('style')
   applyAppTheme(settings.themeId)
+  const tint = 'color-mix(in srgb, var(--aw-bg) 58%, transparent)'
+  const backgroundImage = background ? `linear-gradient(${tint}, ${tint}),
+    radial-gradient(ellipse at 12% 16%, #9293c3, transparent 65%),
+    radial-gradient(ellipse at 69% 80%, #a2a8c5, transparent 65%),
+    linear-gradient(120deg, #d7c9e2, #e8d4d8 55%, #c0c2dc)` : undefined
   const root = createRoot(document.getElementById('root')!)
-  flushSync(() => root.render(<ModelCatalogProvider root="ai-preview"><div className="app-shell" style={{ display: 'grid', gridTemplateColumns: '220px minmax(0, 1fr)', height: '100vh' }}>
+  flushSync(() => root.render(<ModelCatalogProvider root="ai-preview"><div className="app-shell" data-background={background || undefined}
+    style={{ display: 'grid', gridTemplateColumns: '220px minmax(0, 1fr)', gridTemplateRows: 'minmax(0, 1fr)', height: '100vh', backgroundImage }}>
     <aside className="aw-settings-sidebar p-4"><SettingsNavigation activeSectionId="ai" onSelect={() => {}} /></aside>
-    <div className="aw-settings-content"><AISection settings={settings} onPatch={() => {}} rootPath="ai-preview" /></div>
+    <div className="aw-settings-content h-full overflow-y-auto"><AISection settings={settings} onPatch={() => {}} rootPath="ai-preview" /></div>
   </div></ModelCatalogProvider>))
-  return () => { root.unmount(); if (bodyStyle) document.body.setAttribute('style', bodyStyle) }
+  return () => {
+    root.unmount()
+    applyAppTheme(previousTheme ?? 'ia-light')
+    if (bodyStyle) document.body.setAttribute('style', bodyStyle)
+  }
 }
 
 export async function verifyUsageProviders() {
@@ -125,7 +143,7 @@ export async function verifyModelCatalogPreload() {
   assert(requests.join(',') === 'local,refresh', 'Catalog did not preload before opening settings')
   for (let i = 0; i < 2; i++) {
     render('project-a', true)
-    assert(content().includes('project-a') && content().includes('密钥已保存'), 'Opening settings did not immediately show the saved connection')
+    assert(content().includes('project-a') && content().includes('已配置'), 'Opening settings did not immediately show the saved connection')
     flushSync(() => document.querySelector<HTMLButtonElement>('[aria-label="配置服务商 project-a"]')!.click())
     assert(document.querySelector('.aw-ai-service-detail')?.textContent?.includes('model-project-a'), 'The preloaded models did not reach the provider details')
     render('project-a', false)
@@ -240,7 +258,10 @@ export async function verifyPersistedChatModels() {
 }
 
 export async function verifyModelManagement() {
-  const configs: Record<string, ProviderConfiguration> = { custom: { baseUrl: 'https://example.test/v1', api: 'openai-completions', models: [{ id: 'writer', reasoning: true, input: ['text', 'image'], contextWindow: 32000, thinkingLevelMap: { off: null, low: 'low', high: 'high' } }] } }
+  const configs: Record<string, ProviderConfiguration> = { custom: { baseUrl: 'https://example.test/v1', api: 'openai-completions', models: [
+    { id: 'writer', reasoning: true, input: ['text', 'image'], contextWindow: 32000, thinkingLevelMap: { off: null, low: 'low', high: 'high' } },
+    { id: 'Qwen4' }, { id: 'Verre' },
+  ] } }
   let writes = 0
   const loggedErrors: string[] = []
   const deletedKeys: string[] = []
@@ -249,6 +270,7 @@ export async function verifyModelManagement() {
   let submittedKey = ''
   let allowDelete = true
   let failDelete = false
+  let failModelSave = false
   window.confirm = () => allowDelete
   let settings: AppSettingsState = { themeId: 'ia-light', defaultProvider: 'custom', defaultModel: 'writer' }
   let patch: (value: Partial<AppSettingsState>) => void
@@ -261,11 +283,17 @@ export async function verifyModelManagement() {
       { id: 'openai', name: 'OpenAI', configured: Boolean(savedKeys.openai), isCustom: false, models: [{ id: 'builtin', name: 'Builtin', api: 'openai-responses', baseUrl: 'https://example.test', isCustom: false, thinkingLevels: ['off', 'low'] }] },
       { id: 'deepseek', name: 'DeepSeek', configured: false, isCustom: false, models: [] },
       { id: 'google', name: 'Google', configured: true, isCustom: false, models: Array.from({ length: 40 }, (_, index) => ({ id: `gemini-model-${index}-${'long-model-id-'.repeat(8)}`, name: `Gemini ${index} ${'Long preview model name '.repeat(6)}`, api: 'google-generative-ai', baseUrl: `https://generativelanguage.googleapis.com/v1beta/${'long-path/'.repeat(8)}`, isCustom: false, thinkingLevels: ['low', 'high'] })) },
-      ...Object.entries(configs).map(([id, config]) => ({ id, name: id, configured: Boolean(savedKeys[id]), isCustom: true, models: (config.models ?? []).map(model => ({ id: model.id, name: model.name ?? model.id, api: model.api ?? config.api!, baseUrl: model.baseUrl ?? config.baseUrl!, isCustom: true, thinkingLevels: model.reasoning ? ['low', 'high'] : ['off'] })) })),
+      ...Object.entries(configs).map(([id, config]) => ({ id, name: id, api: config.api, configured: Boolean(savedKeys[id]), isCustom: true, models: (config.models ?? []).map(model => ({ id: model.id, name: model.name ?? model.id, api: model.api ?? config.api!, baseUrl: model.baseUrl ?? config.baseUrl!, isCustom: true, contextWindow: model.contextWindow ?? 128000, thinkingLevels: getConfiguredThinkingLevels(model.thinkingLevelMap) })) })),
       { id: 'chatgpt', name: 'ChatGPT 套餐', configured: chatGPT.accounts.some(account => account.id === chatGPT.activeAccountId && account.sharing), isCustom: false, models: chatGPT.accounts.some(account => account.id === chatGPT.activeAccountId && account.sharing) ? [{ id: 'plan-model', name: '套餐模型', api: 'openai-responses', baseUrl: 'https://api.openai.com/v1', contextWindow: 128000, isCustom: false, thinkingLevels: ['off', 'low'] }] : [] },
     ],
     getModelConfig: async (_root, provider) => structuredClone(configs[provider] ?? null),
-    updateModelConfig: async (_root, provider, config) => { if (!config && failDelete) throw new Error('Delete failed'); writes++; if (config) configs[provider] = structuredClone(config); else delete configs[provider] },
+    updateModelConfig: async (_root, provider, config) => {
+      if (!config && failDelete) throw new Error('Delete failed')
+      if (config && failModelSave) throw new Error('Model save failed')
+      writes++
+      if (config) configs[provider] = structuredClone(config)
+      else delete configs[provider]
+    },
     setApiKey: async (_root, provider, key) => {
       submittedKey = key
       if (failKeySave) return { ok: false, encrypted: false, error: '环境变量未设置' }
@@ -305,7 +333,7 @@ export async function verifyModelManagement() {
   }
   const details = () => document.querySelector<HTMLElement>('.aw-ai-service-detail')!
   const click = (label: string) => {
-    const button = [...(details() ?? document).querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === label || button.getAttribute('aria-label') === label || (button.getAttribute('role') === 'option' && button.textContent?.startsWith(label)))
+    const button = [...document.querySelectorAll<HTMLButtonElement>('button')].find(button => button.getClientRects().length && (button.textContent === label || button.getAttribute('aria-label') === label || (button.getAttribute('role') === 'option' && button.textContent?.startsWith(label))))
     assert(button && !button.disabled, `Missing enabled button ${label}`)
     flushSync(() => { button.focus(); button.click() })
   }
@@ -315,34 +343,49 @@ export async function verifyModelManagement() {
     flushSync(() => { button.focus(); button.click() })
   }
   const addProvider = (name: string) => { click('添加服务商'); click(name) }
-  const openKey = () => flushSync(() => document.querySelector<HTMLButtonElement>('.aw-ai-credential-toggle')!.click())
-  const closeDetails = () => click('返回')
+  const openKey = () => click('连接')
+  const escape = (element: Element) => flushSync(() => element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+  const closeDetails = () => escape(details().querySelector('h3')!)
+  const modelInput = (label: string) => details().querySelector<HTMLInputElement>(`.aw-ai-editor input[aria-label="${label}"]`)!
+  const openThinking = () => {
+    const section = details().querySelector<HTMLDetailsElement>('.aw-ai-thinking')!
+    if (!section.open) flushSync(() => section.querySelector('summary')!.click())
+    return section
+  }
+  const enabledLevels = () => [...details().querySelectorAll<HTMLInputElement>('.aw-ai-thinking [role="switch"]:checked')]
+    .map(input => input.getAttribute('aria-label')).join(',')
+  const toggleLevel = (label: string) => flushSync(() => modelInput(`${label} 可用`).click())
+  const editModel = async (id: string) => { click(`配置 ${id}`); await tick() }
+  const savedModel = (id: string) => configs.custom.models!.find(model => model.id === id)!
   flushSync(() => root.render(<ModelCatalogProvider root="project-a"><Harness /></ModelCatalogProvider>))
   await tick()
-  assert([...document.querySelectorAll('.aw-ai-settings-page section h3')].map(item => item.textContent).join(',') === '辅助模型,模型服务', 'The overview is not limited to the two design groups')
-  assert(!details() && !document.querySelector('input') && !document.querySelector('[aria-label="配置服务商 OpenAI"]'), 'The overview exposed an editor or an unconfigured built-in service')
+  assert([...document.querySelectorAll('.aw-ai-tabs button')].map(item => item.textContent).join(',') === '模型服务,辅助模型', 'AI settings did not expose the two project sections')
+  assert(details().textContent?.includes('writer') && !document.querySelector('[aria-label="配置服务商 OpenAI"]'), 'The wide service page did not open the default provider or exposed an unconfigured built-in service')
+  click('辅助模型')
+  assert(!details() && document.querySelector('[aria-label="添加辅助模型"]'), 'Auxiliary models did not get a dedicated workspace')
+  click('模型服务')
   openProvider('custom'); await tick()
   assert(details().textContent?.includes('writer'), 'Catalogue did not reach the provider details')
-  assert(!details().querySelector('input') && !document.getElementById('root')!.inert && !document.querySelector('.aw-dialog-backdrop'), 'Provider details must remain in the settings page with fields closed')
+  assert(!details().querySelector('.aw-ai-editor, .aw-key-input') && !document.getElementById('root')!.inert && !document.querySelector('.aw-dialog-backdrop'), 'Provider details must remain in the settings page with fields closed')
   assert(details().querySelector('h3') === document.activeElement, 'Opening a provider did not focus the detail heading')
   openProvider('Google'); await tick()
-  assert(details().querySelector('h3')?.textContent === 'Google' && document.querySelector('[data-selected="true"]')?.textContent?.includes('Google'), 'Switching providers did not update the adjacent details or selected row')
+  assert(details().querySelector('h3')?.textContent === 'Google' && document.querySelector('.aw-ai-service-button[aria-current="true"]')?.textContent?.includes('Google'), 'Switching providers did not update the adjacent details or selected row')
   openProvider('custom')
   openKey()
-  assert(details().textContent?.includes('密钥以明文保存在项目 .Qings/.llm.yaml'), 'Plaintext storage location is missing')
+  assert(!details().textContent?.includes('.Qings/.llm.yaml'), 'API key settings displayed a storage location reminder')
   const keyInput = () => document.querySelector<HTMLInputElement>('.aw-key-input input')!
   assert(keyInput().value === '', 'Default reference replaced a saved key mask')
   click('读取'); await tick()
   assert(keyInput().value === 'existing-custom-key', 'Saved key could not be read')
-  openKey()
-  assert(!keyInput(), 'Collapsing the credential editor kept the revealed key mounted')
+  click('模型')
+  assert(!keyInput(), 'Leaving the connection tab kept the revealed key mounted')
   openKey()
   assert(keyInput().type === 'password' && keyInput().value === '', 'Reopening credentials did not restore the mask')
   click('读取'); await tick()
   click('隐藏'); await tick()
   assert(keyInput().value === '', 'Hiding a saved key must restore the mask')
-  flushSync(() => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
-  assert(!details() && document.activeElement?.getAttribute('aria-label') === '配置服务商 custom', 'Escape did not return to the list and restore focus')
+  escape(document.activeElement!)
+  assert(document.activeElement?.getAttribute('aria-label') === '配置服务商 custom', 'Escape did not restore the provider selection focus')
   addProvider('OpenAI'); openKey()
   await tick()
   assert(keyInput().value === '$OPENAI_API_KEY', 'Missing key did not receive the uppercase provider reference')
@@ -360,6 +403,7 @@ export async function verifyModelManagement() {
   click('清除'); await tick()
   assert(keyInput().value === '$OPENAI_API_KEY' && !savedKeys.openai, 'Clearing a key did not restore the editable default')
   assert(deletedKeys.shift() === 'openai', 'Clear removed another provider key')
+  click('模型')
   assert(document.querySelector<HTMLButtonElement>('[role="checkbox"]')?.disabled, 'Models without saved keys must not be selectable')
   assert(!document.body.textContent?.includes('Temperature') && !document.body.textContent?.includes('生成参数'), 'Temperature controls survived')
   assert(!document.querySelector('input[type="range"]'), 'Sampling slider survived')
@@ -368,6 +412,10 @@ export async function verifyModelManagement() {
   assert(keyInput().value === '$DEEPSEEK_API_KEY', 'Switching providers did not replace the previous default reference')
   closeDetails(); openProvider('Google'); openKey(); await tick()
   assert(keyInput().value === '', 'Switching to a saved provider retained the previous default reference')
+  click('模型')
+  input('input[aria-label="搜索模型"]', 'gemini-model-39-')
+  assert(details().querySelectorAll('.aw-ai-model-card').length === 1 && details().textContent?.includes('Gemini 39'), 'Model search did not match IDs')
+  input('input[aria-label="搜索模型"]', '')
   const list = document.querySelector<HTMLElement>('[aria-label="模型列表"]')!
   const initialHeight = list.getBoundingClientRect().height
   for (const width of ['', '360px']) {
@@ -403,12 +451,77 @@ export async function verifyModelManagement() {
   assert(!document.querySelector('[aria-label="思考强度"]'), 'Reasoning configuration is not separate from the scroll region')
   assert(!document.body.textContent?.includes('Pi'), 'Internal Pi hints remain visible')
   openProvider('custom'); await tick()
-  click('配置 writer'); await tick()
+  await editModel('Qwen4')
+  assert(!details().querySelector('[aria-label="模型列表"]')?.getClientRects().length && document.activeElement === modelInput('模型 ID'), 'Editor must take over the model area and focus the form')
+  assert(modelInput('上下文窗口').value === '' && modelInput('最大输出').value === '', 'Inherited limits appeared as explicit settings')
+  click('模型 API 类型')
+  const apiPicker = () => details().querySelector<HTMLButtonElement>('[role="combobox"][aria-label="模型 API 类型"]')!
+  assert(apiPicker().textContent?.includes('继承服务商') && apiPicker().getAttribute('aria-expanded') === 'true', 'The API picker did not open on its inherited option')
+  escape(apiPicker())
+  assert(!!modelInput('模型 ID') && apiPicker().getAttribute('aria-expanded') === 'false' && document.activeElement === apiPicker(), 'Escape from the API picker closed the editor or lost focus')
+  input('input[aria-label="上下文窗口"]', '0')
+  click('保存模型'); await tick()
+  assert(!Object.hasOwn(savedModel('Qwen4'), 'contextWindow') && !!modelInput('模型 ID'), 'Zero window was saved or closed the form')
+  input('input[aria-label="上下文窗口"]', '262144')
+  failModelSave = true
+  click('保存模型'); await tick()
+  assert(modelInput('上下文窗口').value === '262144' && !Object.hasOwn(savedModel('Qwen4'), 'contextWindow'), 'Failed save lost the window draft or incorrectly changed storage')
+  openKey(); click('模型')
+  assert(modelInput('上下文窗口').value === '262144', 'Visiting the connection settings lost the model draft')
+  failModelSave = false
+  click('保存模型'); await tick()
+  assert(savedModel('Qwen4').contextWindow === 262144 && !Object.hasOwn(savedModel('Qwen4'), 'maxTokens'), 'Saving one capacity field materialized a default in the other')
+  await editModel('Verre')
+  click('模型 API 类型'); click('openai-responses')
+  input('input[aria-label="上下文窗口"]', '65536')
+  input('input[aria-label="最大输出"]', '8192')
+  click('保存模型'); await tick()
+  await editModel('Verre')
+  assert(modelInput('上下文窗口').value === '65536' && modelInput('最大输出').value === '8192', 'Verre limits were not restored from configuration')
+  assert(apiPicker().textContent?.includes('openai-responses') && savedModel('Verre').api === 'openai-responses', 'The explicit API choice was not stored and restored')
+  escape(modelInput('模型 ID'))
+  assert(document.activeElement?.getAttribute('aria-label') === '配置 Verre' && !modelInput('模型 ID'), 'Closing the model editor did not restore focus to the model list')
+  await editModel('Qwen4')
+  assert(modelInput('上下文窗口').value === '262144' && modelInput('最大输出').value === '', 'The first model adopted the second model’s capacity')
+  input('input[aria-label="上下文窗口"]', '')
+  const thinking = openThinking()
+  assert(!thinking.querySelector('[aria-label="思考能力"]'), 'The redundant capability selector is still present')
+  assert(thinking.querySelectorAll('[role="switch"]').length === 7 && enabledLevels() === '' && modelInput('低 请求值').disabled,
+    'Every unconfigured thinking level must start off with its value disabled')
+  for (const label of ['关闭', '低', '高', '超高']) toggleLevel(label)
+  assert(modelInput('低 请求值').placeholder === 'low' && !modelInput('低 请求值').disabled, 'Enabling a level did not reveal its request value')
+  for (const [level, value] of [['关闭', 'off'], ['高', 'high'], ['超高', ' xhigh ']]) input(`input[aria-label="${level} 请求值"]`, value)
+  click('保存模型'); await tick()
+  assert(!Object.hasOwn(savedModel('Qwen4'), 'contextWindow') && savedModel('Verre').contextWindow === 65536, 'Clearing one model removed another model’s limits')
+  assert(!Object.hasOwn(savedModel('Qwen4'), 'reasoning') && JSON.stringify(savedModel('Qwen4').thinkingLevelMap) === '{"off":"off","low":"","high":"high","xhigh":"xhigh"}',
+    'Saving must store only the explicitly enabled levels, including a blank request value')
+  await editModel('Qwen4')
+  assert(modelInput('上下文窗口').value === '' && modelInput('超高 请求值').value === 'xhigh' && modelInput('中 请求值').disabled,
+    'Configuration did not restore cleared limits and explicit thinking values')
+  assert(enabledLevels() === '关闭 可用,低 可用,高 可用,超高 可用' && modelInput('低 请求值').value === '', 'Reopening changed which levels were enabled')
+  input('input[aria-label="高 请求值"]', '')
+  toggleLevel('超高')
+  assert(modelInput('超高 请求值').disabled, 'Turning off a level left its request value editable')
+  click('保存模型'); await tick()
+  assert(savedModel('Qwen4').thinkingLevelMap?.high === '' && !Object.hasOwn(savedModel('Qwen4').thinkingLevelMap!, 'xhigh'),
+    'Clearing a request value and turning off a level were not saved independently')
+  await editModel('Qwen4')
+  for (const label of ['关闭', '低', '高']) toggleLevel(label)
+  click('保存模型'); await tick()
+  assert(!Object.hasOwn(savedModel('Qwen4'), 'thinkingLevelMap'), 'Disabling the final level kept the old mapping')
+  await editModel('Qwen4')
+  openThinking()
+  assert(enabledLevels() === '', 'Reopening a model with every level disabled exposed thinking options')
+  click('取消')
+
+  await editModel('writer')
+  assert(enabledLevels() === '低 可用,高 可用', 'An existing explicit mapping did not reopen with the chosen levels only')
   assert(!document.body.textContent?.includes('高级模型能力配置') && !document.querySelector('textarea'), 'Advanced model JSON editor remains in settings')
   assert(document.querySelector<HTMLInputElement>('input[aria-label="请求地址"]')!.value === '', 'Editing materialized the inherited provider URL')
-  input('input[placeholder^="输入模型 ID"]', 'writer-edited')
+  input('input[aria-label="模型 ID"]', 'writer-edited')
   click('保存模型'); await tick()
-  assert(configs.custom.models!.some(model => model.id === 'writer-edited' && model.contextWindow === 32000), 'GUI save did not retain metadata')
+  assert(savedModel('writer-edited').contextWindow === 32000 && JSON.stringify(savedModel('writer-edited').input) === '["text","image"]', 'GUI save did not retain metadata')
+  assert(!Object.hasOwn(savedModel('writer-edited'), 'api'), 'Editing materialized the inherited API')
   assert(!Object.hasOwn(configs.custom.models!.find(model => model.id === 'writer-edited')!, 'baseUrl'), 'Blank model URL must be omitted before IPC')
   assert(settings.defaultModel === 'writer-edited' && settings.defaultProvider === 'custom', 'Selection is not provider/id')
   click('配置 writer-edited'); await tick()
@@ -420,7 +533,7 @@ export async function verifyModelManagement() {
   click('保存模型'); await tick()
   assert(!Object.hasOwn(configs.custom.models!.find(model => model.id === 'writer-edited')!, 'baseUrl'), 'Clearing model URL retained the previous or advanced metadata override')
   click('添加模型')
-  input('input[placeholder^="输入模型 ID"]', 'inherited-model')
+  input('input[aria-label="模型 ID"]', 'inherited-model')
   click('保存模型'); await tick()
   assert(configs.custom.models!.find(model => model.id === 'inherited-model')!.contextWindow === undefined, 'New model inherited capabilities from a previous edit')
   assert(!Object.hasOwn(configs.custom.models!.find(model => model.id === 'inherited-model')!, 'baseUrl'), 'Adding with a blank URL sent an undefined field')
@@ -437,20 +550,20 @@ export async function verifyModelManagement() {
   assert(groups[0].nextElementSibling?.querySelector('[role="option"]')?.textContent?.includes('ChatGPT 套餐'), 'ChatGPT must appear in the subscription group')
   assert(!providerMenu.textContent?.includes('Google'), 'Configured providers should be managed from the overview')
   click('创建自定义服务商'); await tick()
-  input('input[placeholder="服务商 ID（小写字母）"]', 'new-provider')
+  input('input[aria-label="服务商 ID"]', 'new-provider')
   input('input[placeholder="https://example.com/v1"]', 'https://new.example.test/v1')
   click('创建'); await tick()
   assert(configs['new-provider']?.baseUrl === 'https://new.example.test/v1', 'Create did not use native provider config')
   assert(details().querySelector('h3')?.textContent === 'new-provider', 'Async catalogue refresh lost provider selection')
   openKey()
   assert(keyInput().value === '$NEW_PROVIDER_API_KEY', 'Custom provider reference did not normalize punctuation')
-  assert(writes === 6, 'Unexpected model configuration mutations')
+  const beforeDeletion = writes
   closeDetails()
   assert(document.querySelector('[aria-label="配置服务商 new-provider"]')?.closest('li')?.textContent?.includes('未配置密钥'), 'Unconfigured custom providers are hidden from the overview')
-  openProvider('custom')
+  openProvider('custom'); openKey()
   allowDelete = false
   click('删除服务商'); await tick()
-  assert(configs.custom && settings.defaultProvider === 'new-provider' && writes === 6, 'Cancelled deletion changed configuration or selection')
+  assert(configs.custom && settings.defaultProvider === 'new-provider' && writes === beforeDeletion, 'Cancelled deletion changed configuration or selection')
   allowDelete = true
   failDelete = true
   click('删除服务商'); await tick()
@@ -458,21 +571,23 @@ export async function verifyModelManagement() {
   failDelete = false
   click('删除服务商'); await tick()
   assert(!configs.custom && settings.defaultProvider === 'new-provider' && settings.defaultModel === '', 'Deleting another provider changed the current selection')
-  assert(!details(), 'Deleting the open provider did not dismiss its details')
-  openProvider('new-provider'); click('添加模型')
-  input('input[placeholder^="输入模型 ID"]', 'stale-draft')
+  assert(!details().textContent?.includes('existing-custom-key') && details().querySelector('h3')?.textContent !== 'custom', 'Deleting the open provider did not dismiss its settings')
+  openProvider('new-provider'); click('模型'); click('添加模型')
+  input('input[aria-label="模型 ID"]', 'stale-draft')
+  openKey()
   click('删除服务商'); await tick()
   assert(!configs['new-provider'] && String(settings.defaultProvider) === 'openai' && String(settings.defaultModel) === 'builtin', 'Deleting the active provider did not select the fallback provider and model')
-  assert(!details(), 'Deleted provider remained open')
+  assert(details().querySelector('h3')?.textContent !== 'new-provider', 'Deleted provider remained open')
   assert(!document.querySelector('[aria-label="配置服务商 new-provider"]'), 'Deleted provider remained in the overview')
-  addProvider('OpenAI'); click('添加模型')
-  assert(document.querySelector<HTMLInputElement>('input[placeholder^="输入模型 ID"]')!.value === '', 'Deleted provider model draft leaked to the next provider')
+  addProvider('OpenAI'); click('模型'); click('添加模型')
+  assert(modelInput('模型 ID').value === '', 'Deleted provider model draft leaked to the next provider')
+  click('取消'); openKey()
   assert(deletedKeys.join(',') === 'custom,new-provider', 'Deletion did not clean up the targeted provider credentials')
   assert(!details().textContent?.includes('删除服务商'), 'Deleting a built-in provider was offered')
   assert(!document.body.textContent?.includes('测试当前模型'), 'Connection test remains visible')
   closeDetails(); addProvider('ChatGPT 套餐'); await tick()
   assert(document.body.textContent?.includes('Continue with ChatGPT'), 'ChatGPT sign-in is missing')
-  assert(!document.querySelector('input[placeholder^="输入 API Key"]') && !document.querySelector('input[placeholder^="输入模型 ID"]'), 'ChatGPT must not offer key or endpoint overrides')
+  assert(!document.querySelector('.aw-key-input') && !document.querySelector('input[aria-label="模型 ID"]'), 'ChatGPT must not offer key or endpoint overrides')
   click('Continue with ChatGPT'); await tick(); await tick()
   assert(document.body.textContent?.includes('已连接 · 已启用 ChatGPT 套餐用量'), 'Sign-in did not display granted plan usage')
   assert(document.querySelector('[aria-label="已启用 ChatGPT 套餐"]'), 'First sign-in must confirm plan usage')
@@ -494,8 +609,10 @@ export async function verifyModelManagement() {
   assert(selectedAccounts.at(-1) === 'account-1', 'Keyboard selection did not restore the selected account')
   accountKey('Enter'); await tick(); accountKey('Escape'); await tick()
   assert(accountPicker().getAttribute('aria-expanded') === 'false' && document.activeElement === accountPicker(), 'Escape must close the account picker and return focus')
-  click('套餐模型'); await tick()
+  click('模型'); click('套餐模型'); await tick()
   assert(settings.selectedModels?.chatgpt?.includes('plan-model'), 'Account model was not selectable for chat')
+  assert(![...details().querySelectorAll('button')].some(button => button.textContent === '添加模型'), 'ChatGPT model workspace exposed custom endpoint controls')
+  click('账号'); await tick()
   click('管理 ChatGPT 用量'); await tick()
   assert(usageOpened === 1, 'Usage action did not reach the trusted bridge')
   click('退出登录'); await tick()
@@ -506,6 +623,8 @@ export async function verifyModelManagement() {
   click('Continue with ChatGPT'); await tick()
   assert(document.body.textContent?.includes('等待浏览器授权'), 'Pending sign-in is not visible')
   assert(accountPicker().disabled, 'Pending sign-in must prevent switching accounts')
+  click('模型'); click('账号')
+  assert(accountPicker().disabled, 'Visiting the model list reset a pending authorization')
   click('取消登录'); await tick()
   assert(document.body.textContent?.includes('登录已取消'), 'Cancelled sign-in did not recover')
   holdLogin = false

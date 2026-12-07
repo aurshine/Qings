@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import { Compile } from 'typebox/compile'
-import type { ProviderConfiguration } from '../../shared/model-configuration'
+import { getConfiguredThinkingLevels, type ModelConfiguration, type ProviderConfiguration } from '../../shared/model-configuration'
+import { REASONING_EFFORTS } from '../../shared/model-catalog'
 import { writeBinaryFileAtomic } from '../desktop/atomic-write'
 import { CHATGPT_PROVIDER_ID } from '../../shared/chatgpt'
 
@@ -53,11 +54,23 @@ export async function updateModelConfig(root: string, provider: string, config: 
   })
 }
 
+function preparePiModel(model: ModelConfiguration): ModelConfiguration {
+  const enabled = getConfiguredThinkingLevels(model.thinkingLevelMap)
+  // Pi treats omitted levels as available. Complete the map before loading the model.
+  const thinkingLevelMap = Object.fromEntries(REASONING_EFFORTS.map(level => [level,
+    enabled.includes(level) ? model.thinkingLevelMap?.[level]?.trim() || level : null,
+  ]))
+  return { ...model, reasoning: enabled.length > 0, thinkingLevelMap }
+}
+
 /** Pi loads model definitions from a path, including during catalog refresh. */
 export async function preparePiModelConfig(root: string): Promise<{ file: string; providers: Record<string, ProviderConfiguration> }> {
   const providers = await readModelConfig(root)
   const file = piConfigPath(root, 'models-runtime.json')
-  const content = JSON.stringify({ providers })
+  const piProviders = Object.fromEntries(Object.entries(providers).map(([id, provider]) => [
+    id, provider.models?.length ? { ...provider, models: provider.models.map(preparePiModel) } : provider,
+  ]))
+  const content = JSON.stringify({ providers: piProviders })
   if (!fs.existsSync(file) || fs.statSync(file).size !== Buffer.byteLength(content) || fs.readFileSync(file, 'utf8') !== content) {
     await writeBinaryFileAtomic(file, Buffer.from(content))
   }

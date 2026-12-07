@@ -50,7 +50,7 @@ flowchart LR
 | `src/renderer/src/features/editor/BackstageReader.tsx` | 正文伴随面板中的企划导航，按选中项读取单篇企划或目录正文 |
 | `src/renderer/src/features/skills/index.ts` | SkillExplorer、SkillWorkspace 和 useSkillManagement 提供 Skill 列表、创建、默认正文阅读、资料切换、编辑及保存刷新。列表刷新按钮负责确认并触发内置 Skill 更新，资源变更事件驱动列表与文件重读 |
 | `src/renderer/src/features/chat/index.ts` | ChatExplorer、ChatDialog 和 useChatNavigation 提供会话选择与写作助手。聊天输入通过 `ElectronAPI.listResourceDirectory(path, projectRef)` 补全 VFS 路径。`mentionResolver.ts` 将工作台交接的选区及来源路径嵌入本轮输入。`MentionInput.tsx` 将系统粘贴事件中的图片加入附件，从会话与草稿投影聊天专用目录 `@/images`，并插入带资产 ID 的图片引用。待发图片和历史消息共用 `ChatImagePreview.tsx`。`chat-turn-context.ts` 准备本轮图片和选区。`src/renderer/src/features/chat/lifecycle.ts` 提供等待或停止该项目聊天的生命周期入口 |
-| `src/renderer/src/features/settings/index.ts` | SettingsNavigation、AppSettings 和 AppUpdateNotice 提供设置导航、项目外观、模型、用量与更新入口。`AISection.tsx` 在同一设置页内组合辅助模型、模型服务列表和单个服务商详情。模型目录由 `src/renderer/src/modelProviders.tsx` 向设置与聊天共享 |
+| `src/renderer/src/features/settings/index.ts` | SettingsNavigation、AppSettings 和 AppUpdateNotice 提供设置导航、项目外观、模型、用量与更新入口。`AISection.tsx` 管理模型服务和辅助模型两个页签。服务商详情通过 `ProviderModelsPanel.tsx` 管理模型列表与参数编辑。模型目录由 `src/renderer/src/modelProviders.tsx` 向设置与聊天共享 |
 
 `src/renderer/src/App.tsx` 组合页面与侧栏。`src/renderer/src/workbench/` 协调项目退休、窗口关闭和选区交给助手。功能间协作使用工作台回调或明确的只读入口。主题 ID 和定义以 `src/shared/app-themes.ts` 为准，项目存储用它校验外观偏好。设置页将背景上传与清除交给 `useProjectAppearance`，保存新背景后由渲染进程的 Worker 返回匹配的内置主题 ID。工作台用 `useAppTheme` 将主题应用到文档根元素，公共控件、Markdown 和弹层继承同一组变量。文件对比通过 Monaco 适配器读取同一主题。[主题与公共界面](qings-theme-design.md)
 

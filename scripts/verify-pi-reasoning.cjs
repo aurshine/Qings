@@ -17,11 +17,17 @@ async function main() {
     let catalog = await runtime.getModelCatalog(root)
     for (const provider of catalog) for (const model of provider.models) assert.deepEqual(model.thinkingLevels, getSupportedThinkingLevels(pi.getModel(provider.id, model.id)))
     await runtime.updateModelConfig(root, 'custom', { api: 'openai-completions', baseUrl: 'https://example.test/v1', models: [
-      { id: 'explicit', reasoning: true, thinkingLevelMap: { off: null, minimal: null, low: 'low', medium: null, high: 'high', xhigh: null, max: null } }, { id: 'unknown' },
+      { id: 'explicit', thinkingLevelMap: { low: 'low', high: 'high' } },
+      { id: 'unknown' }, { id: 'previously-implicit', reasoning: true },
+      { id: 'off-only', thinkingLevelMap: { off: 'none' } }, { id: 'default-value', thinkingLevelMap: { xhigh: '' } },
     ] })
     catalog = await runtime.getModelCatalog(root)
-    assert.deepEqual(catalog.find(provider => provider.id === 'custom').models.find(model => model.id === 'explicit').thinkingLevels, ['low', 'high'])
-    assert.deepEqual(catalog.find(provider => provider.id === 'custom').models.find(model => model.id === 'unknown').thinkingLevels, ['off'])
+    const levelsFor = id => catalog.find(provider => provider.id === 'custom').models.find(model => model.id === id).thinkingLevels
+    assert.deepEqual(levelsFor('unknown'), [], 'A new custom model must not expose an implicit off level')
+    assert.deepEqual(levelsFor('previously-implicit'), [], 'A legacy capability flag must not enable unconfigured levels')
+    assert.deepEqual(levelsFor('explicit'), ['low', 'high'], 'Only mapped levels are available')
+    assert.deepEqual(levelsFor('off-only'), ['off'], 'Explicit off is a valid standalone choice')
+    assert.deepEqual(levelsFor('default-value'), ['xhigh'], 'An enabled level with a blank request value must remain available')
     let settings = { defaultProvider: 'custom', defaultModel: 'explicit', modelThinkingLevels: {}, selectedModels: { custom: ['explicit'], other: [] } }
     settings.modelThinkingLevels = withModelReasoningSetting(settings, 'custom', 'explicit', 'high')
     settings.modelThinkingLevels = withModelReasoningSetting(settings, 'other', 'explicit', 'low')
