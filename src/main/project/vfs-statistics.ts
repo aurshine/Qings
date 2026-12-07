@@ -3,7 +3,7 @@ import workerPath from './search/resource-text-worker.ts?modulePath'
 import { sha256Hex } from '../desktop/content-hash'
 import type { ProjectWritingStatistics } from '../../shared/manuscript'
 import { getProjectVfs, isDocumentAddress, partitionOf } from './project-vfs'
-import { VfsError } from './vfs'
+import { VfsError, type ResourceTransaction } from './vfs'
 
 const CACHE_LIMIT = 4096
 type Count = { digest: string; value: number }
@@ -38,8 +38,9 @@ async function calculate(root: string, cache: Map<string, Count>, signal: AbortS
     return await pool.query('/fiction', async tx => {
       const files: Record<string, number> = {}
       let total = 0
-      for await (const entry of tx.walk('/fiction')) {
-        if (entry.kind !== 'file' || (selected && !selected.has(entry.path))) continue
+      const entries = selected ? selectedSnapshots(tx, selected) : tx.walk('/fiction')
+      for await (const entry of entries) {
+        if (entry.kind !== 'file') continue
         const digest = sha256Hex(entry.content)
         let count = cache.get(entry.path)
         if (count?.digest !== digest) {
@@ -56,6 +57,13 @@ async function calculate(root: string, cache: Map<string, Count>, signal: AbortS
     }, signal)
   } finally {
     await worker?.terminate()
+  }
+}
+
+async function* selectedSnapshots(tx: Pick<ResourceTransaction, 'peek'>, addresses: ReadonlySet<string>) {
+  for (const address of addresses) {
+    const entry = await tx.peek(address)
+    if (entry) yield entry
   }
 }
 

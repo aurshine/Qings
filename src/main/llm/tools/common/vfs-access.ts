@@ -1,5 +1,5 @@
-import { changeResources, getProjectVfs, partitionOf, PARTITIONS } from '../../../project/project-vfs'
-import { segments, VfsError, type ResourceTransaction } from '../../../project/vfs'
+import { changeResources, getProjectVfs, partitionOf } from '../../../project/project-vfs'
+import { PARTITIONS, segments, VfsError, type ResourceTransaction } from '../../../project/vfs'
 import { canAccessResource } from '../../runtime/runtime-config'
 import type { AiToolExecutionContext } from './tool-context'
 

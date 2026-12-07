@@ -385,7 +385,7 @@ async function main() {
   const layoutText = ('用于验证正文换行和滚动条位置。'.repeat(12) + '\n').repeat(24)
   assert.equal((await run('window.electronAPI.createFile("/fiction", "第一章.md", ' + input + ')')).success, true)
   const vfs = await services.getProjectVfs(root)
-  await vfs.edit(address, header + layoutText)
+  await vfs.transaction(address, tx => tx.edit(address, header + layoutText))
   await until("Boolean(document.querySelector('[role=treeitem][aria-label=\"第一章.md\"]'))")
   await run("document.querySelector('[role=treeitem][aria-label=\"第一章.md\"]').click()")
   await until(`(${editor})?.state.sliceDoc() === ${JSON.stringify(layoutText)}`)
@@ -496,7 +496,7 @@ async function main() {
   assert.equal((await run('window.electronAPI.createFile("/fiction", "附录.md", ' + input + ')')).success, true)
   const appendix = '/fiction/附录.md'
   const appendixBody = '附录首行\n' + ('这是一段很长的前缀'.repeat(14) + '附录命中\n').repeat(24)
-  await vfs.edit(appendix, appendixBody)
+  await vfs.transaction(appendix, tx => tx.edit(appendix, appendixBody))
   await openSearch()
   await setSearch('第二行保留')
   await until(`${searchHit(address)}?.querySelector('mark')?.textContent === '第二行保留' && !${searchHit(address)}.disabled`)
@@ -589,6 +589,7 @@ async function main() {
   assert.equal(await run(`getComputedStyle(${fileRow('拖放验证卷')}.parentElement, '::after').bottom`), '0px')
   await drag('拖放验证卷', 'drop', 0.98)
   await until(`${fileRow('拖放验证卷')}.parentElement.nextElementSibling?.firstElementChild?.dataset.treePath === '${appendix}'`)
+  await until(`${fileRow('附录.md')}.draggable`)
   await run('window.__fileTreeDrag = new DataTransfer()')
   await drag('附录.md', 'dragstart')
   await drag('收纳验证卷', 'dragover', 0.5)
@@ -806,6 +807,28 @@ async function main() {
 
   await run(button('文稿') + '.click()')
   await until('(' + editor + ')?.state.sliceDoc() === ' + JSON.stringify(mature))
+  const activeFile = path.join(root, '第一章.md')
+  const savedRaw = fs.readFileSync(activeFile, 'utf8')
+  const externalBody = '外部编辑器保存的版本'
+  fs.writeFileSync(activeFile, savedRaw.slice(0, -mature.length) + externalBody)
+  await run("window.dispatchEvent(new Event('focus'))")
+  await until('(' + editor + ')?.state.sliceDoc() === ' + JSON.stringify(externalBody))
+
+  const descriptor = path.join(root, '.directory.md')
+  const savedDescriptor = fs.readFileSync(descriptor, 'utf8')
+  const remaining = (await vfs.listDirectory('/fiction')).filter(child => child.name !== '第一章.md')
+  const authorDraft = externalBody + '\n作者尚未保存的输入'
+  await run('(() => { const view = ' + editor + '; view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: ' + JSON.stringify(authorDraft) + ' } }) })()')
+  fs.writeFileSync(descriptor, '---\nchildren: ' + JSON.stringify(remaining) + '\n---\n')
+  await run("window.dispatchEvent(new Event('focus'))")
+  await until("Boolean(document.querySelector('.writing-conflict')) && (" + editor + ')?.state.sliceDoc() === ' + JSON.stringify(authorDraft))
+  await until('window.electronAPI.readManuscriptDraft(' + JSON.stringify(address) + ', ' + input + ').then(draft => draft?.content === ' + JSON.stringify(authorDraft) + ')')
+  assert.equal(fs.readFileSync(activeFile, 'utf8'), savedRaw.slice(0, -mature.length) + externalBody)
+  fs.writeFileSync(descriptor, savedDescriptor)
+  fs.writeFileSync(activeFile, savedRaw)
+  await run(button('使用磁盘内容（放弃我的修改）') + '.click()')
+  await until("!document.querySelector('.writing-conflict') && (" + editor + ')?.state.sliceDoc() === ' + JSON.stringify(mature))
+
   const write = services.createProjectTools({
     rootPath: root,
     resourceAccess: { workspace: 'write' },

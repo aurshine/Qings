@@ -2,7 +2,7 @@ import { dialog } from 'electron'
 import { readDocumentDraft, saveDocumentDraft } from '../project/editor-draft-store'
 import { completeWindowClose, handleTrustedIpc } from '../desktop/window'
 import { requireOpenedProjectPath, projectSnapshot } from '../desktop/project-context'
-import { getManuscriptSignature, readManuscript, saveManuscript, saveManuscriptCopy, searchManuscripts } from '../project/manuscript-service'
+import { readManuscript, refreshManuscript, saveManuscript, saveManuscriptCopy, searchManuscripts } from '../project/manuscript-service'
 import { getProjectWritingStatistics } from '../project/vfs-statistics'
 import { drainProjectResources } from '../project/project-lifecycle'
 import { appUpdate } from '../desktop/app-update'
@@ -10,11 +10,11 @@ import { hasRunningChats } from '../llm/conversation'
 import { publishResourceMutation } from './publish-resource-mutation'
 
 export function registerManuscriptHandlers(): void {
-  handleTrustedIpc('manuscript:read', async (_event, address: string, ref: string) => {
+  handleTrustedIpc('manuscript:read', async (_event, address: string, ref: string, knownDigest?: string) => {
     const root = requireOpenedProjectPath(ref)
-    return projectSnapshot(ref, address, await readManuscript(root, address))
+    const value = knownDigest === undefined ? await readManuscript(root, address) : await refreshManuscript(root, address, knownDigest)
+    return projectSnapshot(ref, address, value)
   })
-  handleTrustedIpc('manuscript:signature', (_event, address, ref: string) => getManuscriptSignature(requireOpenedProjectPath(ref), address))
   handleTrustedIpc('manuscript:save', async (event, input) => {
     const root = requireOpenedProjectPath(input.rootPath)
     const value = publishResourceMutation(event, input.rootPath, await saveManuscript(root, input.path, input.content, input.digest))

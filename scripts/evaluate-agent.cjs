@@ -80,7 +80,7 @@ async function main() {
       fs.writeFileSync(path.join(templates, 'prompts/main-agent.md'), prompt)
       runtime.initPromptLoader(templates)
       const pool = await runtime.getProjectVfs(root)
-      await pool.mutate('/fiction', async tx => {
+      await pool.transaction('/fiction', async tx => {
         for (const [name, content] of Object.entries(item.fiction ?? {})) {
           assert.ok(/^[\w-]+\.md$/.test(name), 'Fixture manuscript must be a root Markdown filename')
           const address = '/fiction/' + name

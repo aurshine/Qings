@@ -147,10 +147,13 @@ async function main() {
   const { getProjectVfs } = require('../src/main/project/project-vfs.ts')
   const manuscriptPath = path.join(root, 'capacity.md')
   const vfs = await getProjectVfs(root)
-  await vfs.mutate('/fiction', tx => tx.declare('/fiction/capacity.md', 'file'))
-  await vfs.edit('/fiction/capacity.md', content)
-  assert.equal((await vfs.read('/fiction/capacity.md', 1, -1)).text, content)
-  await assert.rejects(vfs.edit('/fiction/capacity.md', 'x'.repeat(MAX_MANUSCRIPT_BYTES + 1)), error => error.code === 'INVALID_FORMAT')
+  const address = '/fiction/capacity.md'
+  await vfs.transaction(address, async tx => {
+    await tx.declare(address, 'file')
+    await tx.edit(address, content)
+  })
+  assert.equal((await vfs.read(address, 1, -1)).text, content)
+  await assert.rejects(vfs.transaction(address, tx => tx.edit(address, 'x'.repeat(MAX_MANUSCRIPT_BYTES + 1))), error => error.code === 'INVALID_FORMAT')
   assert.equal(fs.statSync(manuscriptPath).size, MAX_MANUSCRIPT_BYTES)
   const before = readDocumentDraft(root, '/fiction/capacity.md')
   const atomic = require('write-file-atomic'), original = atomic.sync

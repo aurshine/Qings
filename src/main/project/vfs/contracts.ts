@@ -10,7 +10,6 @@ export interface ReadResult {
   pagination: Pagination | null
   diagnostics: Diagnostic[]
 }
-export interface MutationResult { path: string; diagnostics: Diagnostic[] }
 export interface Snapshot {
   path: string
   kind: ResourceKind
@@ -37,19 +36,11 @@ export class VfsError extends Error {
   }
 }
 
-export interface MountHooks {
-  prepare_read_hook?: (path: string, raw: string) => void | Promise<void>
-  after_read_hook?: (path: string, raw: string) => void | Promise<void>
-  prepare_edit_hook?: (path: string, before: string, candidate: string) => void | Promise<void>
-  after_edit_hook?: (path: string, before: string, current: string) => void | Promise<void>
-}
-
 export interface VfsOptions {
   commit(changes: readonly Change[]): Promise<void>
-  checkReady?(): void
-  log?(error: unknown, path: string, phase: 'read' | 'mutation' | 'after_read' | 'after_edit'): void
-  validateChild?(parent: string, child: Child): void
-  excludedName?(name: string): boolean
-  readLimit?(path: string, kind: ResourceKind): number
-  fixedRoots?: readonly string[]
+  checkReady(): void
+  log(error: unknown, path: string, phase: 'read' | 'mutation'): void
+  validateChild(parent: string, child: Child): void
+  validateWrite(path: string, kind: ResourceKind, raw: string): void
+  readLimit(path: string, kind: ResourceKind): number
 }

@@ -32,8 +32,13 @@ async function main() {
     for (const scenario of ['queued', 'queued-failure', 'notify', 'notify-failure', 'result']) {
       const raw = '\uFEFF雨夜。\r\n伤口在左手。\r\n'
       const pool = await runtime.getProjectVfs(root)
-      if (!await pool.exist('/fiction/chapter.md')) await pool.mutate('/fiction', async tx => { await tx.declare('/fiction/chapter.md', 'file'); await tx.declare('/fiction/unstarted.md', 'file') })
-      await pool.edit('/fiction/chapter.md', raw)
+      await pool.transaction('/fiction', async tx => {
+        if (!await tx.exist('/fiction/chapter.md')) {
+          await tx.declare('/fiction/chapter.md', 'file')
+          await tx.declare('/fiction/unstarted.md', 'file')
+        }
+        await tx.edit('/fiction/chapter.md', raw)
+      })
       const turn = runtime.beginTurnChanges(root, scenario)
       const stop = new AbortController(), entered = deferred(), release = deferred()
       let requests = 0, persistedUsage = 0

@@ -1,6 +1,6 @@
 import { workspaceAreas, type WorkspaceArea } from '../../shared/workspace-area'
 import { sha256Hex } from '../desktop/content-hash'
-import type { ManuscriptSearchResponse, ManuscriptSnapshot } from '../../shared/manuscript'
+import type { ManuscriptRefresh, ManuscriptSearchResponse, ManuscriptSnapshot } from '../../shared/manuscript'
 import { changeResources, getProjectVfs, saveWorkspaceCopy } from './project-vfs'
 import { documentChange, type ResourceMutation } from './resource-mutation'
 import { checkDigest, workspaceArea } from './resource-validation'
@@ -8,8 +8,7 @@ import { searchLiteralResourceText } from './search/project-search-service'
 import { VfsError, type Snapshot } from './vfs'
 
 function manuscript(entry: Snapshot): ManuscriptSnapshot {
-  const digest = sha256Hex(entry.raw)
-  return { content: entry.content, digest, signature: digest }
+  return { content: entry.content, digest: sha256Hex(entry.raw) }
 }
 
 export async function readManuscript(root: string, path: string) {
@@ -18,10 +17,13 @@ export async function readManuscript(root: string, path: string) {
   return (await getProjectVfs(root)).query(path, async tx => manuscript(await tx.snapshot(path)))
 }
 
-export async function getManuscriptSignature(root: string, path: string): Promise<string | null> {
-  try { return (await readManuscript(root, path)).digest }
-  catch (error) {
-    if (error instanceof VfsError && error.code === 'NOT_FOUND') return null
+export async function refreshManuscript(root: string, path: string, knownDigest: string): Promise<ManuscriptRefresh> {
+  if (typeof knownDigest !== 'string') throw new VfsError('INVALID_FORMAT', '文稿版本无效', path)
+  try {
+    const snapshot = await readManuscript(root, path)
+    return snapshot.digest === knownDigest ? { status: 'unchanged' } : { status: 'updated', ...snapshot }
+  } catch (error) {
+    if (error instanceof VfsError && error.code === 'NOT_FOUND') return { status: 'missing' }
     throw error
   }
 }

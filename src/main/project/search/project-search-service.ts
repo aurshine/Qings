@@ -44,9 +44,8 @@ export async function searchProject(root: string, auth: SearchAuthorization, inp
   const errors: SearchResponse['errors'] = []
   try {
     const pool = await getProjectVfs(root)
-    const scanner = worker = new Worker(workerPath, { workerData: { query: input.query, offset, limit } })
-    scanner.on('error', error => { workerError = error instanceof Error ? error : new Error(String(error)) })
-    return await pool.query(input.path, async tx => {
+    const sources = await pool.query(input.path, async tx => {
+      const sources: SearchSource[] = []
       async function visit(address: string, target = false): Promise<void> {
         combined.throwIfAborted()
         if (partitionOf(address) === 'fiction' && auth.fictionPaths && !inReadScope(address, auth.fictionPaths)) return
@@ -58,7 +57,7 @@ export async function searchProject(root: string, auth: SearchAuthorization, inp
           return
         }
         if (item.content && (!target || !skipTargetBody)) {
-          await exchange(scanner, { address, content: item.content }, combined, workerError)
+          sources.push({ address, content: item.content })
         }
         for (const child of item.children) {
           if (address === '/' && !auth.partitions.some(partition => partition === child.name)) continue
@@ -66,10 +65,16 @@ export async function searchProject(root: string, auth: SearchAuthorization, inp
         }
       }
       await visit(input.path, true)
-      const { hits, total } = await exchange(scanner, null, combined, workerError)
-      return { path: input.path, query: input.query, hits, errors,
-        pagination: { total, offset, limit, reached_end: offset - 1 + hits.length >= total } }
+      return sources
     }, combined)
+    combined.throwIfAborted()
+    // Match a single view of the committed resources outside the project queue.
+    const scanner = worker = new Worker(workerPath, { workerData: { query: input.query, offset, limit } })
+    scanner.on('error', error => { workerError = error instanceof Error ? error : new Error(String(error)) })
+    for (const source of sources) await exchange(scanner, source, combined, workerError)
+    const { hits, total } = await exchange(scanner, null, combined, workerError)
+    return { path: input.path, query: input.query, hits, errors,
+      pagination: { total, offset, limit, reached_end: offset - 1 + hits.length >= total } }
   } finally {
     try { await worker?.terminate() }
     finally {
@@ -84,8 +89,9 @@ function inReadScope(path: string, allowed: readonly string[]): boolean {
   return allowed.some(address => isWithinMount(address, path))
 }
 
+type SearchSource = { address: string; content: string }
 type SearchReply = { hits: SearchResponse['hits']; total: number; error?: string }
-function exchange(worker: Worker, source: { address: string; content: string } | null, signal: AbortSignal, earlierError?: Error): Promise<SearchReply> {
+function exchange(worker: Worker, source: SearchSource | null, signal: AbortSignal, earlierError?: Error): Promise<SearchReply> {
   if (earlierError) return Promise.reject(earlierError)
   return new Promise((resolve, reject) => {
     function cleanup() {

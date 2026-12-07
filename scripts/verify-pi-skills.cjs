@@ -18,7 +18,7 @@ async function main() {
     const address = '/skill/workflow/SKILL.md'
     const pools = await Promise.all(roots.map(getProjectVfs))
     const template = (project, body, disabled) => '---\nname: workflow\ndescription: ' + project + '\ndisable-model-invocation: ' + disabled + '\nmetadata: [1, true]\n---\n' + body
-    await Promise.all(pools.map((pool, i) => pool.mutate('/skill/workflow', async tx => {
+    await Promise.all(pools.map((pool, i) => pool.transaction('/skill/workflow', async tx => {
       await tx.declare('/skill/workflow', 'directory')
       await tx.declare(address, 'file')
       await tx.edit(address, template('Project ' + (i + 1), 'body ' + (i + 1), i === 1))
@@ -28,9 +28,9 @@ async function main() {
     assert.match(formatSkillsForPrompt(one.getSessionSkills()), /Project 1/)
     assert.doesNotMatch(formatSkillsForPrompt(two.getSessionSkills()), /Project 1|Project 2/)
     assert.match(await two.expandSkillCommand('/skill:workflow'), /body 2/)
-    await pools[1].edit(address, template('Project 2', 'latest work', true))
+    await pools[1].transaction(address, tx => tx.edit(address, template('Project 2', 'latest work', true)))
     assert.match(await two.expandSkillCommand('/skill:workflow'), /latest work/)
-    await pools[1].delete(address)
+    await pools[1].transaction(address, tx => tx.delete(address))
     assert.match(await two.expandSkillCommand('/skill:workflow'), /skill_unavailable/)
     assert.match(await one.expandSkillCommand('/skill:workflow'), /body 1/)
     assert.equal((await ProjectSkillResources.load(roots[0], false)).getSessionSkills().length, 0)

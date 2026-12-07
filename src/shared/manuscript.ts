@@ -1,7 +1,8 @@
 import type { WritingFont } from './writing-fonts'
 import { RESOURCE_BYTE_LIMITS } from './resource-limits'
 
-export interface ManuscriptSnapshot { content: string; digest: string; signature?: string }
+export interface ManuscriptSnapshot { content: string; digest: string }
+export type ManuscriptRefresh = { status: 'unchanged' | 'missing' } | (ManuscriptSnapshot & { status: 'updated' })
 export interface ManuscriptDraft { content: string; digest: string; baseline?: string; baselineRef?: string; editRevision?: number }
 export const MAX_MANUSCRIPT_BYTES = RESOURCE_BYTE_LIMITS.fiction
 export interface ManuscriptSearchResult { path: string; line: number; text: string }

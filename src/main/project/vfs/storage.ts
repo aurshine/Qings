@@ -1,9 +1,17 @@
 import { lstat, mkdir, open, readdir, realpath } from 'node:fs/promises'
 import { constants } from 'node:fs'
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
-import { VfsError, type MountHooks, type ResourceKind } from './contracts'
+import { dirname, isAbsolute, join, relative, sep } from 'node:path'
+import { VfsError, type ResourceKind } from './contracts'
 
 export const DIRECTORY_FILE = '.directory.md'
+const VFS_DIRECTORY = '.Qings/vfs'
+const PARTITION_DIRECTORIES = {
+  fiction: '.',
+  backstage: `${VFS_DIRECTORY}/backstage`,
+  skill: `${VFS_DIRECTORY}/skill`,
+  memory: `${VFS_DIRECTORY}/memory`,
+} as const
+export const PARTITIONS = Object.keys(PARTITION_DIRECTORIES) as readonly (keyof typeof PARTITION_DIRECTORIES)[]
 
 export function nameKey(name: string): string {
   return name.normalize('NFC').toUpperCase().normalize('NFC')
@@ -37,60 +45,24 @@ export function parentPath(path: string): string {
   return path.slice(0, path.lastIndexOf('/')) || '/'
 }
 
-type Mounted = { directory: string; hooks: MountHooks }
-type Node = { children: Map<string, Node>; mounted?: Mounted }
-export class Mounts {
-  private readonly tree: Node = { children: new Map() }
-
-  constructor(private readonly root: string) {}
-
-  mount(path: string, directory: string): MountHooks {
-    const location = resolve(this.root, directory)
-    inside(this.root, location)
-    let node = this.tree
-    for (const part of segments(path)) {
-      let child = node.children.get(part)
-      if (!child) {
-        child = { children: new Map() }
-        node.children.set(part, child)
-      }
-      node = child
-    }
-    const hooks: MountHooks = {}
-    node.mounted = { directory: location, hooks }
-    return hooks
+export function resourceFilename(root: string, path: string, kind: ResourceKind): string {
+  const [partition, ...names] = segments(path)
+  if ((partition !== undefined && !Object.hasOwn(PARTITION_DIRECTORIES, partition)) || (!names.length && kind === 'file')) {
+    throw new VfsError('INVALID_PATH', '虚拟地址不属于项目资源', path)
   }
+  const directory = partition === undefined ? VFS_DIRECTORY : PARTITION_DIRECTORIES[partition as keyof typeof PARTITION_DIRECTORIES]
+  const target = join(root, directory, ...names)
+  return kind === 'directory' ? join(target, DIRECTORY_FILE) : target
+}
 
-  locate(path: string, kind: ResourceKind) {
-    const parts = segments(path)
-    let node = this.tree
-    let active = node.mounted
-    let depth = 0
-    const hooks = active ? [active.hooks] : []
-    for (const [index, part] of parts.entries()) {
-      const child = node.children.get(part)
-      if (!child) break
-      node = child
-      if (!node.mounted) continue
-      active = node.mounted
-      depth = index + 1
-      hooks.push(active.hooks)
-    }
-    if (!active) throw new VfsError('INVALID_PATH', '虚拟地址未挂载', path)
-    const filename = join(active.directory, ...parts.slice(depth), ...(kind === 'directory' ? [DIRECTORY_FILE] : []))
-    return { filename, hooks }
+export function addressForSelectedFile(root: string, scope: string, filename: string): string | null {
+  if (outside(relative(root, filename))) return null
+  const directory = dirname(resourceFilename(root, scope, 'directory'))
+  const address = childPath(scope, inside(directory, filename).split(sep).join('/'))
+  if (resourceFilename(root, address, 'file') !== filename) {
+    throw new VfsError('INVALID_PATH', '选择的文件与资源位置不一致', address)
   }
-
-  addressForSelectedFile(scope: string, filename: string): string | null {
-    if (outside(relative(this.root, filename))) return null
-    const directory = dirname(this.locate(scope, 'directory').filename)
-    const suffix = inside(directory, filename).split(sep).join('/')
-    const address = childPath(scope, suffix)
-    if (this.locate(address, 'file').filename !== filename) {
-      throw new VfsError('INVALID_PATH', '选择的文件与挂载位置不一致', address)
-    }
-    return address
-  }
+  return address
 }
 
 function outside(relativePath: string): boolean {
@@ -142,9 +114,7 @@ async function checkedPath(root: string, filename: string, path: string, create:
   return null
 }
 
-export async function loadText(root: string, filename: string, path: string, create: false, limit?: number): Promise<string | null>
-export async function loadText(root: string, filename: string, path: string, create?: true, limit?: number): Promise<string>
-export async function loadText(root: string, filename: string, path: string, create = true, limit = Infinity): Promise<string | null> {
+export async function loadText(root: string, filename: string, path: string, create: boolean, limit = Infinity): Promise<string | null> {
   const existing = await checkedPath(root, filename, path, create)
   if (!existing) {
     if (!create) return null
@@ -153,9 +123,8 @@ export async function loadText(root: string, filename: string, path: string, cre
       throw error
     })
     await created?.close()
+    if (!await checkedPath(root, filename, path, false)) throw new VfsError('IO_ERROR', '资源在打开前消失', path)
   }
-  const before = await checkedPath(root, filename, path, false)
-  if (!before) throw new VfsError('IO_ERROR', '资源在打开前消失', path)
   const handle = await open(filename, constants.O_RDONLY | (process.platform === 'win32' ? 0 : constants.O_NOFOLLOW))
   try {
     const opened = await handle.stat()

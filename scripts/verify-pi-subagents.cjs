@@ -58,7 +58,7 @@ async function main() {
   let usage = 0, modelCalls = 0
   fs.writeFileSync(path.join(root, 'chapter.md'), 'project evidence')
   const pool = await runtime.getProjectVfs(root)
-  await pool.mutate('/fiction', tx => tx.declare('/fiction/chapter.md', 'file'))
+  await pool.transaction('/fiction', tx => tx.declare('/fiction/chapter.md', 'file'))
   const queryContext = { rootPath: root, resourceAccess: { workspace: 'read', plot: 'read', skills: 'read' }, memoryAccess: 'none' }
   const schemas = runtime.createProjectTools(queryContext)
   let mode = 'normal', begun
@@ -159,7 +159,7 @@ async function main() {
     assert.match(cancelled.content[0].text, /aborted/)
     assert.deepEqual(cancelled.details.subagent.model, mainModel)
     mode='normal'
-    await pool.edit('/fiction/chapter.md', '原始正文')
+    await pool.transaction('/fiction/chapter.md', tx => tx.edit('/fiction/chapter.md', '原始正文'))
     const turn = runtime.beginTurnChanges(root, 'delegated-edit')
     const changes=[]
     const context={memoryAccess:'write',rootPath:root,resourceAccess:{workspace:'write',plot:'write',skills:'write'},onFilesCommitted:turn.record,sendResourceChanged:p=>changes.push(p)}
@@ -181,7 +181,7 @@ async function main() {
     const videoContext = { ...context, resourceAccess: { workspace: 'write', plot: 'read', skills: 'read' } }
     const videoTools = runtime.createProjectTools(videoContext)
     const videoBefore = fs.readFileSync(path.join(root, 'chapter.md'), 'utf8')
-    await pool.mutate('/memory', async tx => { await tx.declare('/memory/private.md', 'file'); await tx.edit('/memory/private.md', 'PRIVATE_MEMORY_FILE_CONTENT'); await tx.declare('/memory/probe.md', 'file') })
+    await pool.transaction('/memory', async tx => { await tx.declare('/memory/private.md', 'file'); await tx.edit('/memory/private.md', 'PRIVATE_MEMORY_FILE_CONTENT'); await tx.declare('/memory/probe.md', 'file') })
     // Valid synthetic 8x8 PNG: Pi normalizes/decode-checks prompt images and omits invalid bytes.
     const videoImage = 'iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAEUlEQVR4nGOQtInCihiGlgQACIcrweRUH68AAAAASUVORK5CYII='
     const contextImages = messages => messages.flatMap(message => Array.isArray(message.content) ? message.content.filter(block => block.type === 'image') : [])
@@ -263,7 +263,7 @@ async function main() {
     // A fact query reads real sources and returns its complete attributed report to the parent.
     // The scripted model checks transport/permissions, not literary or citation-generation quality.
     const evidence = '她把信藏进抽屉。\n她担心弟弟读到后离家。\n第二天，她把信交给了老师。'
-    await pool.edit('/fiction/chapter.md', evidence)
+    await pool.transaction('/fiction/chapter.md', tx => tx.edit('/fiction/chapter.md', evidence))
     const report = '正文事实：她先藏信，第二天交给老师。[来源](/fiction/chapter.md:1)，第 1–3 行。\n' +
       '正文事实：她担心弟弟读信后离家。[来源](/fiction/chapter.md:2)，第 2 行：“她担心弟弟读到后离家。”\n' +
       '推断：藏信可能是为了阻止弟弟离家，交给老师的确切动机无法确定。\n' +

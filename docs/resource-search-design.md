@@ -17,7 +17,7 @@
 | Agent `search` | 工具在 `src/main/llm/tools/search.ts` 校验参数及绑定分区授权，经 `searchProject` 执行 |
 | 正文、幕后企划和记忆侧栏 | `FileExplorer` 的搜索页签直接搜索当前分区内可打开的文件和子目录正文。可信 `manuscript:search` 转给 `manuscript-service.searchManuscripts`，调用 `searchLiteralResourceText` 转义字面量并返回 `results` 与 `complete` |
 
-每次搜索在项目池读取队列内取资源快照，将正文逐份发给独立 Worker。Worker 执行正则以及分页。取消请求、项目释放、Worker 出错或一轮通信 30 秒未完成都会终止本次任务。项目释放等待后台搜索收尾。使用 Node Worker 使执行正则的线程可终止，保留 JavaScript 的正则语法。 [Node Worker 线程](https://github.com/nodejs/node/blob/main/doc/api/worker_threads.md)
+每次搜索在项目队列内按声明顺序采集已保存的正文。采集完成后释放队列，再将正文逐份发给独立 Worker 执行匹配及分页。匹配期间可以提交保存，本次结果仍使用采集时取得的文本。取消请求、项目释放、Worker 出错或一轮通信 30 秒未完成都会终止本次任务。项目释放等待后台搜索收尾。使用 Node Worker 使执行正则的线程可终止，保留 JavaScript 的正则语法。 [Node Worker 线程](https://github.com/nodejs/node/blob/main/doc/api/worker_threads.md)
 
 ## 侧栏搜索
 
@@ -27,6 +27,6 @@
 
 `src/main/project/vfs-statistics.ts` 的 `getProjectWritingStatistics(root, paths?)` 返回 `{ total, files }`，以虚拟文稿地址为键。统计使用 `src/shared/character-count.ts`，计数范围为去除空白后的 Unicode 码点，包含正文中的标点和 Markdown 语法。属性头修改可复用原正文字数。同项目同选集并发请求复用在途任务，计数按正文摘要复用，缓存上限为 4096 项。资源释放终止在途计数并释放缓存。
 
-后台统计以项目池中的正文为准，当前编辑器可用工作值显示即时变化。
+后台统计以磁盘中的正文为准。提供 `paths` 时只读取指定的已声明资源，目录和未声明地址省略。全书统计遍历正文树。当前编辑器可用工作值显示即时变化。
 
-`verify:vfs` 验证搜索范围、正文行及字数。`verify:vfs-ui` 验证三个侧栏的正文查询、分区范围和命中跳转。工具参数与输出由 `verify:pi-schemas` 和 `verify:tool-result-projections` 检查。
+`verify:vfs` 验证搜索范围、正文行、指定路径计数，以及 Worker 等待时的并发保存和本次搜索的文本视图。`verify:vfs-ui` 验证三个侧栏的正文查询、分区范围和命中跳转。工具参数与输出由 `verify:pi-schemas` 和 `verify:tool-result-projections` 检查。

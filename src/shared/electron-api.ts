@@ -1,5 +1,5 @@
 import type { ProjectRef, ProjectResourceSnapshot } from './project-ref'
-import type { ManuscriptSnapshot, ManuscriptDraft, ManuscriptSearchResponse } from './manuscript'
+import type { ManuscriptSnapshot, ManuscriptDraft, ManuscriptRefresh, ManuscriptSearchResponse } from './manuscript'
 import type { TokenUsageRecord } from './usage-statistics'
 import type { AISettingsState } from './ai-settings'
 import type { PersistedEditorViewState, ProjectUIState } from './project-ui-state'
@@ -42,9 +42,9 @@ export interface ElectronAPI {
   getTurnChangeSummary: (id: string, projectRef: ProjectRef) => Promise<import('./turn-changes').TurnChangeSummary | null>
   readTurnChangeFile: (id: string, path: string, projectRef: ProjectRef) => Promise<import('./turn-changes').TurnFileChange>
   revertTurnChanges: (id: string, projectRef: ProjectRef, path?: string) => Promise<import('./turn-changes').TurnChangeRevertResult>
-  readManuscript: (path: string, rootPath: ProjectRef) => Promise<ProjectResourceSnapshot<ManuscriptSnapshot>>
+  readManuscript(path: string, rootPath: ProjectRef): Promise<ProjectResourceSnapshot<ManuscriptSnapshot>>
+  readManuscript(path: string, rootPath: ProjectRef, knownDigest: string): Promise<ProjectResourceSnapshot<ManuscriptRefresh>>
   saveManuscript: (path: string, content: string, digest: string, rootPath: ProjectRef) => Promise<ProjectResourceSnapshot<ManuscriptSnapshot>>
-  getManuscriptSignature: (path: string, rootPath: ProjectRef) => Promise<string | null>
   readManuscriptDraft: (path: string, rootPath: ProjectRef | null) => Promise<ManuscriptDraft | null>
   saveManuscriptDraft: (path: string, draft: ManuscriptDraft | null, rootPath: ProjectRef | null) => Promise<string | null>
   searchManuscripts: (query: string, projectRef: ProjectRef, area?: import('./workspace-area').WorkspaceArea) => Promise<ManuscriptSearchResponse>

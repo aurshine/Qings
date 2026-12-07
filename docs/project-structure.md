@@ -27,8 +27,8 @@ flowchart LR
 | --- | --- | --- |
 | 桌面和项目身份 | `src/main/desktop/window.ts` 持有窗口和可信 IPC 注册。`src/main/desktop/project-context.ts` 提供挂载、授权、释放和版本化资源通知 | IPC 解析 ProjectRef 后调用领域服务。项目资源生命周期交给 `src/main/project/project-lifecycle.ts`。[桌面安全与生命周期](desktop-security-design.md) |
 | IPC 与桥 | `src/shared/electron-api.ts` 定义 renderer 可调用的 `ElectronAPI`。`src/preload/index.ts` 发送具名请求并提供可独立解除的订阅。`src/main/ipc/` 转发授权后的操作并包装结果 | 资源写入由 `src/main/ipc/publish-resource-mutation.ts` 消费服务的变更结果。[桌面安全与生命周期](desktop-security-design.md) |
-| VFS 与资源提交 | `src/main/project/vfs/index.ts` 提供挂载、资源查询与事务。`src/main/project/project-vfs.ts` 按项目装配四区、容量和领域规则。`src/main/project/project-commit.ts` 持有磁盘提交队列和恢复，已有文件的覆盖由 `src/main/desktop/replace-resource-file.ts` 执行 | 领域服务与获准的 Agent 工具统一消费。`ResourceMutation<T>` 描述业务结果及可选变更。[VFS 设计](vfs-module-design.md) |
-| 文件树与文稿 | `src/main/project/file-tree-service.ts` 提供文件树、全 VFS 的直接目录成员、创建、移动、复制、删除、排序和定位。`src/main/project/manuscript-service.ts` 提供正文读写、签名查询、字面量搜索和另存 | `src/main/ipc/files.ts` 与 `src/main/ipc/manuscripts.ts` 对接文件面板和文稿页。useManuscript 通过签名查询识别已删除文稿并结束当前会话，也接收文件右键菜单的另存请求。[界面功能与协作接口](#界面功能与协作接口) |
+| VFS 与资源提交 | `src/main/project/vfs/index.ts` 提供资源查询与事务，`vfs/storage.ts` 映射固定分区并校验磁盘文件。`src/main/project/project-vfs.ts` 装配项目队列和领域校验。`src/main/project/project-commit.ts` 持有磁盘提交队列和恢复，已有文件的覆盖由 `src/main/desktop/replace-resource-file.ts` 执行 | 领域服务与获准的 Agent 工具统一消费。`ResourceMutation<T>` 描述业务结果及可选变更。[VFS 设计](vfs-module-design.md) |
+| 文件树与文稿 | `src/main/project/file-tree-service.ts` 提供文件树、全 VFS 的直接目录成员、创建、移动、复制、删除、排序和定位。`src/main/project/manuscript-service.ts` 提供按摘要读取、正文保存、字面量搜索和另存 | `src/main/ipc/files.ts` 与 `src/main/ipc/manuscripts.ts` 对接文件面板和文稿页。`useManuscript` 根据条件读取结果刷新文档会话，也接收文件右键菜单的另存请求。[文档刷新](live-markdown-editor-design.md#刷新与保存) |
 | 幕后企划 | 文件树、搜索和文档服务共同管理 /backstage 分区 | 与正文和记忆共用编辑工作区。[幕后企划](plot-design.md) |
 | 长期记忆 | `src/main/project/memory-service.ts` 提供主题列表、读写、批量变更和本轮简报读取 | 记忆工作区读写主题，`conversation-turn.ts` 在每个用户轮次读取已提交的简报。[作品长期记忆](memory-design.md) |
 | Skill 管理 | `src/main/project/skill-service.ts` 提供定义、参考资料、结构版本、调用开关和内置更新 | `src/main/ipc/skills.ts` 对接 UI，`src/main/llm/registry/skill-registry.ts` 对接本轮 Agent。[Agent、Skills 与子任务](agent-architecture.md) |
@@ -59,7 +59,7 @@ flowchart LR
 ## 关键调用链
 
 1. **打开或切换项目** → 工作台经 preload 请求切换 → 桌面层规范化物理根 → project-lifecycle 恢复待提交事务并挂载 VFS → 桌面层签发或复用 ProjectRef。旧项目等待自己的聊天、工作副本、配置和缓存收尾，再请求释放。
-2. **读取或保存资源** → 功能经 ElectronAPI 请求 → 可信 IPC 解析 ProjectRef → 领域服务校验路径、资源类型和版本 → VFS 读取或提交 → IPC 回传快照或领域结果。需要发布的改动附带 ProjectRef、resourceId 和 revision，界面依据项目与资源身份刷新。
+2. **读取或保存资源** → 功能经 ElectronAPI 请求 → 可信 IPC 解析 ProjectRef → 领域服务校验路径、资源类型和版本 → VFS 按当前磁盘声明读取或提交 → IPC 回传快照或领域结果。需要发布的改动附带 ProjectRef、resourceId 和 revision，界面依据项目与资源身份刷新。
 3. **生成聊天** → conversation 入口绑定固定项目与会话 → 轮次加载模型、最新已提交的记忆简报、会话固定提示和获准工具 → ConversationSession 驱动 Pi 并持久化原生历史 → stream-events 投影为 Qings 事件。结束前等待用量、改动记录和已开始的工具收尾。
 4. **AI 编辑与审阅** → 工具验证能力并通过项目 VFS 修改 → 资源提交成功后通知本轮记录回调 → 对话结束时保存有净改动的文件前后快照 → 聊天按请求 ID 查询左右对比。
 5. **关闭或应用更新** → 桌面层请求 renderer 收尾 → 工作台可确认停止任务并排空文档与配置写入 → 主进程等待项目资源队列 → 关闭窗口或应用已验证的更新包。

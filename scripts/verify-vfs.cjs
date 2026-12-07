@@ -2,11 +2,12 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
+const { Worker } = require('node:worker_threads')
 require('./register-typescript.cjs')
-const { Vfs, isWithinMount } = require('../src/main/project/vfs/index.ts')
+const { isWithinMount } = require('../src/main/project/vfs/index.ts')
 const { Resource } = require('../src/main/project/vfs/resource.ts')
 const { changeResources, configureProjectVfs, getProjectVfs, releaseProjectVfs, updateBundledSkills } = require('../src/main/project/project-vfs.ts')
-const { readManuscript, saveManuscript, searchManuscripts } = require('../src/main/project/manuscript-service.ts')
+const { readManuscript, refreshManuscript, saveManuscript, searchManuscripts } = require('../src/main/project/manuscript-service.ts')
 const { createTreeEntry, moveTreeEntry, projectTree, renameTreeEntry, reorderFiles } = require('../src/main/project/file-tree-service.ts')
 const { listMemoryDocuments, readCreativeMemory, readMemoryForPrompt, saveCreativeMemory } = require('../src/main/project/memory-service.ts')
 const { setVfsSkillEnabled, listVfsSkills } = require('../src/main/project/skill-service.ts')
@@ -43,46 +44,31 @@ function verifyMountPaths() {
 
 async function verifyCore() {
   const root = folder('core')
-  fs.mkdirSync(path.join(root, 'nested'))
-  fs.writeFileSync(path.join(root, '.directory.md'), '---\nchildren:\n  - { name: nested, kind: directory }\n---\n')
-  const nested = path.join(root, 'mounted')
-  const observed = []
-  const operations = []
-  let fail = false
-  const pool = new Vfs(root, {
-    async commit(changes) {
-      operations.push(changes.map(({ path }) => path))
-      if (fail) throw new Error('Injected save failure')
-      for (const item of changes) fs.writeFileSync(item.physicalPath, item.after)
-    },
-    log: (error, address, phase) => observed.push([phase, address]),
-  })
-  const childHook = pool.mount('/nested', nested)
-  const rootHook = pool.mount('/', root)
-  rootHook.prepare_edit_hook = address => { observed.push(['root', address]) }
-  childHook.prepare_edit_hook = async address => { await Promise.resolve(); observed.push(['child', address]) }
-  childHook.after_edit_hook = address => { observed.push(['after', address]); throw new Error('after hook fault') }
-  await pool.mutate('/nested', tx => tx.declare('/nested/source.md', 'file'))
-  assert.deepEqual(observed, [['root', '/nested'], ['child', '/nested'], ['after', '/nested'], ['after_edit', '/nested']])
-  assert(!exists(root, 'mounted/source.md'), 'Declaring a file must not physically create it')
-  assert.deepEqual(operations.at(-1), ['/nested'])
-  assert.equal(await pool.exist('/nested2'), false)
+  const pool = await getProjectVfs(root)
+  const directory = '/fiction/nested'
+  const source = directory + '/source.md'
+  const copy = directory + '/new.md'
+  const renamed = directory + '/renamed.md'
+  assert.equal((await createTreeEntry(root, '/fiction', 'nested', 'directory')).value.success, true)
+  assert.equal((await createTreeEntry(root, directory, 'source.md', 'file')).value.success, true)
+  assert(!exists(root, 'nested/source.md'), 'Declaring a file must not physically create it')
+  assert.equal(await pool.exist('/fiction/nested2'), false)
   const bomHeader = '\uFEFF---\r\n# retained\r\na: x\r\n---\r\n'
-  await pool.edit('/nested/source.md', bomHeader + 'first\rsecond\n\n')
-  const page = await pool.read('/nested/source.md', 2, 1)
+  await changeResources(root, [source], tx => tx.edit(source, bomHeader + 'first\rsecond\n\n'))
+  const page = await pool.read(source, 2, 1)
   assert.equal(page.text, bomHeader + 'second\n')
   assert.equal(page.pagination.total, 3)
-  assert.equal((await pool.read('/nested/source.md', 10)).text, bomHeader)
-  assert.equal((await pool.read('/nested', 99, 1)).pagination, null)
-  await pool.mutate('/nested/source.md', tx => tx.content('/nested/source.md', 'first\nfirst'))
-  assert.equal(raw(root, 'mounted/source.md'), bomHeader + 'first\nfirst')
-  await reject(() => pool.edit('/nested/source.md', 'first', 'x'), 'MATCH_AMBIGUOUS')
-  await reject(() => pool.edit('/nested/source.md', 'absent', 'x'), 'MATCH_NOT_FOUND')
-  await pool.attribute('/nested/source.md', 'a.b', { x: [1, null] })
-  assert.deepEqual((await pool.query('/nested/source.md', tx => tx.snapshot('/nested/source.md'))).attributes['a.b'], { x: [1, null] })
+  assert.equal((await pool.read(source, 10)).text, bomHeader)
+  assert.equal((await pool.read(directory, 99, 1)).pagination, null)
+  await changeResources(root, [source], tx => tx.content(source, 'first\nfirst'))
+  assert.equal(raw(root, 'nested/source.md'), bomHeader + 'first\nfirst')
+  await reject(() => changeResources(root, [source], tx => tx.patch(source, 'first', 'x')), 'MATCH_AMBIGUOUS')
+  await reject(() => changeResources(root, [source], tx => tx.patch(source, 'absent', 'x')), 'MATCH_NOT_FOUND')
+  await changeResources(root, [source], tx => tx.attribute(source, 'a.b', { x: [1, null] }))
+  assert.deepEqual((await pool.query(source, tx => tx.snapshot(source))).attributes['a.b'], { x: [1, null] })
   const sample = { nested: ['true', '含"引号"与\\反斜杠\n换行', ''], count: 3, active: true, empty: null }
-  await pool.attribute('/nested/source.md', 'sample', sample)
-  const quoted = new Resource(raw(root, 'mounted/source.md'))
+  await changeResources(root, [source], tx => tx.attribute(source, 'sample', sample))
+  const quoted = new Resource(raw(root, 'nested/source.md'))
   assert.match(quoted.attribution, /^\uFEFF---\r\n# retained\r\na: "x"\r\n/)
   assert.match(quoted.attribution, /- "true"\r\n/)
   assert.match(quoted.attribution, /- "含\\"引号\\"与\\\\反斜杠\\n换行"\r\n/)
@@ -90,42 +76,75 @@ async function verifyCore() {
   assert.match(quoted.attribution, /count: 3\r\n.*active: true\r\n.*empty: null\r\n/)
   assert.deepEqual(quoted.properties().attributes.sample, sample)
   assert.equal(quoted.content, 'first\nfirst')
-  await reject(() => pool.attribute('/nested/source.md', 'bad', NaN), 'INVALID_FORMAT')
+  await reject(() => changeResources(root, [source], tx => tx.attribute(source, 'bad', NaN)), 'INVALID_FORMAT')
   assert.equal(new Resource('---\nnull\n---\nx').withAttribute('a', true, '/x'), '---\na: true\n---\nx')
   assert.equal(new Resource('\n---\nname: sample\n---\n正文').attributionLength, 0)
   const invalid = new Resource('---\na: 1\na: 2\n---\ntext')
   assert.equal(invalid.attributionLength, 0)
   assert(invalid.properties().error)
-  const before = raw(root, 'mounted/source.md')
-  fail = true
-  await reject(() => pool.move('/nested/source.md', '/nested/new.md'), 'IO_ERROR')
-  assert.equal(await pool.exist('/nested/new.md'), false)
-  assert.equal((await pool.read('/nested/source.md')).text, before)
-  assert.equal(raw(root, 'mounted/source.md'), before)
-  assert(!exists(root, 'mounted/new.md'), 'A failed move must not create its target during preparation')
-  fail = false
-  await pool.move('/nested/source.md', '/nested/new.md')
-  assert.equal(await pool.exist('/nested/source.md'), false)
-  assert.equal(raw(root, 'mounted/source.md'), before)
-  fs.writeFileSync(path.join(nested, 'source.md'), 'undeclared old draft')
-  await pool.move('/nested/new.md', '/nested/source.md')
-  assert.equal(raw(root, 'mounted/source.md'), before)
-  fs.writeFileSync(path.join(nested, 'new.md'), 'undeclared old copy')
-  assert.equal((await pool.copy('/nested/source.md', '/nested/new.md')).path, '/nested/new.md')
-  assert.equal(raw(root, 'mounted/new.md'), before)
-  await reject(() => pool.move('/nested/source.md', '/nested/new.md'), 'CONFLICT')
-  assert.equal((await pool.read('/nested/source.md')).text, before)
-  await pool.move('/nested/source.md', '/nested/renamed.md')
-  assert.equal(raw(root, 'mounted/renamed.md'), before)
-  fs.writeFileSync(path.join(nested, 'renamed.md'), 'external state')
-  assert.equal((await pool.read('/nested/renamed.md')).text, before, 'Read must use the resident resource')
-  await pool.store('/nested/renamed.md')
-  assert.equal(raw(root, 'mounted/renamed.md'), before, 'Explicit store must publish even over an external baseline')
-  fs.unlinkSync(path.join(nested, 'renamed.md'))
-  await pool.store('/nested/renamed.md')
-  assert.equal(raw(root, 'mounted/renamed.md'), before, 'Explicit store must recreate a missing resident file')
-  await pool.close()
-  await reject(() => pool.read('/nested/renamed.md'), 'CONFLICT')
+  const before = raw(root, 'nested/source.md')
+  await reject(() => pool.transaction(source, tx => tx.move(source, copy), {
+    async commit() { throw new Error('Injected save failure') },
+  }), 'IO_ERROR')
+  assert.equal(await pool.exist(copy), false)
+  assert.equal((await pool.read(source)).text, before)
+  assert.equal(raw(root, 'nested/source.md'), before)
+  assert(!exists(root, 'nested/new.md'), 'A failed move must not create its target during preparation')
+  await changeResources(root, [source], tx => tx.move(source, copy))
+  assert.equal(await pool.exist(source), false)
+  assert.equal(raw(root, 'nested/source.md'), before)
+  fs.writeFileSync(path.join(root, 'nested/source.md'), 'undeclared old draft')
+  await changeResources(root, [copy], tx => tx.move(copy, source))
+  assert.equal(raw(root, 'nested/source.md'), before)
+  fs.writeFileSync(path.join(root, 'nested/new.md'), 'undeclared old copy')
+  await changeResources(root, [source], tx => tx.copy(source, copy))
+  assert.equal(raw(root, 'nested/new.md'), before)
+  await reject(() => changeResources(root, [source], tx => tx.move(source, copy)), 'CONFLICT')
+  assert.equal((await pool.read(source)).text, before)
+  await changeResources(root, [source], tx => tx.move(source, renamed))
+  assert.equal(raw(root, 'nested/renamed.md'), before)
+  const saved = await readManuscript(root, renamed)
+  assert.deepEqual(await refreshManuscript(root, renamed, saved.digest), { status: 'unchanged' })
+  assert.deepEqual((await pool.listDirectory(directory)).map(item => item.name), ['renamed.md', 'new.md'])
+
+  const disk = path.join(root, 'nested/renamed.md')
+  const external = 'external revision'
+  fs.writeFileSync(disk, bomHeader + external)
+  fs.writeFileSync(path.join(root, 'nested/unlisted.md'), external)
+  assert.equal((await pool.read(renamed)).text, bomHeader + external)
+  const refreshed = await refreshManuscript(root, renamed, saved.digest)
+  assert.equal(refreshed.status, 'updated')
+  assert.equal(refreshed.content, external)
+  await reject(() => saveManuscript(root, renamed, 'stale editor', saved.digest), 'CONFLICT')
+  assert.equal(fs.readFileSync(disk, 'utf8'), bomHeader + external)
+  assert.deepEqual((await searchManuscripts(root, external)).results.map(item => item.path), [renamed])
+  assert.deepEqual(await getProjectWritingStatistics(root, [renamed]), { total: 16, files: { [renamed]: 16 } })
+  await saveManuscript(root, renamed, 'rebased editor', refreshed.digest)
+  assert.equal(fs.readFileSync(disk, 'utf8'), bomHeader + 'rebased editor')
+
+  const descriptor = path.join(root, 'nested/.directory.md')
+  const reorder = names => fs.writeFileSync(descriptor, new Resource(fs.readFileSync(descriptor, 'utf8'))
+    .withAttribute('children', names.map(name => ({ name, kind: 'file' })), directory))
+  reorder(['new.md', 'unlisted.md'])
+  assert.deepEqual((await projectTree(root, directory)).map(item => item.name), ['new.md', 'unlisted.md'])
+  assert.equal(await pool.exist(renamed), false)
+  assert.deepEqual(await refreshManuscript(root, renamed, refreshed.digest), { status: 'missing' })
+  assert.equal(fs.readFileSync(disk, 'utf8'), bomHeader + 'rebased editor')
+  reorder(['new.md', 'renamed.md', 'unlisted.md'])
+  assert.equal((await readManuscript(root, renamed)).content, 'rebased editor')
+  assert.equal((await readManuscript(root, directory + '/unlisted.md')).content, external)
+
+  fs.unlinkSync(disk)
+  assert.equal((await pool.query(renamed, tx => tx.peek(renamed))).raw, '')
+  assert.equal(fs.existsSync(disk), false)
+  assert.equal((await pool.read(renamed)).text, '')
+  assert.equal(fs.readFileSync(disk, 'utf8'), '')
+  const rootDescriptor = path.join(root, '.Qings/vfs/.directory.md')
+  fs.unlinkSync(rootDescriptor)
+  await reject(() => pool.listDirectory('/fiction'), 'INVALID_FORMAT')
+  assert.equal(fs.existsSync(rootDescriptor), false, 'A missing root declaration must not be replaced by a blank file')
+  await releaseProjectVfs(root)
+  await reject(() => pool.read(renamed), 'CONFLICT')
 }
 
 async function verifyWorkspaceFolders() {
@@ -155,6 +174,48 @@ async function verifyWorkspaceFolders() {
     assert.deepEqual((await projectTree(root, address)).map(entry => entry.name), ['opening.md', 'notes.md'])
   }
   await releaseProjectVfs(root)
+}
+
+async function verifySearchDoesNotHoldWrites() {
+  const root = folder('search-and-save')
+  const first = '/fiction/first.md'
+  const second = '/fiction/second.md'
+  for (const name of ['first.md', 'second.md']) {
+    assert.equal((await createTreeEntry(root, '/fiction', name, 'file')).value.success, true)
+    fs.writeFileSync(path.join(root, name), 'needle')
+  }
+  const initial = await readManuscript(root, second)
+  const post = Worker.prototype.postMessage
+  let entered, resume, search, save, timeout
+  const paused = new Promise(resolve => { entered = resolve })
+  Worker.prototype.postMessage = function (message, ...args) {
+    if (message?.address !== first || resume) return post.call(this, message, ...args)
+    resume = () => post.call(this, message, ...args)
+    entered()
+  }
+  try {
+    search = searchManuscripts(root, 'needle')
+    await Promise.race([paused, search.then(() => { throw new Error('Search Worker was not reached') })])
+    save = saveManuscript(root, second, 'updated', initial.digest)
+    await Promise.race([save, new Promise((_, reject) => {
+      timeout = setTimeout(() => reject(new Error('The search Worker blocked a manuscript save')), 5000)
+    })])
+    assert.equal(raw(root, 'second.md'), 'updated')
+    resume()
+    resume = undefined
+    assert.deepEqual((await search).results.map(item => item.path), [first, second], 'A search uses the captured committed text')
+
+    assert.equal((await createTreeEntry(root, '/fiction', 'unreadable.md', 'file')).value.success, true)
+    fs.writeFileSync(path.join(root, 'unreadable.md'), Buffer.from([0xff]))
+    assert.deepEqual(await getProjectWritingStatistics(root, [second]), { total: 7, files: { [second]: 7 } })
+  } finally {
+    clearTimeout(timeout)
+    Worker.prototype.postMessage = post
+    resume?.()
+    await Promise.allSettled([search, save])
+    await releaseWritingStatistics(root)
+    await releaseProjectVfs(root)
+  }
 }
 
 async function verifyProject() {
@@ -220,7 +281,7 @@ async function verifyProject() {
   })
   assert(!exists(root, '.Qings/vfs/skill/example/SKILL.md'))
   assert(!(await ProjectSkillResources.load(root)).getSessionSkills().some(item => item.name === 'example'))
-  await pool.edit(skillPath, '---\nname: example\ndescription: useful\nmetadata:\n  qings-enabled: 0\nlicense: [one, two]\n---\nneedle skill')
+  await changeResources(root, [skillPath], tx => tx.edit(skillPath, '---\nname: example\ndescription: useful\nmetadata:\n  qings-enabled: 0\nlicense: [one, two]\n---\nneedle skill'))
   assert.equal((await ProjectSkillResources.load(root)).getSessionSkills().find(item => item.name === 'example').disableModelInvocation, false)
   await setVfsSkillEnabled(root, 'example', false)
   const skill = await ProjectSkillResources.load(root)
@@ -319,7 +380,7 @@ async function verifyProject() {
   await apply('edit', { path: moved, old_text: 'intermediate', new_text: 'new text' })
   const movedRaw = (await reopened.query(moved, tx => tx.snapshot(moved))).raw
   await changeResources(root, [moved], tx => tx.edit(moved, 'second turn'), { onFilesCommitted: secondTurn.record })
-  await reopened.edit(moved, 'manual edit after both turns')
+  await changeResources(root, [moved], tx => tx.edit(moved, 'manual edit after both turns'))
   assert.equal(getTurnChangeSummary(root, 'turn1'), null)
   secondTurn.finish('stopped')
   turn.finish('completed')
@@ -351,7 +412,7 @@ async function verifyRecovery() {
   const root = folder('recovery')
   const pool = await getProjectVfs(root)
   const first = '/fiction/first.md', second = '/fiction/second.md'
-  await pool.mutate('/fiction', async tx => {
+  await pool.transaction('/fiction', async tx => {
     await tx.declare(first, 'file')
     await tx.declare(second, 'file')
     await tx.edit(first, 'first baseline')
@@ -573,11 +634,12 @@ async function main() {
   await verifyCore()
   await verifyRenameOrder()
   await verifyWorkspaceFolders()
+  await verifySearchDoesNotHoldWrites()
   await verifyProject()
   await verifyRecovery()
   await verifyMovePublication()
   await verifyRevertDetachedFile()
-  console.log('Verified isolated VFS, provider and hooks, turn comparisons and reversal, shared Qings adapters, Skill lifecycle and current-body search/statistics.')
+  console.log('Verified disk-backed resource reads, declared membership, search and save concurrency, turn comparisons and reversal, Skill lifecycle and writing statistics.')
 }
 main().catch(error => { console.error(error); process.exitCode = 1 }).finally(() => {
   assert.equal(path.dirname(path.resolve(sandbox)), path.resolve(temp))

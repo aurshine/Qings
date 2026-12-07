@@ -8,11 +8,11 @@
 
 多文件提交先持久化 schema 3 的恢复日志。`.Qings/commits/pending/<operationId>.json` 记录文件摘要与方向，`.Qings/commits/objects/<operationId>/` 保存该操作所需的前后原文。逐项发布前重新核对基线，发布后核对目标状态。失败时先记录 `rollback` 方向，再回退本次计划。回退无法安全完成时保留日志，项目进入待恢复状态。
 
-`initializeProjectCommits` 在激活项目时恢复日志。常规 VFS 访问遇到待恢复日志会提示重新打开项目。域调用根据 `committed`、`unchanged` 或失败状态处理结果，`pending` 表示仍需恢复，磁盘可留有部分写入。VFS 的缓存发布及 UI 的变更通知位于成功提交之后。
+`initializeProjectCommits` 在激活项目时恢复日志。常规 VFS 访问遇到待恢复日志会提示重新打开项目。域调用根据 `committed`、`unchanged` 或失败状态处理结果，`pending` 表示仍需恢复，磁盘可留有部分写入。UI 的变更通知在成功提交之后发布。
 
 ## 每轮文件对比
 
-`conversation/chat-run.ts` 以请求 ID 创建独立的改动字典，并把记录回调传给本轮工具。`changeResources` 在事务队列中比较 VFS 基线和候选，提交成功后才调用 `onFilesCommitted`。普通界面写入没有该回调。VFS 编辑钩子继续负责资源校验和诊断，磁盘提交日志继续负责提交恢复。
+`conversation/chat-run.ts` 以请求 ID 创建独立的改动字典，并把记录回调传给本轮工具。`changeResources` 在事务队列中比较 VFS 基线和候选，提交成功后才调用 `onFilesCommitted`。普通界面写入直接消费提交结果。资源校验发生在事务中，提交日志负责中断恢复。
 
 字典以快照路径为键。第一次改动保存修改前的原文，后续改动只更新最终原文。目录声明的快照路径以 `.directory.md` 结尾，声明带来的资源新增和删除也进入列表。移动表现为源路径删除与目标路径新增。每侧保留完整原文，`null` 表示该侧没有文件，空字符串表示文件存在且为空。
 

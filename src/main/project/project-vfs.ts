@@ -6,9 +6,8 @@ import { assertProjectCommitsReady, commitProjectPlan, ProjectCommitError, type 
 import type { RecordedTurnChange } from './turn-change-store'
 import { workspaceAreas } from '../../shared/workspace-area'
 import { RESOURCE_BYTE_LIMITS } from '../../shared/resource-limits'
-import { childPath, formatAttribute, formatContent, parseResourceText, segments, DIRECTORY_FILE, Vfs, VfsError, type Change, type Child, type ResourceTransaction } from './vfs'
+import { childPath, formatAttribute, formatContent, parseResourceText, segments, DIRECTORY_FILE, PARTITIONS, Vfs, VfsError, type Change, type Child, type ResourceTransaction } from './vfs'
 
-export const PARTITIONS = ['fiction', 'backstage', 'skill', 'memory'] as const
 export const MEMORY_ENTRY = '/memory/memory.md'
 const bundledSkills = ['custom-skill-creator', 'fiction-style-analysis', 'media-design', 'media-translator']
 const projects = new Map<string, Promise<Vfs>>()
@@ -151,8 +150,7 @@ export async function changeResources<T>(root: string, addresses: readonly strin
 }
 
 function assemble(root: string): Vfs {
-  const pool = new Vfs(root, {
-    fixedRoots: PARTITIONS,
+  return new Vfs(root, {
     readLimit: (address, kind) => kind === 'file' ? maxBytes(address) : RESOURCE_BYTE_LIMITS.fiction,
     checkReady: () => ready(root),
     commit: changes => persistVfs(root, changes),
@@ -162,22 +160,12 @@ function assemble(root: string): Vfs {
       const title = child.kind === 'file' ? child.name.slice(0, -3) : child.name
       if (partition !== 'skill' && [...title].length > 20) throw new VfsError('INVALID_FORMAT', '资源名称不能超过 20 个字符', parent)
     },
+    validateWrite(address, kind, raw) {
+      const limit = kind === 'file' || partitionOf(address) === 'backstage' ? maxBytes(address) : RESOURCE_BYTE_LIMITS.fiction
+      if (Buffer.byteLength(raw) > limit) throw new VfsError('INVALID_FORMAT', '资源超过单文件容量上限', address)
+      if (/^\/skill\/[^/]+\/SKILL\.md$/.test(address)) skillDefinition(address, raw)
+    },
   })
-  const common = pool.mount('/', '.Qings/vfs')
-  pool.mount('/fiction', '.')
-  const backstage = pool.mount('/backstage', '.Qings/vfs/backstage')
-  pool.mount('/memory', '.Qings/vfs/memory')
-  const skill = pool.mount('/skill', '.Qings/vfs/skill')
-  common.prepare_edit_hook = (address, _, candidate) => {
-    if (Buffer.byteLength(candidate) > RESOURCE_BYTE_LIMITS.fiction) throw new VfsError('INVALID_FORMAT', '资源超过单文件容量上限', address)
-  }
-  backstage.prepare_edit_hook = (address, _, raw) => {
-    if (Buffer.byteLength(raw) > maxBytes(address)) throw new VfsError('INVALID_FORMAT', '幕后企划超过容量上限', address)
-  }
-  skill.prepare_edit_hook = (address, _, raw) => {
-    if (/^\/skill\/[^/]+\/SKILL\.md$/.test(address)) skillDefinition(address, raw)
-  }
-  return pool
 }
 
 async function bundledChildren(source: string): Promise<Child[]> {

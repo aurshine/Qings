@@ -138,7 +138,7 @@ async function main() {
     // Stop from the durable write notification, before the result has been published.
     mode = 'stop-write'
     fs.writeFileSync(path.join(root, 'stop.md'), '\uFEFF伤口在左手。\r\n')
-    await pool.mutate('/fiction', async tx => { await tx.declare('/fiction/stop.md', 'file'); await tx.declare('/fiction/skipped.md', 'file') })
+    await pool.transaction('/fiction', async tx => { await tx.declare('/fiction/stop.md', 'file'); await tx.declare('/fiction/skipped.md', 'file') })
     let finishWrite, stopWrite, usageWrites = 0
     const endedWrite = new Promise(resolve => { finishWrite = resolve })
     const beforeWriteCalls = calls.length
@@ -172,9 +172,9 @@ async function main() {
     }, () => {})
     const updateContext = async stage => {
       runtime.setProjectName(root, 'Project ' + stage)
-      await pool.mutate('/memory/memory.md', tx => tx.content('/memory/memory.md', 'Memory ' + stage))
+      await pool.transaction('/memory/memory.md', tx => tx.content('/memory/memory.md', 'Memory ' + stage))
       const skillPath = '/skill/snapshot-skill/SKILL.md'
-      await pool.mutate('/skill', async tx => {
+      await pool.transaction('/skill', async tx => {
         if (!await tx.exist(skillPath)) {
           await tx.declare('/skill/snapshot-skill', 'directory')
           await tx.declare(skillPath, 'file')
@@ -248,7 +248,7 @@ async function main() {
     assert.doesNotMatch(JSON.stringify(calls.at(-1).context.messages.filter(message => message.role === 'system')), /Legacy memory/)
     legacy.releaseRuntime()
 
-    await pool.mutate('/memory/memory.md', tx => tx.content('/memory/memory.md', ''))
+    await pool.transaction('/memory/memory.md', tx => tx.content('/memory/memory.md', ''))
     assert.equal((await send(runtime, snapshotId, 'clear-memory-prompt')).error, undefined)
     assert.equal(lastPrompt(), withoutMemory(initial), 'Clearing memory left a stale briefing in the request')
     ;(await runtime.ConversationSession.open(root, snapshotId)).releaseRuntime()

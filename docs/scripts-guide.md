@@ -22,8 +22,8 @@
 | --- | --- |
 | 启动、窗口安全、单实例、IPC 桥接 | `verify:app-startup`、`verify:window-security`、`verify:single-instance`、`verify:trusted-ipc` |
 | 项目授权、切换、释放、关闭 | `verify:project-identity`、`verify:project-lifecycle`、`verify:window-close`、`verify:window-close-ui` |
-| 资源存储、改名顺序、提交、修订版本 | `verify:vfs`、`verify:atomic-write`、`verify:project-identity` |
-| 文件侧栏、文件树、文稿、分区正文搜索、统计 | `verify:vfs`、`verify:vfs-ui`。侧栏检查覆盖展开目录的插入线、移入和移回根级、页签位置恢复、命中高亮、失败重试及窄窗跳转。 |
+| 资源声明、磁盘读取、改名顺序、提交、修订版本 | `verify:vfs`、`verify:atomic-write`、`verify:project-identity`。覆盖挂载期间的外部修改、条件读取和过期保存拦截。 |
+| 文件侧栏、文件树、文稿、分区正文搜索、统计 | `verify:vfs`、`verify:vfs-ui`。检查搜索 Worker 等待时的并发保存、外部改稿刷新与草稿保留、目录拖放及侧栏查询和定位。 |
 | 幕后企划、可编辑文件夹、伴随阅读 | `verify:vfs`、`verify:vfs-ui`、`verify:display-performance`、`verify:document-sessions` |
 | 项目记忆 | `verify:vfs`、`verify:vfs-ui`、`verify:pi-conversation`、`verify:memory-evaluation`，真实模型评测用 `evaluate:memory` |
 | Skill 管理、内置刷新、阅读、发现 | `verify:skills`、`verify:pi-skills`、`verify:vfs-ui` |
