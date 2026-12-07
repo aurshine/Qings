@@ -40,7 +40,7 @@
 | 模型设置、辅助模型、ChatGPT、传输、缓存、用量、凭据 | `verify:llm-config`、`verify:model-catalog`、`verify:chatgpt`、`verify:pi-reasoning`、`verify:model-transports`、`verify:token-usage`、`verify:model-management-ui`、`verify:chat-usage-ui`、`verify:pi-caching`、`verify:api-keys` |
 | 辅助模型路由、标题生成、委派、用量归属 | `verify:pi-model-requests`、`verify:model-transports`、`verify:pi-subagents`、`verify:pi-conversation`、`verify:token-usage` |
 | AI 设置布局、页内服务商详情、模型表单 | `verify:model-management-ui`、`verify:ui-system` |
-| 提示装配、工具目录、子 Agent | `verify:system-messages`、`verify:pi-conversation`、`verify:pi-schemas`、`verify:tool-descriptions`、`verify:pi-subagents`。子任务验证使用本地回环服务核对请求、工具授权、模型切换、用量、报告和停止。检查主会话请求可用 `export:system-prompt`，评估 Skill 选用可用 `evaluate:skill-routing`。 |
+| 提示装配、工具目录、子 Agent | `verify:system-messages`、`verify:pi-conversation`、`verify:pi-schemas`、`verify:tool-descriptions`、`verify:pi-subagents`。子任务验证使用本地回环服务核对请求、工具授权、模型回退、报告归属、全部失败、用量和停止。检查主会话请求可用 `export:system-prompt`，评估 Skill 选用可用 `evaluate:skill-routing`。 |
 | Agent 资源搜索 | `verify:vfs` 覆盖目录正文、虚拟地址、分页和授权范围。工具说明和回执使用 `verify:tool-descriptions`、`verify:tool-result-projections`。 |
 | 工具结果、停止边界、本轮文件差异及撤回 | `verify:tool-lifecycle`、`verify:tool-runtime-boundary`、`verify:tool-result-projections`、`verify:pi-subagents`、`verify:tool-output-ui`、`verify:manuscript-diff-ui`、`verify:vfs`。撤回检查涵盖确认、冲突反馈、目录声明、未保存草稿、批量提交失败和状态持久化。 |
 | Windows 打包、更新与发布 | `verify:windows-installer`、`verify:app-update`、`verify:app-update-ui`、`verify:installer-paths`、`verify:github-release`、`verify:packaged-dependencies`、`verify:fuses`、`verify:branding`、`verify:velopack-engine` |

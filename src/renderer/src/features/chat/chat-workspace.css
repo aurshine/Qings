@@ -139,7 +139,6 @@
 .chat-tool-title { display: flex; flex: 1; align-items: baseline; flex-wrap: wrap; gap: 0 7px; min-width: 0; color: var(--aw-fg); white-space: normal; overflow-wrap: anywhere; }
 .chat-tool-title > span { min-width: 0; color: var(--aw-secondary-fg); }
 .chat-tool-title > span::before { content: '·'; margin-inline-end: 7px; color: var(--aw-secondary-fg); }
-.chat-subagent-title { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-tool-status { flex: none; white-space: nowrap; font-size: var(--aw-text-caption); color: var(--aw-success); }
 .chat-tool-card[data-state='running'] > .chat-tool-trigger .chat-tool-status { color: var(--aw-active-fg); }
 .chat-tool-card[data-state='error'] > .chat-tool-trigger .chat-tool-status { color: var(--aw-danger); }

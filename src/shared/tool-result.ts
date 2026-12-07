@@ -8,6 +8,7 @@ export type ToolResult<T> =
 
 /** Saved with the parent tool result. Read bodies are loaded on demand. */
 export interface SubagentTrace {
+  /** Model that produced the completed task report. */
   model?: ProjectModelRef
   steps: SubagentStep[]
   reads: Array<{ toolCallId: string; items: Array<string | null> }>

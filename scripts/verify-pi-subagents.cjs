@@ -53,6 +53,13 @@ async function main() {
       text = '停止后返回的已开始任务报告'
     } else if (mode === 'isolated') {
       text = '新任务报告'
+    } else if (mode === 'fallback') {
+      if (body.model === 'main') text = report
+      else {
+        response.writeHead(403, { 'Content-Type': 'application/json' })
+        response.end(JSON.stringify({ error: { message: 'Fixture candidate unavailable' } }))
+        return
+      }
     } else if (body.model === 'first' && !results.length) {
       text = stage
       tools = [toolCall('call_child_read', 'read', { requests: [{ path: chapterPath, limit: -1 }, { path: '/memory/memory.md' }] })]
@@ -148,6 +155,7 @@ async function main() {
     const saved = snapshot.messages.find(message => message.role === 'tool' && message.toolCallId === 'call_delegate_success')
     const live = success.live.find(message => message.role === 'tool' && message.toolCallId === saved.toolCallId)
     for (const key of ['status', 'displayDetails', 'output', 'subagentModel', 'subagentSteps']) assert.deepEqual(saved[key], live[key], key)
+    assert.deepEqual(saved.subagentModel, { provider: 'aux-fixture', model: 'second' })
     assert.equal(JSON.parse(saved.displayDetails).report, report)
     assert.equal(saved.subagentSteps.find(step => step.role === 'assistant').content, stage)
     assert.deepEqual(reopened.readToolText(saved.toolCallId, 0, 8000, 'call_child_read'), { text: chapter.slice(8000, 16000), nextOffset: null })
@@ -155,13 +163,25 @@ async function main() {
     await reopened.fork(snapshot.messages.find(message => message.role === 'user').id)
     assert.equal(reopened.readToolText(saved.toolCallId, 0, 8000, 'call_child_read'), null)
 
+    const fallback = await start('fallback', 'fallback-review')
+    assert.equal((await fallback.ended).status, 'completed')
+    assert.deepEqual(calls.filter(call => !call.main).map(call => call.body.model), ['first', 'second', 'main'])
+    const fallbackCard = fallback.live.find(message => message.role === 'tool')
+    assert.equal(fallbackCard.status, 'success')
+    assert.deepEqual(fallbackCard.subagentModel, { provider: 'main-fixture', model: 'main' })
+    const fallbackOwner = await runtime.ConversationSession.open(root, 'fallback-review')
+    assert.deepEqual((await fallbackOwner.load()).messages.find(message => message.role === 'tool').subagentModel, fallbackCard.subagentModel)
+
     const failure = await start('failure', 'failed-review')
     assert.equal((await failure.ended).status, 'completed')
     const failed = failure.live.find(message => message.role === 'tool')
     assert.equal(failed.status, 'error')
+    assert.equal(failed.subagentModel, undefined, 'Failed delegation must clear the running model')
     assert.match(failed.error, /Fixture service unavailable[\s\S]*阶段报告：[\s\S]*已读取正文/)
     const failedOwner = await runtime.ConversationSession.open(root, 'failed-review')
-    assert.equal((await failedOwner.load()).messages.find(message => message.role === 'tool').error, failed.error)
+    const savedFailure = (await failedOwner.load()).messages.find(message => message.role === 'tool')
+    assert.equal(savedFailure.error, failed.error)
+    assert.equal(savedFailure.subagentModel, undefined, 'Failed delegation must not record a report model')
 
     const stopped = await start('stop', 'stopped-review')
     await childBegan.promise

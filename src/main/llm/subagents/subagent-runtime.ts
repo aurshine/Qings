@@ -22,6 +22,7 @@ export interface SubagentRunOptions {
 export async function runSubagent({ root, model: parent, read, onUsage }: SubagentRunOptions,
   task: string, signal?: AbortSignal, update?: (update: SubagentUpdate) => void): Promise<{ trace: SubagentTrace; report: string; error?: string }> {
   const trace: SubagentTrace = { steps: [], reads: [] }
+  let activeModel: ProjectModelRef | undefined
   let report = ''
   let note = ''
   const publishNote = () => {
@@ -42,8 +43,8 @@ export async function runSubagent({ root, model: parent, read, onUsage }: Subage
         const { message, reason } = await route.run(async (config, requestSignal) => {
           const model = config.model
           const identity = { provider: model.provider, model: model.id }
-          if (trace.model?.provider !== identity.provider || trace.model?.model !== identity.model) {
-            trace.model = identity
+          if (activeModel?.provider !== identity.provider || activeModel?.model !== identity.model) {
+            activeModel = identity
             update?.({ subagentModel: identity })
           }
           const reasoning = config.reasoningEffort
@@ -77,8 +78,8 @@ export async function runSubagent({ root, model: parent, read, onUsage }: Subage
         publishNote()
         const step = recordSubagentTool(trace, event)
         if (step) update?.({ subagentStep: step })
-        if (event.type === 'tool_execution_end' && event.result.usage && trace.model) {
-          onUsage(stageUsage(event.result.usage, 'conversation:subagent:tools'), trace.model)
+        if (event.type === 'tool_execution_end' && event.result.usage && activeModel) {
+          onUsage(stageUsage(event.result.usage, 'conversation:subagent:tools'), activeModel)
         }
       }
     })
@@ -92,6 +93,7 @@ export async function runSubagent({ root, model: parent, read, onUsage }: Subage
       if (final?.stopReason !== 'stop' || !note.trim()) {
         throw new Error(final?.errorMessage || agent.state.errorMessage || '子任务未完成报告')
       }
+      trace.model = { provider: final.provider, model: final.model }
       return { trace, report: note }
     } finally {
       unsubscribe()

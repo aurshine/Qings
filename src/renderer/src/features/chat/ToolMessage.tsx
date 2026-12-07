@@ -39,7 +39,7 @@ export function ToolMessage({ message, loadReadPage, nested = false }: { message
   const result = resultFields(value);
   const operation = Object.hasOwn(OPERATIONS, toolName) ? OPERATIONS[toolName as keyof typeof OPERATIONS] : undefined;
   const Icon = delegation ? Workflow : operation?.Icon ?? Wrench;
-  const label = delegation ? '子 Agent' : operation?.label ?? message.toolDisplayName ?? toolName.replaceAll('_', ' ');
+  const label = delegation ? '子agent' : operation?.label ?? message.toolDisplayName ?? toolName.replaceAll('_', ' ');
   const { items, hits, hitResourceCount, readFailureCount, searchFailureCount } = useMemo(() => {
     const items = resultItems(result?.items);
     const hits = resultItems(result?.hits);
@@ -57,7 +57,7 @@ export function ToolMessage({ message, loadReadPage, nested = false }: { message
   const readCount = requests.length || items.length || Number(Boolean(path));
   const readPath = resultText(items[0]?.path) ?? resultText(requests[0]?.path) ?? path;
   const task = resultText(input.task);
-  const titleTarget = delegation ? task
+  const titleTarget = delegation ? undefined
     : toolName === 'read' ? nested && readCount === 1 && readPath
       ? [resourceName(readPath), items[0] && readRange(items[0])].filter(Boolean).join(' · ')
       : `${readCount} 个资源`
@@ -94,16 +94,16 @@ export function ToolMessage({ message, loadReadPage, nested = false }: { message
     <Button type="button" className="chat-tool-trigger" aria-expanded={open} aria-controls={open ? detailsId : undefined} onClick={() => setOpen(value => !value)}>
       <span className="chat-tool-icon"><Icon size={15} aria-hidden="true" /></span>
       <span className="chat-tool-title">
-        <strong>{label}</strong>{titleTarget && <span className={delegation ? 'chat-subagent-title' : undefined}>{titleTarget}</span>}
-        {delegation && subagentModel && <span>{subagentModel.provider}/{subagentModel.model}</span>}
+        <strong>{label}</strong>{titleTarget && <span>{titleTarget}</span>}
         {hitCountLabel && <span className="chat-tool-hit-count">{hitCountLabel}</span>}
       </span>
-      <span className="chat-tool-status">{stateLabel}</span>
+      {(!delegation || open) && <span className="chat-tool-status">{stateLabel}</span>}
       <ChevronDown className="chat-tool-chevron" size={14} aria-hidden="true" />
     </Button>
     {open && <div className="chat-tool-body" id={detailsId}>
       {delegation && <>
         {task && <div className="chat-subagent-task"><div className="aw-text-muted">委派任务</div><p>{task}</p></div>}
+        {status !== 'error' && subagentModel && <div><div className="aw-text-muted">执行模型</div><p>{subagentModel.provider}/{subagentModel.model}</p></div>}
         {Boolean(message.subagentSteps?.length) && <ol className="chat-subagent-timeline" aria-label="执行过程">
           {message.subagentSteps?.map(step => <li key={step.id}>
             {step.role === 'assistant' ? <div className="chat-subagent-note"><MarkdownContent content={step.content} /></div>
