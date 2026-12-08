@@ -65,7 +65,8 @@ async function main() {
       tools = [toolCall('call_child_read', 'read', { requests: [{ path: chapterPath, limit: -1 }, { path: '/memory/memory.md' }] })]
       if (mode === 'success') tools.push(
         toolCall('call_child_write', 'write', { mode: 'overwrite', path: chapterPath, content: '未经授权的写入' }),
-        toolCall('call_child_search', 'search', { query: '便笺' }),
+        toolCall('call_child_search', 'search', { path: '/fiction', query: '页尾署名' }),
+        toolCall('call_child_search_memory', 'search', { path: '/memory', query: '署名' }),
         toolCall('call_child_delegate', 'subagent', { task: '递归委派' }),
       )
     } else if (body.model === 'first' || mode === 'failure') {
@@ -121,7 +122,7 @@ async function main() {
       assert.deepEqual(body.messages.filter(message => message.role !== 'system').map(message => [message.role, message.content]),
         [['user', [{ type: 'text', text: task(id) }]]])
       assert.ok(body.messages.filter(message => message.role === 'system').every(message => !message.content), 'Child received a system prompt')
-      assert.deepEqual(body.tools.map(tool => tool.function.name), ['read'])
+      assert.deepEqual(body.tools.map(tool => tool.function.name), ['read', 'search'])
     }
 
     const success = await start('success')
@@ -133,11 +134,15 @@ async function main() {
     assert.throws(() => validateToolArguments(declaration, { id: 'legacy', name: 'subagent', arguments: { agent: 'old-role', task: '核查' } }))
     const childResults = calls[2].results
     assert.deepEqual(calls[3].results, childResults)
-    assert.deepEqual(calls[4].results, childResults, 'Failover discarded completed reads')
+    assert.deepEqual(calls[4].results, childResults, 'Failover discarded completed tool results')
     const readResult = childResults.find(result => result.tool_call_id === 'call_child_read')
     assert.match(readResult.content, /蓝色便笺.*页尾署名/s)
     assert.match(readResult.content, /\/memory\/memory\.md.*当前 Agent 无权访问/s)
-    for (const name of ['write', 'search', 'delegate']) {
+    const searchResult = childResults.find(result => result.tool_call_id === 'call_child_search')
+    assert.match(searchResult.content, /<qings_search\b[^>]*>[\s\S]*\/fiction\/chapter\.md[\s\S]*页尾署名/)
+    const memorySearch = childResults.find(result => result.tool_call_id === 'call_child_search_memory')
+    assert.match(memorySearch.content, /当前 Agent 无权访问/)
+    for (const name of ['write', 'delegate']) {
       assert.match(childResults.find(result => result.tool_call_id === 'call_child_' + name).content, /tool_not_found/)
     }
     assert.equal(fs.readFileSync(path.join(root, 'chapter.md'), 'utf8'), chapter)

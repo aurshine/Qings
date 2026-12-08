@@ -15,11 +15,11 @@ import { recordSubagentTool } from './subagent-trace'
 export interface SubagentRunOptions {
   root: string
   model: ProjectModel
-  read?: AgentTool<TObject>
+  tools: AgentTool<TObject>[]
   onUsage: (usage: UsageReport, model: ProjectModelRef) => void
 }
 
-export async function runSubagent({ root, model: parent, read, onUsage }: SubagentRunOptions,
+export async function runSubagent({ root, model: parent, tools, onUsage }: SubagentRunOptions,
   task: string, signal?: AbortSignal, update?: (update: SubagentUpdate) => void): Promise<{ trace: SubagentTrace; report: string; error?: string }> {
   const trace: SubagentTrace = { steps: [], reads: [] }
   let activeModel: ProjectModelRef | undefined
@@ -38,7 +38,7 @@ export async function runSubagent({ root, model: parent, read, onUsage }: Subage
     const initial = await route.resolve(signal)
     // Agent uses the supplied task and tool declarations without the coding assistant's default prompt.
     const agent = new Agent({
-      initialState: { model: initial.model, tools: read ? [read] : [] },
+      initialState: { model: initial.model, tools },
       streamFn: async (_model, context, request) => {
         const { message, reason } = await route.run(async (config, requestSignal) => {
           const model = config.model
