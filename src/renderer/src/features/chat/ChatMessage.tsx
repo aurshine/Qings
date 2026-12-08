@@ -5,6 +5,7 @@ import type { ChatImageAttachment, ChatMessage as ChatMessageType } from '../../
 import { chatImageLabel } from '../../../../shared/chat-image-references';
 import { MarkdownContent } from '../../components/MarkdownContent';
 import { ToolMessage } from './ToolMessage';
+import { ModelRetryCard } from './ModelRetryCard';
 import { attachedChatImages } from './chat-state';
 import { ChatImagePreview } from './ChatImagePreview';
 import { resourceName, type ReadToolPageLoader } from './ToolResourceDetails';
@@ -235,6 +236,8 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({ message, onCopyMessage
   if (message.role === 'tool') {
     return <ToolMessage message={message} loadReadPage={loadReadPage} />;
   }
+
+  if (message.role === 'model_retry') return <ModelRetryCard message={message} />;
 
   return null;
 };

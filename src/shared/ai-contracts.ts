@@ -1,6 +1,6 @@
 import type { ProjectRef } from './project-ref'
 import type { ProjectModelRef, ReasoningEffort } from './model-catalog'
-import type { SubagentStep } from './app-contracts'
+import type { ModelRetryMessage, SubagentStep } from './app-contracts'
 
 interface ChatTextContent { type: 'text'; text: string }
 type ChatStopReason = 'pending' | 'stop' | 'length' | 'toolUse' | 'error' | 'aborted' | 'deferred'
@@ -53,6 +53,9 @@ export type AgentRunPhase = 'reading' | 'modifying' | 'waiting_author' | 'finali
 /** Display events produced by the conversation adapter. */
 type ChatModelEvent =
   | { type: 'message_update'; assistantMessageEvent: { type: 'text_delta' | 'thinking_delta'; delta: string } }
+  | { type: 'assistant_start' }
+  | { type: 'assistant_end'; failed: boolean; outputTokensPerSecond?: number }
+  | { type: 'model_retry'; message: ModelRetryMessage }
   | { type: 'tool_execution_start'; toolName: string; toolCallId: string; args: Record<string, unknown> }
   | { type: 'subagent_step'; toolCallId: string; step: SubagentStep }
   | { type: 'subagent_model'; toolCallId: string; model: ProjectModelRef }

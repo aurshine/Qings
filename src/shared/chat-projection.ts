@@ -1,5 +1,5 @@
 import type { ChatStreamChunk, StreamErrorData } from './ai-contracts'
-import type { ChatMessage } from './app-contracts'
+import type { ChatMessage, ModelRetryMessage } from './app-contracts'
 import { randomId } from './random-id'
 const genId = () => randomId('message')
 function appendContent(messages: ChatMessage[], role: 'assistant' | 'thinking', content: string) {
@@ -7,19 +7,43 @@ function appendContent(messages: ChatMessage[], role: 'assistant' | 'thinking', 
   if (last?.role === role && last.isStreaming) last.content += content
   else messages.push({ id: genId(), role, content, timestamp: Date.now(), isStreaming: true })
 }
+function isStreamingOutput(message: ChatMessage | undefined): message is Extract<ChatMessage, { role: 'assistant' | 'thinking' }> {
+  return (message?.role === 'assistant' || message?.role === 'thinking') && message.isStreaming === true
+}
 export function cloneMessagesForUpdate(messages: ChatMessage[]): ChatMessage[] { return messages.map(message => ({ ...message })) }
+
+export function upsertModelRetryMessage(messages: ChatMessage[], retry: ModelRetryMessage) {
+  const index = messages.findLastIndex(message => message.role === 'model_retry' && message.id === retry.id)
+  if (index < 0) messages.push(retry)
+  else messages[index] = retry
+}
 
 /** Apply a display event to the temporary conversation view. */
 export function applyChunk(messages: ChatMessage[], chunk: ChatStreamChunk | StreamErrorData) {
   if ('error' in chunk) { messages.push({ id: genId(), role: 'error', message: chunk.message, timestamp: Date.now() }); return }
   if (chunk.type !== 'session_event') return
   const event = chunk.event
+  if (event.type === 'model_retry') {
+    if (event.message.status === 'running') {
+      while (isStreamingOutput(messages.at(-1))) messages.pop()
+    }
+    upsertModelRetryMessage(messages, event.message)
+  }
+  if (event.type === 'assistant_start' || (event.type === 'assistant_end' && !event.failed)) {
+    for (let index = messages.length - 1; index >= 0; index -= 1) {
+      const message = messages[index]
+      if (!isStreamingOutput(message)) break
+      message.isStreaming = false
+    }
+  }
   if (event.type === 'message_update') {
     const update = event.assistantMessageEvent
     if (update.type === 'text_delta') appendContent(messages, 'assistant', update.delta)
     if (update.type === 'thinking_delta') appendContent(messages, 'thinking', update.delta)
   }
-  if (event.type === 'compaction_start') appendContent(messages, 'thinking', '正在整理会话上下文。')
+  if (event.type === 'compaction_start') messages.push({
+    id: genId(), role: 'thinking', content: '正在整理会话上下文。', timestamp: Date.now(), isStreaming: true,
+  })
   if (event.type === 'tool_execution_start') messages.push({ id: genId(), role: 'tool', toolName: event.toolName,
     ...chunk.presentation, toolCallId: event.toolCallId, status: 'running', input: structuredClone(event.args), timestamp: Date.now() })
   if (event.type === 'subagent_step' || event.type === 'subagent_model') {

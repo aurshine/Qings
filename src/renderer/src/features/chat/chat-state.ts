@@ -61,6 +61,7 @@ export function prepareUserTurn({ session, text, images, context, bodyParts, att
       createdAt: session.id ? session.createdAt : now,
       updatedAt: now,
       nextImageNumber: nextImageNumber + names.size,
+      outputTokensPerSecond: undefined,
       messages,
     },
   }
@@ -73,7 +74,7 @@ export function completeSessionTurn(session: ChatSession, result: AiChatStreamEn
     ...session,
     runStatus: result.status ?? session.runStatus,
     runPhase: undefined,
-    messages: finalizeInterruptedMessages(session.messages),
+    messages: finalizeInterruptedMessages(session.messages, result.status),
     usage,
     usageTurns: !alreadyCounted && result.usage
       ? [...session.usageTurns, { requestId: result.requestId, completedAt: Date.now(), usage: result.usage }]
@@ -131,8 +132,11 @@ function buildUserContentWithContext(message: ChatMessageType) {
 
 const INTERRUPTED_RUN_MESSAGE = '上次运行已中断，未收到完成事件';
 
-export function finalizeInterruptedMessages(messages: ChatMessageType[]): ChatMessageType[] {
+export function finalizeInterruptedMessages(messages: ChatMessageType[], runStatus?: AiChatStreamEndData['status']): ChatMessageType[] {
   return messages.map(message => {
+    if (message.role === 'model_retry' && message.status === 'running') {
+      return { ...message, status: runStatus === 'stopped' ? 'stopped' : runStatus === 'failed' ? 'error' : 'interrupted' };
+    }
     if (message.role === 'tool' && message.status === 'running') {
       return { ...message, status: 'error' as const, error: message.error || INTERRUPTED_RUN_MESSAGE };
     }

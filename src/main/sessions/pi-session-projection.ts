@@ -1,6 +1,7 @@
 import type { SessionManager, SessionEntry, SessionTreeNode } from '@earendil-works/pi-coding-agent'
-import type { ChatSession, ChatMessage, ChatImageAttachment, ChatToolTextPage } from '../../shared/app-contracts'
-import { addTokenUsage, stageUsage, emptyUsage } from '../../shared/token-usage'
+import type { ChatSession, ChatMessage, ChatImageAttachment, ChatToolTextPage, ModelRetryMessage } from '../../shared/app-contracts'
+import { upsertModelRetryMessage } from '../../shared/chat-projection'
+import { addTokenUsage, stageUsage, emptyUsage, modelOutputTokensPerSecond } from '../../shared/token-usage'
 import type { UsageReport } from '../../shared/ai-contracts'
 import { toolDisplayDetails, toolTextPage } from '../../shared/tool-display'
 import { formatDiagnosticMessage, redactDiagnostic } from '../../shared/diagnostic-text'
@@ -60,8 +61,9 @@ function projectBranchMessages(branch: SessionEntry[], root: string, id: string,
   const messages: ChatMessage[] = []
   let metadata: InputMetadata | undefined
   const tools = new Map<string, Extract<ChatMessage, { role: 'tool' }>>()
-  // Pi retains every retry in the native journal. Only the final assistant response
-  // of each user turn determines whether that turn presents a model failure.
+  // Pi marks attempts abandoned during recovery with a context omission.
+  const omitted = new Set(branch.flatMap(entry => entry.type === 'context_edit' && entry.replacement === null ? [entry.targetId] : []))
+  // Only the final assistant response of each user turn determines whether that turn presents a model failure.
   const terminalAssistants = new Set<string>()
   let terminalAssistant: SessionEntry | undefined
   for (const entry of branch) {
@@ -72,10 +74,20 @@ function projectBranchMessages(branch: SessionEntry[], root: string, id: string,
     } else if (entry.message.role === 'assistant') terminalAssistant = entry
   }
   if (terminalAssistant) terminalAssistants.add(terminalAssistant.id)
-  const currentAssistantId = terminalAssistant && branch.indexOf(terminalAssistant) > branch.findLastIndex(entry => entry.type === 'custom' && entry.customType === 'qings.input') ? terminalAssistant.id : undefined
+  const currentInputIndex = branch.findLastIndex(entry => entry.type === 'custom' && entry.customType === 'qings.input')
+  const currentAssistantId = terminalAssistant && branch.indexOf(terminalAssistant) > currentInputIndex ? terminalAssistant.id : undefined
   let modelErrorId: string | undefined
-  for (const entry of branch) {
+  for (const [index, entry] of branch.entries()) {
     if (entry.type === 'custom' && entry.customType === 'qings.input') { metadata = entry.data as InputMetadata; modelErrorId = undefined; continue }
+    if (entry.type === 'custom' && entry.customType === 'qings.model_retry') {
+      const retry = entry.data as ModelRetryMessage | undefined
+      if (retry?.role === 'model_retry') {
+        upsertModelRetryMessage(messages, retry.status === 'running' && (!running || index < currentInputIndex)
+          ? { ...retry, status: 'interrupted' }
+          : retry)
+      }
+      continue
+    }
     if (entry.type === 'custom' && entry.customType === 'qings.business_error') {
       const data = entry.data as { message?: string }
       // The business record is the authoritative failure once the turn settles.
@@ -111,6 +123,7 @@ function projectBranchMessages(branch: SessionEntry[], root: string, id: string,
         ...(images.length ? { images } : {}) })
       metadata = undefined
     } else if (message.role === 'assistant') {
+      if (message.stopReason === 'error' && omitted.has(entry.id)) continue
       message.content.forEach((block, index) => {
         if (block.type === 'text' || block.type === 'thinking') messages.push({ id: entry.id + '-' + index,
           role: block.type === 'text' ? 'assistant' : 'thinking', content: block.type === 'text' ? block.text : block.thinking, timestamp, isStreaming: false })
@@ -203,7 +216,9 @@ export function projectPiSession(manager: SessionManager, id: string, root: stri
   const imageNames = indexChatImages(all)
   const messages = projectBranchMessages(branch, root, id, running, imageNames)
   if (branch.length < all.length) attachMessageVersions(messages, activeUsers, indexMessageVersions(manager, all))
+  const latest = branch.findLast(entry => entry.type === 'message' && (entry.message.role === 'user' || entry.message.role === 'assistant'))
+  const outputTokensPerSecond = latest?.type === 'message' && latest.message.role === 'assistant' ? modelOutputTokensPerSecond(latest.message) : undefined
   return { id, title: manager.getSessionName() ?? '新会话', createdAt: manager.getHeader()!.timestamp,
     updatedAt: all.at(-1)!.timestamp, leafId: manager.getLeafId(), nextImageNumber: imageNames.size + 1,
-    messages, runStatus: projectRunStatus(branch, activeUsers, running), usage: projectSessionUsage(all), usageTurns: [] }
+    messages, runStatus: projectRunStatus(branch, activeUsers, running), outputTokensPerSecond, usage: projectSessionUsage(all), usageTurns: [] }
 }

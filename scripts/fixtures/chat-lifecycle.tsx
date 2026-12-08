@@ -89,12 +89,37 @@ export async function verifyChatLifecycle() {
   flushSync(() => emit({ requestId, chunk: { type: 'context_usage', tokens: null } }))
   assert(state.sessionRef.current.contextTokens === null, 'Compaction unknown state retained a stale count')
   assert(state.sessionRef.current.contextBreakdown === undefined, 'Unknown prompt state retained stale estimates')
+  const emitModelEvent = (event: Extract<import('../../src/shared/ai-contracts').ChatStreamChunk, { type: 'session_event' }>['event'], id = requestId) => {
+    flushSync(() => emit({ requestId: id, chunk: { type: 'session_event', event } }))
+  }
+  emitModelEvent({ type: 'assistant_end', failed: false, outputTokensPerSecond: 20 })
+  assert(state.sessionRef.current.outputTokensPerSecond === 20, 'Average output rate did not arrive when the model call ended')
+  emitModelEvent({ type: 'compaction_start' })
+  emitModelEvent({ type: 'assistant_start' })
+  emitModelEvent({ type: 'message_update', assistantMessageEvent: { type: 'thinking_delta', delta: 'partial thoughts' } })
+  emitModelEvent({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', delta: 'partial draft' } })
+  emitModelEvent({ type: 'assistant_end', failed: true })
+  assert(state.sessionRef.current.outputTokensPerSecond === undefined, 'Failed request retained an old output rate')
+  const retry = { id: 'model-retry', role: 'model_retry', attempt: 1, maxAttempts: 2, status: 'running', timestamp: 1 } as const
+  const currentRetry = () => state.sessionRef.current.messages.find(message => message.role === 'model_retry')
+  emitModelEvent({ type: 'model_retry', message: retry })
+  assert(currentRetry()?.attempt === 1 && currentRetry()?.maxAttempts === 2, 'Scheduled retry did not add a timeline card')
+  const [, priorReply, compaction] = state.sessionRef.current.messages
+  assert(state.sessionRef.current.messages.length === 4 && priorReply.role === 'assistant' && priorReply.content === 'one two'
+    && compaction.role === 'thinking' && compaction.content === '正在整理会话上下文。', 'Retry did not isolate the failed output')
+  emitModelEvent({ type: 'model_retry', message: { ...retry, attempt: 2 } }, 'stale')
+  assert(currentRetry()?.attempt === 1, 'Stale request updated retry progress')
+  emitModelEvent({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', delta: 'successful draft' } })
+  emitModelEvent({ type: 'assistant_end', failed: false, outputTokensPerSecond: 12.5 })
+  emitModelEvent({ type: 'model_retry', message: { ...retry, status: 'success' } })
+  assert(currentRetry()?.status === 'success', 'Recovered model did not settle the timeline card')
   const ending = { requestId, usage, status: 'completed' as const }
   flushSync(() => endings.forEach(callback => callback(ending)))
   endings.forEach(callback => callback(ending))
   await tick()
   assert(!stream.isStreaming, 'Completion left the send gate closed')
   assert(state.sessionRef.current.usage.usage.totalTokens === 20, 'Completion double-counted usage')
+  assert(state.sessionRef.current.outputTokensPerSecond === 12.5, 'Completion dropped the latest output rate')
   assert(reads.length === 1, 'Completion reloaded more than once')
   let stoppingId: string
   flushSync(() => {
@@ -110,13 +135,15 @@ export async function verifyChatLifecycle() {
   assert(stream.sessionTokenUsage.usage.totalTokens === 30, 'Live incremental usage were not accumulated')
   let releaseAbort!: () => void
   abortWait = new Promise(resolve => { releaseAbort = resolve })
+  emitModelEvent({ type: 'model_retry', message: retry }, stoppingId!)
   const stopped = stream.stopRequest()
   assert(stream.isCurrentRequest(stoppingId!), 'Stopping detached request before final usage')
   abortUsage = usageReport(35, 0)
-  flushSync(() => endings.forEach(callback => callback({ requestId: stoppingId, usage: abortUsage })))
+  flushSync(() => endings.forEach(callback => callback({ requestId: stoppingId, usage: abortUsage, status: 'stopped' })))
   releaseAbort(); await stopped; await tick()
   assert(state.sessionRef.current.usage.usage.totalTokens === 35, 'Stop omitted final cumulative usage')
   assert(state.sessionRef.current.usageTurns.length === 1, 'Stop counted final usage twice')
+  assert(currentRetry()?.status === 'stopped', 'Stop left a live retry card')
   abortWait = undefined
   abortUsage = usageReport(40, 0)
   const savedUser = state.sessionRef.current.messages[0]
@@ -223,5 +250,5 @@ export async function verifyChatLifecycle() {
   flushSync(() => cards.render(<div style={{ width: 280 }}><ChatMessage message={{ id: 'error', role: 'error', message: diagnostic, timestamp: 1 }} onCopyMessage={() => {}} onRetryMessage={() => {}} onEditMessage={() => {}} /></div>))
   assert(document.getElementById('root')?.textContent === '', 'Historical diagnostics must not render inline in the chat')
   flushSync(() => cards.unmount())
-  return 'Verified real React chat lifecycle: duplicate sends, batched chunks, usage, stale callbacks, title failure notification, project changes, persistence failures and subscription cleanup.'
+  return 'Verified real React chat lifecycle: duplicate sends, batched chunks, retries, model output rate, usage, stale callbacks, titles, project changes, persistence failures and subscription cleanup.'
 }

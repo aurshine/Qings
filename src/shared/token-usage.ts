@@ -26,3 +26,12 @@ export function displayTokenTotals(usage: Usage): DisplayTokenTotals {
   const prompt = usage.input + usage.cacheRead + usage.cacheWrite
   return { prompt_tokens: prompt, completion_tokens: usage.output, total_tokens: prompt + usage.output }
 }
+
+/** Average output rate across one completed model request, including time to first output. */
+export function modelOutputTokensPerSecond({ stopReason, durationMs, usage }: {
+  stopReason: string; durationMs?: number; usage: Pick<Usage, 'output'>
+}): number | undefined {
+  if (stopReason !== 'stop' && stopReason !== 'length' && stopReason !== 'toolUse') return undefined
+  if (durationMs === undefined || durationMs <= 0 || !Number.isFinite(durationMs) || usage.output <= 0 || !Number.isFinite(usage.output)) return undefined
+  return usage.output * 1000 / durationMs
+}

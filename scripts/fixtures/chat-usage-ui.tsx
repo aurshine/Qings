@@ -9,6 +9,7 @@ import { useAppTheme } from '../../src/renderer/src/hooks/useAppTheme'
 import { emptyUsage } from '../../src/shared/token-usage'
 import { createEmptySession, type ChatSessionCommand } from '../../src/renderer/src/features/chat/chat-state'
 import type { ElectronAPI } from '../../src/shared/electron-api'
+import type { AiChatStreamEventData, ChatStreamChunk } from '../../src/shared/ai-contracts'
 import type { ChatMessage } from '../../src/shared/app-contracts'
 import { compactToolDetails } from '../../src/shared/tool-display'
 import '../../src/renderer/src/styles/index.css'
@@ -18,6 +19,8 @@ let tokens: number | null = 40960
 let sessionSequence = 0
 let messages: ChatMessage[] = []
 let chatGPT = false
+let activeRequest: string | undefined
+const streamListeners = new Set<(data: AiChatStreamEventData) => void>()
 const project = 'fixture-project'
 const chapter = '/fiction/第一卷/第二章 · 灯塔来信.md'
 const settings = '/backstage/雾港设定.md'
@@ -56,8 +59,11 @@ window.electronAPI = {
   chatLoadSession: async (_root, id) => ({ ...createEmptySession(), id, messages: id === chapterRun ? demoMessages : messages, title: id === chapterRun ? '调整灯塔来信开篇' : '雨夜章节讨论', contextTokens: tokens, usage: {
     usage: { ...emptyUsage(), input: 146400, output: 40000, totalTokens: 186400 },
     stages: [{ stage: 'conversation:root', usage: { ...emptyUsage(), input: 146400, output: 40000, totalTokens: 186400 } }],
-  }, contextBreakdown: tokens === null ? undefined : { systemPrompt: 1200, toolDescriptions: 2400, skillDescriptions: 360 } }),
-  onAiChatStreamChunk: () => () => {},
+  }, outputTokensPerSecond: id === chapterRun ? 12.5 : undefined,
+  contextBreakdown: tokens === null ? undefined : { systemPrompt: 1200, toolDescriptions: 2400, skillDescriptions: 360 } }),
+  aiChat: async ({ requestId }: { requestId: string }) => { activeRequest = requestId; return { stream: true, requestId } },
+  aiChatAbort: async () => { activeRequest = undefined },
+  onAiChatStreamChunk: (callback: (data: AiChatStreamEventData) => void) => { streamListeners.add(callback); return () => { streamListeners.delete(callback) } },
   onAiChatStreamEnd: () => () => {},
 } as unknown as ElectronAPI
 
@@ -89,6 +95,11 @@ Object.assign(window, {
   usageTheme: (theme: string) => flushSync(() => setTheme(theme)),
   usageLoad: (value: number | null) => { tokens = value; flushSync(() => loadSession(`fixture-session-${++sessionSequence}`)) },
   loadChapterRun: () => flushSync(() => loadSession(chapterRun)),
+  emitChatChunk: (chunk: ChatStreamChunk) => {
+    if (!activeRequest) throw new Error('No active chat request')
+    const requestId = activeRequest
+    flushSync(() => streamListeners.forEach(callback => callback({ requestId, chunk })))
+  },
   navigationLoad: (count: number) => {
     messages = Array.from({ length: count }, (_, index): ChatMessage[] => [
       { id: `question-${index}`, role: 'user', content: index === 1 ? '你改在哪个分支了，为什么我没看到改动' : index === 2 ? '' : `第 ${index + 1} 条问题 ${'讨论雨夜来信的开场与角色动机。'.repeat(8)}`, timestamp: index,

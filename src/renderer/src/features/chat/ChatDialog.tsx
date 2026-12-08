@@ -29,6 +29,8 @@ import { ChatUsage } from './ChatUsage';
 import { DropdownSelect } from '../../components/ui/DropdownSelect';
 import { useChatSessionList } from './useChatSessionList';
 
+const outputRateFormat = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 });
+
 export interface ChatDialogProps {
   rootPath: string | null;
   appSettings: AppSettingsState;
@@ -374,6 +376,12 @@ export const ChatDialog: React.FC<ChatDialogProps> = ({
   }, [session.id, onActiveSessionChange]);
 
   const toolOccurrences = new Map<string, number>();
+  const runStatusText = session.runStatus === 'running'
+    ? { reading: '阅读资料', modifying: '修改资源', waiting_author: '等待作者', finalizing: '收尾中', stopping: '停止收尾中' }[session.runPhase ?? 'reading']
+    : session.runStatus && session.runStatus !== 'idle'
+      ? { completed: '已完成', incomplete: '部分完成 · Skill 未完成', failed: '失败', stopped: '已停止', interrupted: '上次运行中断' }[session.runStatus]
+      : undefined;
+  const rate = session.outputTokensPerSecond;
   return (
     <div className="chat-workspace flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden text-sm" data-variant={variant}>
       <header className="chat-header">
@@ -386,7 +394,10 @@ export const ChatDialog: React.FC<ChatDialogProps> = ({
                 : <h2 className="truncate text-sm font-semibold">{session.title}</h2>}
               {!isSidebar && <IconButton label="修改当前会话标题" type="button" className="chat-header-action chat-rename-title" disabled={!session.id} onClick={() => setRenameTitleOpen(true)}><Pencil size={13} /></IconButton>}
             </div>
-            {session.runStatus && session.runStatus !== 'idle' && <div className="mt-0.5 text-xs aw-text-muted" role="status" aria-live="polite">任务：{session.runStatus === 'running' ? ({ reading: '阅读资料', modifying: '修改资源', waiting_author: '等待作者', finalizing: '收尾中', stopping: '停止收尾中' }[session.runPhase ?? 'reading']) : ({ completed: '已完成', incomplete: '部分完成 · Skill 未完成', failed: '失败', stopped: '已停止', interrupted: '上次运行中断' }[session.runStatus])}</div>}
+            {(runStatusText || rate !== undefined) && <div className="chat-run-status mt-0.5 text-xs aw-text-muted" role="status">
+              {runStatusText && <span>任务：{runStatusText}</span>}
+              {rate !== undefined && <span className="chat-output-rate">平均输出 {rate < 0.1 ? '<0.1' : outputRateFormat.format(rate)} tok/s</span>}
+            </div>}
           </div>
         </div>
         <div className="chat-header-actions">

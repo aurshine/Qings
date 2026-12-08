@@ -102,6 +102,15 @@ export interface ToolMessageUi {
   timestamp: number
 }
 
+export interface ModelRetryMessage {
+  id: string
+  role: 'model_retry'
+  attempt: number
+  maxAttempts: number
+  status: 'running' | 'success' | 'error' | 'stopped' | 'interrupted'
+  timestamp: number
+}
+
 export type SubagentStep = Omit<ToolMessageUi, 'subagentModel' | 'subagentSteps'> | { role: 'assistant'; id: string; content: string }
 
 export interface ChatToolTextPage {
@@ -121,6 +130,7 @@ export type ChatMessage =
   | ThinkingMessage
   | AssistantMessage
   | ToolMessageUi
+  | ModelRetryMessage
   | ErrorMessage
 
 export interface ChatSessionMeta {
@@ -136,6 +146,7 @@ export interface ChatSession extends ChatSessionMeta {
   /** Current native branch estimate; null means awaiting valid post-compaction usage. */
   contextTokens?: number | null
   contextBreakdown?: ContextBreakdown
+  outputTokensPerSecond?: number
   runStatus?: import('./ai-contracts').AgentRunStatus
   runPhase?: import('./ai-contracts').AgentRunPhase
   messages: ChatMessage[]

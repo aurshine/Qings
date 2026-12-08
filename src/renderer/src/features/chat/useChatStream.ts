@@ -28,7 +28,7 @@ export function useChatStream(root: string | null, { session, sessionRef, setSes
     if (requestRef.current || settlingRef.current) return null
     const id = genId('chat')
     updateRequest({ id })
-    setSession(previous => ({ ...previous, runStatus: 'running', runPhase: 'reading' }))
+    setSession(previous => ({ ...previous, runStatus: 'running', runPhase: 'reading', outputTokensPerSecond: undefined }))
     return id
   }, [setSession, updateRequest])
   const finishRequest = useCallback((id?: string) => {
@@ -65,24 +65,27 @@ export function useChatStream(root: string | null, { session, sessionRef, setSes
     const unsubscribeChunk = window.electronAPI.onAiChatStreamChunk(data => {
       const current = requestRef.current
       if (!current || current.id !== data.requestId) return
-      if ('error' in data.chunk) showError(chatFailureMessage(data.chunk.message), data.chunk.message)
-      let usageStep = 'type' in data.chunk && data.chunk.type === 'usage' ? data.chunk.usage : undefined
-      if (usageStep) updateRequest({ ...current, usage: addTokenUsage(current.usage, usageStep) })
-      if ('type' in data.chunk && data.chunk.type === 'usage') return
-      if ('type' in data.chunk && data.chunk.type === 'context_usage') {
-        const { tokens, breakdown } = data.chunk
+      const { chunk } = data
+      if ('error' in chunk) showError(chatFailureMessage(chunk.message), chunk.message)
+      if ('type' in chunk && chunk.type === 'usage') {
+        updateRequest({ ...current, usage: addTokenUsage(current.usage, chunk.usage) })
+        return
+      }
+      if ('type' in chunk && chunk.type === 'context_usage') {
+        const { tokens, breakdown } = chunk
         setSession(previous => ({ ...previous, contextTokens: tokens, contextBreakdown: breakdown }))
         return
       }
-      if ('type' in data.chunk && data.chunk.type === 'phase' && data.chunk.phase) {
-        const phase = data.chunk.phase
+      if ('type' in chunk && chunk.type === 'phase') {
+        const { phase } = chunk
         setSession(previous => ({ ...previous, runPhase: previous.runPhase === 'stopping' ? 'stopping' : phase }))
         return
       }
+      const event = 'type' in chunk && chunk.type === 'session_event' ? chunk.event : undefined
       setSession(previous => {
         const messages = cloneMessagesForUpdate(previous.messages)
-        applyChunk(messages, data.chunk)
-        return { ...previous, messages }
+        applyChunk(messages, chunk)
+        return { ...previous, messages, outputTokensPerSecond: event?.type === 'assistant_end' ? event.outputTokensPerSecond : previous.outputTokensPerSecond }
       })
     })
     const unsubscribeEnd = window.electronAPI.onAiChatStreamEnd(data => {

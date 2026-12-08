@@ -11,37 +11,82 @@ async function main() {
   let mode, attempts
   globalThis.__qingsErrorModel = await projectModelFixture(fixture.descriptor, () => {
     attempts++
-    if (mode === 'recovered' && attempts === 3) return fixture.stream(fixture.assistant('恢复成功'))
+    if (mode === 'recovered' && attempts === 3) return fixture.stream(fixture.assistant('恢复成功', { durationMs: 160 }))
+    if (mode === 'no-usage') return fixture.stream(fixture.assistant('没有用量', { durationMs: 160, usage: { ...fixture.usage, output: 0 } }))
     const errorMessage = mode === '403' ? providerError : mode === 'secret' ? 'Invalid api_key=private-value' : mode === 'empty' ? '' : 'Connection error.'
-    return fixture.stream(fixture.assistant('', { content: [], stopReason: 'error', errorMessage }))
+    const content = ['connection', 'recovered', 'stopped'].includes(mode) ? '断流片段 ' + attempts : ''
+    return fixture.stream(fixture.assistant(content, { ...(content ? {} : { content: [] }), stopReason: 'error', errorMessage }))
   })
-  const entry = `export { chat } from './src/main/llm/conversation/chat-run'; export { serializeAIError } from './src/main/llm/ai-error'; export { ConversationSession } from './src/main/llm/conversation/conversation-session'; export { initPromptLoader } from './src/main/llm/prompt-loader'; export { initializeRuntimeConfiguration } from './src/main/llm/runtime/runtime-config'; export { initializeToolRegistryConfiguration } from './src/main/llm/registry/tool-registry';`
+  const entry = `export { chat, abortChat } from './src/main/llm/conversation/chat-run'; export { applyChunk } from './src/shared/chat-projection'; export { serializeAIError } from './src/main/llm/ai-error'; export { ConversationSession } from './src/main/llm/conversation/conversation-session'; export { projectPiSession } from './src/main/sessions/pi-session-projection'; export { initPromptLoader } from './src/main/llm/prompt-loader'; export { initializeRuntimeConfiguration } from './src/main/llm/runtime/runtime-config'; export { initializeToolRegistryConfiguration } from './src/main/llm/registry/tool-registry';`
   const overrides = { '../models/model-resolver': `export const resolveClientConfig = async () => { if (globalThis.__qingSetupFailure) throw new Error('模型配置缺失'); return globalThis.__qingsErrorModel }` }
   const runtime = await loadPiFixture(entry, 'chat-errors', overrides)
   runtime.initPromptLoader(path.resolve(__dirname, '..'))
   runtime.initializeRuntimeConfiguration(path.resolve(__dirname, '../resources/ai'))
   runtime.initializeToolRegistryConfiguration(path.resolve(__dirname, '../resources/ai'))
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'qings-chat-errors-'))
+  const retryCards = messages => messages.filter(message => message.role === 'model_retry')
+  const { SessionManager } = await import('@earendil-works/pi-coding-agent')
   try {
-    for (const scenario of ['connection', 'recovered', '403', 'secret', 'empty', 'nonstream', 'setup']) {
+    for (const scenario of ['connection', 'recovered', 'stopped', 'no-usage', '403', 'secret', 'empty', 'nonstream', 'setup']) {
       mode = scenario; attempts = 0
       globalThis.__qingSetupFailure = scenario === 'setup'
       const owner = await runtime.ConversationSession.open(root, scenario)
       let finish
       const ended = new Promise(resolve => { finish = resolve })
-      const errors = []
+      const errors = [], events = [], preview = []
       const result = await runtime.chat(root, { sessionId: scenario, userMessageId: scenario, requestId: scenario,
         model: 'fixture', provider: 'fixture', systemPromptName: 'main-agent', stream: scenario !== 'nonstream', input: { content: '你好' } }, (channel, payload) => {
-        if (channel === 'ai:chat-stream:chunk' && 'error' in payload.chunk) errors.push(payload.chunk.message)
+        if (channel === 'ai:chat-stream:chunk') {
+          const { chunk } = payload
+          runtime.applyChunk(preview, chunk)
+          if ('error' in chunk) errors.push(chunk.message)
+          if (chunk.type === 'session_event') {
+            events.push(chunk.event)
+            if (scenario === 'stopped' && chunk.event.type === 'model_retry' && chunk.event.message.status === 'running') {
+              setImmediate(() => runtime.abortChat(scenario))
+            }
+          }
+        }
         if (channel === 'ai:chat-stream:end') finish(payload)
       })
       const end = result.stream ? await ended : undefined
       const display = await owner.load()
       const projected = display.messages.filter(message => message.role === 'error')
-      assert.equal(projected.length, scenario === 'recovered' ? 0 : 1, `${scenario}: duplicate/missing failure`)
+      const retryUpdates = events.filter(event => event.type === 'model_retry').map(event => event.message)
+      const reply = messages => messages.filter(message => message.role === 'assistant').map(message => message.content)
+      assert.deepEqual(reply(preview), result.stream ? reply(display.messages) : [], `${scenario}: partial output differed from history`)
+      const recovered = ['recovered', 'stopped', 'no-usage'].includes(scenario)
+      assert.equal(projected.length, recovered ? 0 : 1, `${scenario}: duplicate/missing failure`)
+      const expectedRate = scenario === 'recovered' ? 12.5 : undefined
+      assert.equal(events.findLast(event => event.type === 'assistant_end')?.outputTokensPerSecond, expectedRate)
+      assert.equal(display.outputTokensPerSecond, expectedRate)
+      const retryProgress = retryUpdates.map(({ attempt, maxAttempts, status }) => [attempt, maxAttempts, status])
+      const retried = ['recovered', 'connection', 'stopped'].includes(scenario)
+      const finalRetryStatus = { recovered: 'success', connection: 'error', stopped: 'stopped' }[scenario]
+      assert.deepEqual(retryProgress, scenario === 'stopped' ? [[1, 2, 'running'], [1, 2, 'stopped']]
+        : retried ? [[1, 2, 'running'], [2, 2, 'running'], [2, 2, finalRetryStatus]] : [])
+      if (scenario === 'nonstream') {
+        assert.deepEqual(retryCards(display.messages).map(({ attempt, status }) => [attempt, status]), [[2, 'error']])
+      } else {
+        assert.deepEqual(retryCards(display.messages), retried ? [retryUpdates.at(-1)] : [])
+        assert.deepEqual(retryCards(preview), retryCards(display.messages), 'Live card differs from the saved timeline')
+      }
+      if (retried) {
+        assert.equal(display.messages[1].role, 'model_retry', 'Retry should appear before the model response')
+        const reopened = SessionManager.open(owner.manager.getSessionFile())
+        assert.deepEqual(retryCards(runtime.projectPiSession(reopened, scenario, root).messages),
+          retryCards(display.messages), 'Retry card did not survive reopen')
+      }
       if (scenario === 'recovered') {
         assert.equal(attempts, 3)
         assert.equal(end.status, 'completed')
+        assert.equal(errors.length, 0)
+        assert.deepEqual(reply(preview), ['恢复成功'])
+        continue
+      }
+      if (scenario === 'stopped' || scenario === 'no-usage') {
+        assert.equal(attempts, 1)
+        assert.equal(end.status, scenario === 'stopped' ? 'stopped' : 'completed')
         assert.equal(errors.length, 0)
         continue
       }
@@ -52,6 +97,7 @@ async function main() {
       if (scenario === '403') assert.ok(live.includes(providerError))
       if (scenario === 'connection') {
         assert.equal(attempts, 3, 'Retry was disabled instead of fixing projection')
+        assert.deepEqual(reply(preview), ['断流片段 3'])
         assert.equal(owner.manager.getBranch().filter(e => e.type === 'message' && e.message.role === 'assistant' && e.message.stopReason === 'error').length, 3, 'Native retry evidence was deleted')
         assert.ok(live.includes('Connection error.'))
         assert.equal((await owner.load()).messages.filter(m => m.role === 'error').length, 1)
@@ -70,7 +116,12 @@ async function main() {
       assert.ok(!live.includes('请查看日志'))
       assert.ok(!live.includes('at runPiSession'))
     }
-    console.log('Verified detailed chat errors, three-attempt retry exhaustion, retry recovery, 403 diagnostics, redaction, fallback, setup/non-stream failures and JSONL reopen.')
+    const interrupted = SessionManager.inMemory(root)
+    interrupted.appendMessage({ role: 'user', content: 'testing an interrupted retry', timestamp: 1 })
+    interrupted.appendCustomEntry('qings.model_retry', { id: 'pending', role: 'model_retry', timestamp: 1, attempt: 1, maxAttempts: 2, status: 'running' })
+    assert.equal(retryCards(runtime.projectPiSession(interrupted, 'interrupted', root).messages)[0].status, 'interrupted')
+    assert.equal(retryCards(runtime.projectPiSession(interrupted, 'interrupted', root, true).messages)[0].status, 'running')
+    console.log('Verified chat errors, retry timeline and cancellation, discarded partial responses, per-request output rate, diagnostics, and JSONL reopen.')
   } finally {
     fs.rmSync(root, { recursive: true, force: true })
     delete globalThis.__qingsErrorModel

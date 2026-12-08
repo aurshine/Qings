@@ -1,9 +1,10 @@
 import type { UserMessage } from '@earendil-works/pi-ai'
 import path from 'path'
+import { randomUUID } from 'node:crypto'
 import { sha256Hex } from '../../desktop/content-hash'
 import type { SessionManager, Skill, ToolDefinition } from '@earendil-works/pi-coding-agent'
 import type { TObject } from 'typebox'
-import type { ChatSession } from '../../../shared/app-contracts'
+import type { ChatSession, ModelRetryMessage } from '../../../shared/app-contracts'
 import type { ChatStreamChunk, ChatTurnInput, AgentRunStatus, UsageReport } from '../../../shared/ai-contracts'
 import { openPiSession, deletePiSession } from '../../sessions/pi-session-store'
 import { validateSessionTitle } from '../../sessions/chat-session-store'
@@ -125,7 +126,24 @@ export class ConversationSession {
       reportUsage(usage, identity)
     })
     let lastContext: { leafId: string | null; compacting: boolean } | undefined
-    const result = await runPiSession(model, prompt.text, input, tools, onChunk && ((event, runtime) => {
+    let retry: ModelRetryMessage | undefined
+    const publishRetry = (message: ModelRetryMessage) => {
+      this.manager.appendCustomEntry('qings.model_retry', message)
+      onChunk?.({ type: 'session_event', event: { type: 'model_retry', message } })
+    }
+    const result = await runPiSession(model, prompt.text, input, tools, (event, runtime) => {
+      if (event.type === 'auto_retry_start') {
+        retry = { id: retry?.id ?? randomUUID(), timestamp: retry?.timestamp ?? Date.now(), role: 'model_retry',
+          attempt: event.attempt, maxAttempts: event.maxAttempts, status: 'running' }
+        publishRetry(retry)
+        return
+      }
+      if (event.type === 'auto_retry_end' && retry) {
+        publishRetry({ ...retry, status: signal?.aborted ? 'stopped' : event.success ? 'success' : 'error' })
+        retry = undefined
+        return
+      }
+      if (!onChunk) return
       const phase = sessionEventPhase(event)
       if (phase) onChunk({ type: 'phase', phase })
       const chunk = sessionEventForDisplay(event)
@@ -137,7 +155,7 @@ export class ConversationSession {
       lastContext = { leafId, compacting }
       onChunk({ type: 'context_usage', tokens: compacting ? null : runtime.getContextUsage()?.tokens ?? null,
         breakdown: estimateContextBreakdown(runtime.messages) })
-    }), signal, {
+    }, signal, {
       sessionId: this.cacheId(), sessionManager: this.manager, cwd: this.root,
       promptSkills: prompt.skills, projectMemory,
       extraTools: delegation ? [delegation] : [],

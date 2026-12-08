@@ -5,6 +5,7 @@ import type { ChatAssistantMessage, ChatStreamChunk } from '../../../shared/ai-c
 import { getToolMetadata } from '../registry/tool-metadata'
 import { toolDisplayDetails } from '../../../shared/tool-display'
 import type { SubagentUpdate, ToolResultDetails } from '../../../shared/tool-result'
+import { modelOutputTokensPerSecond } from '../../../shared/token-usage'
 
 export function toolPresentation(toolName: string) {
   const metadata = getToolMetadata(toolName)
@@ -29,6 +30,14 @@ export function shouldPublishContextUsage(event: AgentSessionEvent): boolean {
 
 /** Diagnostics have already been projected at the runtime boundary. */
 export function sessionEventForDisplay(event: AgentSessionEvent): ChatStreamChunk | undefined {
+  if (event.type === 'message_start' && event.message.role === 'assistant') {
+    return { type: 'session_event', event: { type: 'assistant_start' } }
+  }
+  if (event.type === 'message_end' && event.message.role === 'assistant') {
+    return { type: 'session_event', event: {
+      type: 'assistant_end', failed: event.message.stopReason === 'error', outputTokensPerSecond: modelOutputTokensPerSecond(event.message),
+    } }
+  }
   if (event.type === 'message_update') {
     const update = event.assistantMessageEvent
     if (update.type !== 'text_delta' && update.type !== 'thinking_delta') return undefined
