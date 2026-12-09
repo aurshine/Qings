@@ -31,7 +31,9 @@ window.electronAPI = {
     window.cleanedProject = project
     await new Promise(resolve => { window.finishCleanup = resolve })
     if (window.cleanupError) throw new Error('快照校验失败')
-    return { removed: window.cleanupRemoved ?? 12, removedHistories: window.cleanupRemoved === 0 ? 0 : 8 }
+    return window.cleanupRemoved === 0
+      ? { removed: 0, removedHistories: 0, removedResources: 0 }
+      : { removed: 12, removedHistories: 8, removedResources: 3 }
   },
   getAppUpdateState: async () => window.updateState,
   onAppUpdateState: listener => { window.listeners.add(listener); return () => window.listeners.delete(listener) },
@@ -77,7 +79,7 @@ app.whenReady().then(async () => {
     await window.loadFile(path.join(directory, 'index.html'))
     await settle()
     assert.deepEqual(await evaluate('[...document.querySelectorAll("[role=group]")].map(group => ({ title: document.getElementById(group.getAttribute("aria-labelledby")).textContent, labels: [...group.querySelectorAll("h4")].map(node => node.textContent), icons: group.querySelectorAll("svg[aria-hidden=true]").length }))'), [
-      { title: '创作页面', labels: ['文稿', '写作助手', '剧情草图', 'Skill 管理', '作品长期记忆', '排版'], icons: 6 },
+      { title: '创作页面', labels: ['文稿', '写作助手', '幕后企划', 'Skill 管理', '作品长期记忆', '排版'], icons: 6 },
       { title: '设置页面', labels: ['外观', 'AI', 'Token 用量'], icons: 3 },
     ])
     assert.equal(await evaluate('document.querySelector("[data-testid=app-version]").textContent'), require('../package.json').appVersion)
@@ -89,7 +91,8 @@ app.whenReady().then(async () => {
     await evaluate('window.mode = "error"; document.querySelector("button").click()')
     await settle()
     assert.match(await evaluate('document.querySelector(".aw-toast[role=alert]").textContent'), /检查更新失败/)
-    assert.doesNotMatch(await evaluate('document.body.textContent'), /app:checkUpdate|network error 403/)
+    assert.equal(await evaluate('document.querySelector(".aw-toast[role=alert] .aw-toast-detail").textContent'), 'network error 403')
+    assert.doesNotMatch(await evaluate('document.body.textContent'), /app:checkUpdate/)
     assert.match(await evaluate('window.loggedErrors[0]'), /network error 403/)
     assert.equal(await evaluate('document.querySelector("[data-testid=app-update-panel] [role=alert]")'), null)
     await evaluate('window.mode = "limited"; document.querySelector("button").click()')
@@ -142,7 +145,7 @@ app.whenReady().then(async () => {
     assert.equal(await evaluate('document.querySelector("[data-testid=app-update-notice]")'), null)
     await evaluate('window.emitUpdate({ ...window.updateState, noticeVersion: "0.0.1000" })')
     await settle()
-    const cleanup = 'document.querySelector("[data-testid=snapshot-cleanup-panel]")'
+    const cleanup = 'document.querySelector("[data-testid=project-cache-panel]")'
     const openCleanup = async () => { await evaluate(cleanup + '.querySelector("button").click()'); await settle() }
     const confirmCleanup = async () => {
       await openCleanup()
@@ -154,8 +157,11 @@ app.whenReady().then(async () => {
     assert.equal(await evaluate(cleanup + '.querySelector("button").disabled'), true)
     await evaluate('window.setProject("project-ref-one")')
     await settle()
+    const description = cleanup + '.querySelector("h3 + p").innerText'
+    assert.match(await evaluate(description), /历史 Diff、无用快照和未声明的文件与目录/)
+    assert.match(await evaluate(description), /已声明的资源、聊天记录和恢复稿会保留/)
     await openCleanup()
-    assert.match(await evaluate('document.querySelector("[role=alertdialog]").textContent'), /无法查看以前的 AI 改动/)
+    assert.match(await evaluate('document.querySelector("[role=alertdialog]").textContent'), /永久删除当前作品中未声明的文件和目录/)
     assert.equal(await evaluate('window.historyCleanups ?? 0'), 0)
     await evaluate('[...document.querySelectorAll("[role=alertdialog] button")].find(button => button.textContent === "取消").click()')
     await settle()
@@ -165,7 +171,7 @@ app.whenReady().then(async () => {
     assert.equal(await evaluate(cleanup + '.querySelector("button").disabled'), true)
     await evaluate('window.finishCleanup()')
     await settle()
-    assert.match(await evaluate(cleanup + '.textContent'), /8 条历史改动和 12 个快照/)
+    assert.match(await evaluate(cleanup + '.textContent'), /8 条历史改动、12 个快照和 3 项未声明资源/)
     await evaluate('window.cleanupRemoved = 0')
     await confirmCleanup()
     await evaluate('window.finishCleanup()')
@@ -176,8 +182,8 @@ app.whenReady().then(async () => {
     await evaluate('window.finishCleanup()')
     await settle()
     assert.equal(await evaluate(cleanup + '.querySelector("[role=alert]")'), null)
-    assert.match(await evaluate('document.querySelector(".aw-toast[role=alert]").textContent'), /清理历史快照失败/)
-    assert.doesNotMatch(await evaluate('document.body.textContent'), /快照校验失败/)
+    assert.match(await evaluate('document.querySelector(".aw-toast[role=alert]").textContent'), /清理缓存数据失败/)
+    assert.equal(await evaluate('document.querySelector(".aw-toast[role=alert] .aw-toast-detail").textContent'), '快照校验失败')
     await evaluate('window.cleanupError = false')
     await confirmCleanup()
     await evaluate('window.setProject("project-ref-two")')
@@ -191,7 +197,7 @@ app.whenReady().then(async () => {
       assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true)
       fs.writeFileSync(path.join(root, `out/verification/app-update-${width}.png`), (await window.webContents.capturePage()).toPNG())
     }
-    console.log('Verified update UI and snapshot cleanup: download progress, reopening settings, retry, project targeting and narrow layout. Screenshots: out/verification/app-update-*.png')
+    console.log('Verified update UI and project cache cleanup: download progress, reopening settings, retry, project targeting and narrow layout. Screenshots: out/verification/app-update-*.png')
     window.destroy()
     app.quit()
   } catch (error) { console.error(error); window.destroy(); app.exit(1) }

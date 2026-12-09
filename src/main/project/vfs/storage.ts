@@ -1,7 +1,7 @@
-import { lstat, mkdir, open, readdir, realpath } from 'node:fs/promises'
+import { lstat, mkdir, open, readdir, realpath, rm } from 'node:fs/promises'
 import { constants } from 'node:fs'
 import { dirname, isAbsolute, join, relative, sep } from 'node:path'
-import { VfsError, type ResourceKind } from './contracts'
+import { VfsError, type Child, type ResourceKind } from './contracts'
 
 export const DIRECTORY_FILE = '.directory.md'
 export const VFS_DIRECTORY = 'vfs'
@@ -77,13 +77,14 @@ function missing(error: unknown): boolean {
   return (error as NodeJS.ErrnoException).code === 'ENOENT'
 }
 
-async function checkedPath(root: string, filename: string, path: string, create: boolean) {
+async function checkedPath(root: string, filename: string, path: string, create: boolean, kind: ResourceKind = 'file') {
   const parts = inside(root, filename).split(sep)
   let directory = await realpath(root)
   if (!(await lstat(root)).isDirectory()) throw new VfsError('INVALID_PATH', '项目根目录不安全', path)
   for (const [index, name] of parts.entries()) {
     const candidate = join(directory, name)
-    const file = index === parts.length - 1
+    const last = index === parts.length - 1
+    const file = last && kind === 'file'
     let stat = await lstat(candidate).catch(error => {
       if (missing(error)) return null
       throw error
@@ -92,7 +93,7 @@ async function checkedPath(root: string, filename: string, path: string, create:
       if ((await readdir(directory)).some(entry => nameKey(entry) === nameKey(name))) {
         throw new VfsError('INVALID_PATH', '实际资源存在大小写或 Unicode 别名', path)
       }
-      if (file || !create) return null
+      if (last || !create) return null
       await mkdir(candidate).catch(error => {
         if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
       })
@@ -105,7 +106,7 @@ async function checkedPath(root: string, filename: string, path: string, create:
       throw new VfsError('INVALID_PATH', '实际地址与声明的资源名称不一致', path)
     }
     directory = candidate
-    if (file) return stat
+    if (last) return stat
   }
   return null
 }
@@ -143,4 +144,63 @@ export async function verifyWritable(root: string, filename: string, path: strin
 
 export async function storedSize(root: string, filename: string, path: string): Promise<number> {
   return (await checkedPath(root, filename, path, false))?.size ?? 0
+}
+
+export async function removeUndeclaredResources(root: string, readLimit: (path: string) => number,
+  readChildren: (path: string, raw: string) => ReadonlyMap<string, Child>, beforeRemove?: () => void,
+): Promise<number> {
+  const declarations = new Map<string, string>()
+  const targets: Array<{ filename: string; address: string; kind: ResourceKind }> = []
+
+  async function scan(address: string): Promise<void> {
+    const descriptor = resourceFilename(root, address, 'directory')
+    const directory = dirname(descriptor)
+    if (!await checkedPath(root, directory, address, false, 'directory') && address !== '/') return
+    const raw = await loadText(root, descriptor, address, false, readLimit(address))
+    if (raw === null && address === '/') throw new VfsError('INVALID_FORMAT', '项目根目录声明缺失')
+    const entries = await readdir(directory, { withFileTypes: true })
+    if (raw === null) {
+      if (entries.length) throw new VfsError('INVALID_FORMAT', `目录声明缺失，无法清理 ${address}`, address)
+      return
+    }
+    declarations.set(address, raw)
+    const children = readChildren(address, raw)
+    const byName = new Map(Array.from(children.values(), child => [nameKey(child.name), child]))
+    const seen = new Set<string>()
+    for (const entry of entries) {
+      const key = nameKey(entry.name)
+      if (key === nameKey(DIRECTORY_FILE)) continue
+      const child = byName.get(key)
+      const next = childPath(address, entry.name)
+      if (child) {
+        if (child.name !== entry.name || (child.kind === 'directory' ? !entry.isDirectory() : !entry.isFile())) {
+          throw new VfsError('INVALID_PATH', `实际资源与声明的名称或类型不一致 ${next}`, next)
+        }
+        seen.add(child.name)
+      } else if (entry.isDirectory() || entry.isFile()) {
+        targets.push({ filename: join(directory, entry.name), address: next, kind: entry.isDirectory() ? 'directory' : 'file' })
+      }
+    }
+    for (const child of children.values()) {
+      const next = childPath(address, child.name)
+      if (child.kind === 'directory') await scan(next)
+      // An absent listing entry may still resolve to a filesystem alias.
+      else if (!seen.has(child.name)) await verifyWritable(root, resourceFilename(root, next, 'file'), next)
+    }
+  }
+
+  await scan('/')
+  for (const [address, raw] of declarations) {
+    if (await loadText(root, resourceFilename(root, address, 'directory'), address, false, readLimit(address)) !== raw) {
+      throw new VfsError('CONFLICT', `目录声明已变化，请重新清理 ${address}`, address)
+    }
+  }
+  beforeRemove?.()
+  let removed = 0
+  for (const { filename, address, kind } of targets) {
+    if (!await checkedPath(root, filename, address, false, kind)) continue
+    await rm(filename, { recursive: kind === 'directory' })
+    removed++
+  }
+  return removed
 }

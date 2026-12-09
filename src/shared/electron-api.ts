@@ -91,7 +91,7 @@ export interface ElectronAPI {
   setCurrentProjectPath: (rootPath: string) => Promise<ProjectRef | null>
   releaseProject: (projectRef: ProjectRef) => Promise<void>
   getProjectName: (projectRef: ProjectRef) => Promise<string>
-  clearCacheData: (projectRef: ProjectRef) => Promise<{ removed: number; removedHistories: number }>
+  clearCacheData: (projectRef: ProjectRef) => Promise<{ removed: number; removedHistories: number; removedResources: number }>
   setProjectName: (projectName: string, projectRef: ProjectRef) => Promise<string>
   listMemory: (projectRef: ProjectRef) => Promise<ProjectResourceSnapshot<{ items: import('./app-contracts').MemorySummary[] }>>
   editMemory: (projectRef: ProjectRef, edits: Array<{ path: string; digest: string | null; content: string | null; destination?: string }>) => Promise<unknown>

@@ -18,7 +18,7 @@
 
 `src/main/project/turn-change-store.ts` 在轮次完成、停止或失败时移除首尾一致的条目，将其余记录原子保存到 `turn-changes/<requestId>.json`。零净改动的轮次无记录。应用进程在封存前异常退出时，已经提交的文件仍按 VFS 规则保留，本轮内存快照会丢失。
 
-`src/main/ipc/chat.ts` 在验证 ProjectRef 后提供 `getTurnChangeSummary` 和 `readTurnChangeFile`。聊天中的 `TurnChanges.tsx` 在轮次收尾后读取列表。`TurnDiffViewer.tsx` 在列表和选中项标题使用摘要的 `displayPath`，例如 `/backstage/主题企划`，并通过摘要的 `path` 读取选中快照的两份原文交给 Monaco。设置中的缓存清理可在无活跃轮次时清除历史文件对比，并清理未被恢复稿引用的基线。
+`src/main/ipc/chat.ts` 在验证 ProjectRef 后提供 `getTurnChangeSummary` 和 `readTurnChangeFile`。聊天中的 `TurnChanges.tsx` 在轮次收尾后读取列表。`TurnDiffViewer.tsx` 在列表和选中项标题使用摘要的 `displayPath`，例如 `/backstage/主题企划`，并通过摘要的 `path` 读取选中快照的两份原文交给 Monaco。设置中的[缓存清理](vfs-module-design.md#清理未声明资源)可在无活跃轮次时清除历史文件对比，并清理未被恢复稿引用的基线。
 
 ## 撤回改动
 

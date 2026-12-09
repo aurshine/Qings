@@ -1,21 +1,22 @@
 import { handleTrustedIpc } from '../desktop/window'
 import { app } from 'electron'
 import { getCurrentProjectPath, setCurrentProjectPath, releaseOpenedProject, requireOpenedProjectPath, projectSnapshot, publishProjectResourceChanged } from '../desktop/project-context'
-import { collectUnusedDraftBaselines, readEditorDraft, saveEditorDraft } from '../project/editor-draft-store'
+import { readEditorDraft, saveEditorDraft } from '../project/editor-draft-store'
 import { readLastProjectPath } from '../desktop/last-project-store'
 import { getProjectName, setProjectName } from '../project/project-ui-state-store'
 import { readCreativeMemory, saveCreativeMemory, listMemoryDocuments, editMemory, type MemoryEdit } from '../project/memory-service'
 import { readProjectBackground, writeProjectBackground, clearProjectBackground } from '../project/project-background-store'
 import { logError, logInfo } from '../desktop/debug-log'
-import { clearTurnChanges } from '../project/turn-change-store'
+import { clearProjectCache } from '../project/project-cache-service'
+import { hasRunningChats } from '../llm/conversation'
 import { publishResourceMutation } from './publish-resource-mutation'
 
 export function registerProjectHandlers(): void {
   handleTrustedIpc('project:clearCacheData', (event, projectRef: string) => {
     const root = requireOpenedProjectPath(projectRef)
-    const removedHistories = clearTurnChanges(root)
-    publishProjectResourceChanged(event.sender, projectRef, { scope: 'workspace', resourceId: 'turn-change-history', kind: 'deleted' })
-    return { removed: collectUnusedDraftBaselines(root), removedHistories }
+    return clearProjectCache(root, () => hasRunningChats(root), () => {
+      publishProjectResourceChanged(event.sender, projectRef, { scope: 'workspace', resourceId: 'turn-change-history', kind: 'deleted' })
+    })
   })
   handleTrustedIpc('project:readBackground', (_event, projectRef: string) => readProjectBackground(requireOpenedProjectPath(projectRef)))
   handleTrustedIpc('project:writeBackground', (_event, projectRef: string, data: string) => writeProjectBackground(requireOpenedProjectPath(projectRef), data))

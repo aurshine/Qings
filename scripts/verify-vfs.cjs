@@ -176,6 +176,64 @@ async function verifyWorkspaceFolders() {
   await releaseProjectVfs(root)
 }
 
+async function verifyCacheCleanup() {
+  const root = folder('cache-cleanup')
+  const outside = folder('cache-cleanup-outside')
+  const pool = await getProjectVfs(root)
+  const volume = '/fiction/volume'
+  const kept = volume + '/keep.md'
+  const removed = volume + '/removed.md'
+  const detached = '/fiction/detached'
+  await changeResources(root, [volume, detached], async tx => {
+    await tx.declare(volume, 'directory')
+    await tx.declare(kept, 'file')
+    await tx.edit(kept, 'must survive')
+    await tx.declare(removed, 'file')
+    await tx.edit(removed, 'removed chapter')
+    await tx.declare(detached, 'directory')
+    await tx.declare(detached + '/leaf.md', 'file')
+    await tx.edit(detached + '/leaf.md', 'detached chapter')
+  })
+  await changeResources(root, [removed, detached], async tx => {
+    await tx.delete(removed)
+    await tx.delete(detached)
+  })
+  fs.writeFileSync(path.join(outside, 'outside.md'), 'outside the project')
+  fs.symlinkSync(outside, path.join(root, 'vfs/fiction/detached/link'), 'junction')
+  fs.symlinkSync(outside, path.join(root, 'vfs/fiction/link'), 'junction')
+  fs.writeFileSync(path.join(root, 'outside-vfs.md'), 'outside the mount')
+  fs.writeFileSync(path.join(root, 'vfs/unlisted.txt'), 'unlisted at the mount root')
+  const descriptor = 'vfs/fiction/volume/.directory.md'
+  const declaration = raw(root, descriptor)
+  fs.writeFileSync(path.join(root, descriptor), '---\nchildren: invalid\n---\n')
+  await reject(() => pool.clearUndeclaredResources(), 'INVALID_FORMAT')
+  assert(exists(root, 'vfs/unlisted.txt'))
+  assert(exists(root, 'vfs/fiction/detached/leaf.md'))
+  fs.unlinkSync(path.join(root, descriptor))
+  await reject(() => pool.clearUndeclaredResources(), 'INVALID_FORMAT')
+  assert(exists(root, 'vfs/fiction/volume/keep.md'))
+  assert(exists(root, 'vfs/fiction/volume/removed.md'))
+  fs.writeFileSync(path.join(root, descriptor), declaration)
+
+  const reattached = volume + '/reattached.md'
+  fs.writeFileSync(path.join(root, 'vfs/fiction/volume/reattached.md'), 'queued declaration')
+  const declare = pool.transaction(reattached, tx => tx.declare(reattached, 'file'))
+  const cleanup = pool.clearUndeclaredResources()
+  await declare
+  assert.equal(await cleanup, 3)
+  assert.equal(raw(root, 'vfs/fiction/volume/keep.md'), 'must survive')
+  assert.equal(raw(root, 'vfs/fiction/volume/reattached.md'), 'queued declaration')
+  assert(exists(root, descriptor))
+  assert(!exists(root, 'vfs/unlisted.txt'))
+  assert(!exists(root, 'vfs/fiction/volume/removed.md'))
+  assert(!exists(root, 'vfs/fiction/detached'))
+  assert(fs.lstatSync(path.join(root, 'vfs/fiction/link')).isSymbolicLink())
+  assert.equal(raw(outside, 'outside.md'), 'outside the project')
+  assert.equal(raw(root, 'outside-vfs.md'), 'outside the mount')
+  assert.equal(await pool.clearUndeclaredResources(), 0)
+  await releaseProjectVfs(root)
+}
+
 async function verifySearchDoesNotHoldWrites() {
   const root = folder('search-and-save')
   const first = '/fiction/first.md'
@@ -646,12 +704,13 @@ async function main() {
   await verifyCore()
   await verifyRenameOrder()
   await verifyWorkspaceFolders()
+  await verifyCacheCleanup()
   await verifySearchDoesNotHoldWrites()
   await verifyProject()
   await verifyRecovery()
   await verifyMovePublication()
   await verifyRevertDetachedFile()
-  console.log('Verified disk-backed resource reads, declared membership, search and save concurrency, turn comparisons and reversal, Skill lifecycle and writing statistics.')
+  console.log('Verified disk-backed resource reads, declared membership, cache cleanup, search and save concurrency, turn comparisons and reversal, Skill lifecycle and writing statistics.')
 }
 main().catch(error => { console.error(error); process.exitCode = 1 }).finally(() => {
   assert.equal(path.dirname(path.resolve(sandbox)), path.resolve(temp))

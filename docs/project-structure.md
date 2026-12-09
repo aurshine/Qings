@@ -34,6 +34,7 @@ flowchart LR
 | Skill 管理 | `src/main/project/skill-service.ts` 提供定义、参考资料、结构版本、调用开关和内置更新 | `src/main/ipc/skills.ts` 对接 UI，`src/main/llm/registry/skill-registry.ts` 对接本轮 Agent。[Agent、Skills 与子任务](agent-architecture.md) |
 | 搜索和计数 | `src/main/project/search/project-search-service.ts` 提供有范围约束的正则搜索及字面量入口。`src/main/project/vfs-statistics.ts` 提供正文统计 | 侧栏、幕后企划和工具复用查询，搜索与统计从 VFS 正文快照读取。[资源检索与统计](resource-search-design.md) |
 | 对话文件对比 | `src/main/project/turn-change-store.ts` 保存首尾快照，提供含虚拟资源显示路径的摘要、原文读取和历史清理 | `src/main/ipc/chat.ts` 审核项目授权，`TurnChanges.tsx` 打开 `TurnDiffViewer.tsx`，由后者展示路径和左右对比。[资源提交与对话改动](resource-changes-design.md) |
+| 项目缓存 | `src/main/project/project-cache-service.ts` 协调历史 Diff、恢复基线和未声明 VFS 资源的清理 | 项目 IPC 解析授权，提供活跃任务检查并发布历史清理事件。[清理未声明资源](vfs-module-design.md#清理未声明资源) |
 | 项目名称、界面状态和资源资产 | `src/main/project/project-ui-state-store.ts` 提供项目名读写、UI 快照和字段更新。`src/main/project/project-background-store.ts` 与 `src/main/sessions/chat-image-assets.ts` 分别拥有背景和会话附件 | 工作台和聊天提示词读取同一项目名。界面通过项目和设置桥访问。图像校验共用 `src/main/project/image-asset.ts`。[主题与公共界面](qings-theme-design.md) · [桌面安全](desktop-security-design.md) |
 | 对话服务 | `src/main/llm/conversation/index.ts` 提供生成、停止、任务查询、标题、会话列表、历史与工具详情、分支、删除和附件入口 | `src/main/ipc/chat.ts` 和 `src/main/ipc/sessions.ts` 对接助手。`conversation-turn.ts` 装配每轮请求与初始提示词，`conversation-session.ts` 管理原生会话、提示词快照与分支。[AI 会话](ai-runtime.md) |
 | 会话持久化 | `src/main/sessions/` 管理 Pi 会话文件、输入元数据与图片，派生 UI 历史和上下文估算。`chat-image-references.ts` 负责资产的会话编号与本轮引用校验 | 会话服务复用存储，renderer 读取 `ChatSession` 和展示事件。[AI 会话](ai-runtime.md) |

@@ -157,7 +157,11 @@ async function main() {
     await assert.rejects(invoke('ai:turnChangeFile', b, 'turn-a', address), /改动文件不存在/)
     await assert.rejects(invoke('manuscript:read', address, b), /未声明/)
     await assert.rejects(invoke('project:release', b), /当前项目/)
-    try { await assert.rejects(invoke('project:release', a), /请先停止此项目的生成任务/) }
+    try {
+      await assert.rejects(invoke('project:release', a), /请先停止此项目的生成任务/)
+      await assert.rejects(invoke('project:clearCacheData', a), /请先停止此项目的生成任务/)
+      assert(fs.existsSync(path.join(first, 'vfs/fiction/项目副本.md')))
+    }
     finally {
       const stopping = invoke('ai:chat:abort', 'preparing')
       modelGate.reject(new Error('Fixture stopped before the model request'))
@@ -174,6 +178,7 @@ async function main() {
     await assert.rejects(invoke('fs:getDirectoryTree', a, '/fiction'), /项目尚未打开/)
     await assert.rejects(invoke('fs:listResourceDirectory', a, '/'), /项目尚未打开/)
     await assert.rejects(invoke('ai:turnChangeFile', a, 'turn-a', address), /项目尚未打开/)
+    await assert.rejects(invoke('project:clearCacheData', a), /项目尚未打开/)
     const reopened = await invoke('project:setCurrentPath', first)
     assert.notEqual(reopened, a)
     const reopenedSession = await production.ConversationSession.open(oldRoot, firstSession.id)
@@ -186,14 +191,20 @@ async function main() {
     assert.deepEqual(await invoke('ai:turnChangeFile', reopened, 'turn-a', address), captured)
     await invoke('manuscript:saveDraft', { rootPath: reopened, path: address, draft: { content: '恢复稿', digest: snapshot.digest, baseline: '旧基线' } })
     await invoke('manuscript:saveDraft', { rootPath: reopened, path: address, draft: { content: '恢复稿', digest: snapshot.digest, baseline: '当前基线' } })
-    assert.deepEqual(await invoke('project:clearCacheData', reopened), { removed: 1, removedHistories: 1 })
+    const otherProjectOrphan = path.join(second, 'vfs/unlisted.md')
+    fs.writeFileSync(otherProjectOrphan, 'untouched')
+    assert.deepEqual(await invoke('project:clearCacheData', reopened), { removed: 1, removedHistories: 1, removedResources: 1 })
+    assert.equal(fs.existsSync(path.join(first, 'vfs/fiction/项目副本.md')), false)
+    assert.equal((await invoke('manuscript:read', renamedAddress, reopened)).content, 'managed copy')
+    assert.equal(fs.readFileSync(otherProjectOrphan, 'utf8'), 'untouched')
     assert.equal(events.at(-1).payload.projectRef, reopened)
     assert.equal(events.at(-1).payload.resourceId, 'turn-change-history')
     assert.equal(await invoke('ai:turnChangeSummary', reopened, 'turn-a'), null)
     const draft = await invoke('manuscript:readDraft', address, reopened)
     assert.equal(draft.content, '恢复稿')
     assert.equal(draft.baseline, '当前基线')
-    console.log('Verified project IPC, mount revocation, active-chat release guards, native session reopening, resource isolation and authorized saves.')
+    assert.deepEqual(await invoke('chat:loadSession', reopened, reopenedSession.id), originalSession)
+    console.log('Verified project IPC, mount revocation, active-chat guards, native session reopening, resource isolation, authorized saves and cache cleanup.')
   } finally {
     delete globalThis.identityVerification
     assert.equal(path.dirname(path.resolve(sandbox)), path.resolve(temp))

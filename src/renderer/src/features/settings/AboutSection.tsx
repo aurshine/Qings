@@ -12,7 +12,7 @@ import {
 } from 'lucide-react'
 import type { SectionProps } from './AppSettings'
 import { AppUpdatePanel } from './AppUpdatePanel'
-import { SnapshotCleanupPanel } from './SnapshotCleanupPanel'
+import { ProjectCachePanel } from './ProjectCachePanel'
 
 const workspacePages = [
   { label: '文稿', icon: FileText, description: '管理作品文件与目录，阅读或编辑正文，并借助大纲、搜索和字数统计推进创作。' },
@@ -55,7 +55,7 @@ const AboutSection: React.FC<SectionProps> = ({ rootPath }) => {
         <AppUpdatePanel />
       </section>
 
-      <SnapshotCleanupPanel key={rootPath} rootPath={rootPath} />
+      <ProjectCachePanel key={rootPath} rootPath={rootPath} />
 
       {pageGroups.map(({ id, title, pages }) => <div key={id} className="mt-8" role="group" aria-labelledby={id}>
         <h3 id={id} className="mb-3 text-sm font-semibold">{title}</h3>

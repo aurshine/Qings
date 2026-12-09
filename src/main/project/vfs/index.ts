@@ -2,7 +2,7 @@ import { basename, dirname, isAbsolute, join } from 'node:path'
 import { realpath } from 'node:fs/promises'
 import { VfsError, type AttributeValue, type Change, type Child, type ReadResult, type ResourceKind, type Snapshot, type VfsOptions } from './contracts'
 import { Resource, contentLines, replaceUnique } from './resource'
-import { addressForSelectedFile, childPath, isWithinMount, loadText, nameKey, parentPath, PARTITIONS, resourceFilename, segments, storedSize, validName, verifyWritable } from './storage'
+import { addressForSelectedFile, childPath, isWithinMount, loadText, nameKey, parentPath, PARTITIONS, removeUndeclaredResources, resourceFilename, segments, storedSize, validName, verifyWritable } from './storage'
 
 export { VfsError, contentLines }
 export { childPath, DIRECTORY_FILE, isWithinMount, parentPath, PARTITIONS, segments, validName, VFS_DIRECTORY } from './storage'
@@ -119,6 +119,10 @@ export class Vfs {
     return this.execute(path, 'mutation', options, session => operation(session))
   }
 
+  clearUndeclaredResources(beforeRemove?: () => void): Promise<number> {
+    return this.execute('/', 'mutation', {}, session => session.clearUndeclaredResources(beforeRemove))
+  }
+
   async drain(): Promise<void> {
     await this.tail
     this.options.checkReady()
@@ -206,6 +210,11 @@ class Session implements ResourceTransaction {
   private entry(path: string, kind: ResourceKind, raw: string): Entry {
     const resource = new Resource(raw)
     return { kind, resource, children: kind === 'directory' ? this.readChildren(path, resource) : NO_CHILDREN }
+  }
+
+  clearUndeclaredResources(beforeRemove?: () => void): Promise<number> {
+    return removeUndeclaredResources(this.root, path => this.options.readLimit(path, 'directory'),
+      (path, raw) => this.readChildren(path, new Resource(raw)), beforeRemove)
   }
 
   private readChildren(path: string, resource: Resource): ReadonlyMap<string, Child> {

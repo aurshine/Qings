@@ -8,7 +8,7 @@ const resourceAdapters = new Set(['chat', 'files', 'manuscripts', 'project', 'sk
   .map(name => `src/main/ipc/${name}.ts`))
 const vfsConsumers = new Set([
   'manuscript-service', 'file-tree-service', 'memory-service', 'skill-service', 'vfs-statistics', 'resource-mutation',
-  'resource-validation', 'search/project-search-service',
+  'resource-validation', 'search/project-search-service', 'project-cache-service',
 ].map(name => `src/main/project/${name}.ts`).concat('src/main/llm/registry/skill-registry.ts'))
 const desktopUtilities = new Set(['atomic-write', 'replace-resource-file', 'content-hash', 'debug-log', 'path-containment']
   .map(name => `src/main/desktop/${name}`))
