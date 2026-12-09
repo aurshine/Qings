@@ -1,6 +1,6 @@
 # 幕后企划
 
-幕后企划保存创作计划、设定和灵感。虚拟地址为 `/backstage`，磁盘位置为 `.Qings/vfs/backstage/`。
+幕后企划保存创作计划、设定和灵感。虚拟地址为 `/backstage`，磁盘位置为 `vfs/backstage/`。
 
 ## 编辑和导航
 

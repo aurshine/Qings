@@ -9,7 +9,7 @@ import { IMAGE_MIME_EXTENSIONS as MIME_EXTENSIONS, MAX_TURN_IMAGES, MAX_TURN_IMA
 import type { ChatTurnInput } from '../../shared/ai-contracts'
 import type { ChatImageAttachment } from '../../shared/app-contracts'
 
-const CHAT_ASSET_DIR = path.join('.Qings', 'chat', 'assets')
+const CHAT_ASSET_DIR = path.join('chat', 'assets')
 const SAFE_ID = /^[a-zA-Z0-9_-]+$/
 
 function assertSafeId(value: string, label: string): void {

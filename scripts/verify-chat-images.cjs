@@ -86,7 +86,7 @@ async function verify() {
     assert.deepEqual(attachments.map(attachment => attachment.dataUrl), [dataUrl, originalDataUrl])
     assert.equal((await runtime.saveChatAssets(root, owner.id, [{ ...upload, assetId: image.assetId }])).success, false, 'Conflicting bytes overwrote an existing asset')
     await owner.delete()
-    assert.equal(fs.existsSync(path.join(root, '.Qings/chat/assets/image-session')), false)
+    assert.equal(fs.existsSync(path.join(root, 'chat/assets/image-session')), false)
 
     const structured = await runtime.ConversationSession.open(root, 'structured-images')
     const createImage = (id, color) => {

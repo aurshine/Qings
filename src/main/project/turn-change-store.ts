@@ -6,10 +6,9 @@ import type { TurnChangeStatus, TurnChangeSummary, TurnFileChange } from '../../
 import { writeTextFileAtomicSync } from '../desktop/atomic-write'
 import { assertProjectCommitsReady } from './project-commit'
 import { resolveProjectPath } from './project-path-guard'
+import { isTurnChangeRecordAddress, turnChangeRecordAddress, TURN_CHANGES_DIRECTORY } from './turn-change-path'
 import { DIRECTORY_FILE, parentPath } from './vfs'
 
-const TURN_ID = /^[a-zA-Z0-9_-]{1,160}$/
-const directory = '.Qings/turn-changes'
 const active = new Set<string>()
 const text = Type.Union([Type.String(), Type.Null()])
 const recordSchema = Type.Object({
@@ -29,10 +28,6 @@ export interface RecordedTurnChange extends TurnFileChange {
   interleaved?: true
 }
 
-export function turnChangeRecordAddress(id: string): string {
-  if (typeof id !== 'string' || !TURN_ID.test(id)) throw new Error('对话轮次标识无效')
-  return `${directory}/${id}.json`
-}
 function recordPath(root: string, id: string): string {
   return resolveProjectPath(root, turnChangeRecordAddress(id), { mustExist: false, allowMissingParents: true, expect: 'file' })
 }
@@ -104,10 +99,10 @@ export function readTurnChangeFile(root: string, id: string, address: string): T
 
 export function clearTurnChanges(root: string): number {
   assertProjectCommitsReady(root)
-  const folder = resolveProjectPath(root, directory, { mustExist: false, allowMissingParents: true, expect: 'directory' })
+  const folder = resolveProjectPath(root, TURN_CHANGES_DIRECTORY, { mustExist: false, allowMissingParents: true, expect: 'directory' })
   if ([...active].some(target => path.dirname(target) === folder)) throw new Error('作品仍有运行中的 AI 任务，请结束任务后再清理历史改动')
   if (!fs.existsSync(folder)) return 0
-  const entries = fs.readdirSync(folder).filter(name => name.endsWith('.json') && TURN_ID.test(name.slice(0, -5)))
+  const entries = fs.readdirSync(folder).filter(name => isTurnChangeRecordAddress(`${TURN_CHANGES_DIRECTORY}/${name}`))
   for (const name of entries) fs.unlinkSync(recordPath(root, name.slice(0, -5)))
   return entries.length
 }

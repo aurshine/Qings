@@ -12,15 +12,15 @@
 
 | 状态 | 所有者与持久化 |
 | --- | --- |
-| API 密钥、默认地址和 API 模型勾选 | `project/llm-config-store.ts` 持有 `.Qings/.llm.yaml` 的 `llm` 字段，`desktop/secretStore.ts` 提供凭据访问 |
+| API 密钥、默认地址和 API 模型勾选 | `project/llm-config-store.ts` 持有 `.llm.yaml` 的 `llm` 字段，`desktop/secretStore.ts` 提供凭据访问 |
 | 自定义 provider、模型及能力参数 | `project/model-config-store.ts` 按 Pi schema 校验并保存 YAML 的 `providers` 字段 |
 | 默认模型、思考等级与辅助模型 | `project/ai-settings-store.ts` 管理 YAML 的 `settings` 字段 |
 | ChatGPT 账号及模型勾选 | YAML 的 `chatgpt` 保存账号、授权和 `selectedModels`，账号操作与模型选择分别更新各自拥有的字段 |
-| Pi 模型定义输入 | 宿主按 YAML 的 `providers` 生成 `.Qings/pi/models-runtime.json`，供 Pi 按路径加载 |
-| Pi 供应商模型目录缓存 | Pi ModelRuntime 管理 `.Qings/pi/models-store.json` |
+| Pi 模型定义输入 | 宿主按 YAML 的 `providers` 生成 `pi/models-runtime.json`，供 Pi 按路径加载 |
+| Pi 供应商模型目录缓存 | Pi ModelRuntime 管理 `pi/models-store.json` |
 | ChatGPT 安装标识 | 主进程保存在本机 Electron userData 的 `chatgpt-host.json` |
 
-`.Qings/.llm.yaml` 是模型和账号设置的唯一持久化入口。每次修改读取最新 YAML 并原子替换。旧的 `models.json`、`settings.json` 和 `model-selection.json` 已退出读写路径，升级时原文件留在磁盘。模型运行时加载或刷新前从 YAML 恢复其 JSON 输入。API 供应商条目使用 `provider`、`API_KEY`、`url` 和 `models`。ChatGPT 账号数据包括账号注册、活动账号、OAuth 令牌及模型缓存。凭据按用户选择明文写入项目，诊断脱敏。API 密钥输入可引用环境变量，保存时解析其值。模型级 URL 优先于项目供应商默认地址，模型配置通过 Pi schema 和宿主凭据及地址约束校验。
+`.llm.yaml` 是模型和账号设置的唯一持久化入口。每次修改读取最新 YAML 并原子替换。旧的 `models.json`、`settings.json` 和 `model-selection.json` 已退出读写路径，升级时原文件留在磁盘。模型运行时加载或刷新前从 YAML 恢复其 JSON 输入。API 供应商条目使用 `provider`、`API_KEY`、`url` 和 `models`。ChatGPT 账号数据包括账号注册、活动账号、OAuth 令牌及模型缓存。凭据按用户选择明文写入项目，诊断脱敏。API 密钥输入可引用环境变量，保存时解析其值。模型级 URL 优先于项目供应商默认地址，模型配置通过 Pi schema 和宿主凭据及地址约束校验。
 
 ## AI 设置界面
 
@@ -56,7 +56,7 @@
 
 ## 用量
 
-原生会话日志保存模型响应与用量，子任务用量由父会话归入原生日志。 `src/main/project/token-usage-store.ts` 维护 `.Qings/pi-token-usage.jsonl`，按请求 ID 去重，用于项目内跨会话统计。聊天用量累计覆盖原生会话树，当前上下文估算使用当前分支。系统提示词、工具说明与 Skill 目录的估算共用 `sessions/pi-context-usage.ts`。估算值以 Pi 运行时为依据，服务商的实际 token 与费用属于另一统计口径。 [会话运行细节](ai-runtime.md)
+原生会话日志保存模型响应与用量，子任务用量由父会话归入原生日志。 `src/main/project/token-usage-store.ts` 维护 `pi-token-usage.jsonl`，按请求 ID 去重，用于项目内跨会话统计。聊天用量累计覆盖原生会话树，当前上下文估算使用当前分支。系统提示词、工具说明与 Skill 目录的估算共用 `sessions/pi-context-usage.ts`。估算值以 Pi 运行时为依据，服务商的实际 token 与费用属于另一统计口径。 [会话运行细节](ai-runtime.md)
 
 项目账本按实际调用的 Provider ID 和模型 ID 记录用量。每个对话请求按模型汇总并写入账本，标题按模型尝试记录。失败尝试返回的实际用量也参与统计。设置页按模型标识汇总明细，标签优先使用目录中的服务商名称，目录缺少该服务商时显示已记录的 ID。缺少 Provider ID 的历史记录仅在当前目录中模型 ID 唯一对应一个服务商时并入对应明细，其余显示「未知服务商」。
 

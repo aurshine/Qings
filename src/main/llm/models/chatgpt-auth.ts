@@ -186,7 +186,7 @@ export function getChatGPTConnection(root: string) {
     const state = read(root), account = state.accounts.find(item => item.id === state.activeAccountId)
     return { accountId: account?.id, sharing: !!account?.tokens?.scopes.includes(DIRECT_SCOPE), models: account?.models ?? [], error: undefined as string | undefined }
   } catch {
-    return { accountId: undefined, sharing: false, models: [] as ChatGPTModelEntry[], error: '无法读取 ChatGPT 凭据，请检查 .Qings/.llm.yaml 后重新登录' }
+    return { accountId: undefined, sharing: false, models: [] as ChatGPTModelEntry[], error: '无法读取 ChatGPT 凭据，请检查 .llm.yaml 后重新登录' }
   }
 }
 export async function refreshChatGPTModels(root: string): Promise<void> {

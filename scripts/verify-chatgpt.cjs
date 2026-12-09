@@ -110,7 +110,7 @@ async function main() {
     assert.equal(state.accounts[0].sharing, true)
     assert(!JSON.stringify(state).includes('fixture-access'))
     assert(!JSON.stringify(state).includes('fixture-refresh'))
-    assert(fs.readFileSync(path.join(root, '.Qings', '.llm.yaml'), 'utf8').includes('fixture-refresh'), 'Login must persist plaintext OAuth in the unified YAML')
+    assert(fs.readFileSync(path.join(root, '.llm.yaml'), 'utf8').includes('fixture-refresh'), 'Login must persist plaintext OAuth in the unified YAML')
     const first = state.activeAccountId
     api.saveAISettings(root, { defaultProvider: 'chatgpt', defaultModel: 'fixture-chatgpt', selectedModels: { chatgpt: ['fixture-chatgpt'] } })
     assert.equal(api.getChatGPTState(root).activeAccountId, first, 'Saving model selection must preserve the active account')

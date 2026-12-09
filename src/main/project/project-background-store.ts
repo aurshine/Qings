@@ -4,7 +4,7 @@ import { decodeImageDataUrl, readImageAsset } from './image-asset'
 import { writeBinaryFileAtomic } from '../desktop/atomic-write'
 import { withProjectCommitQueue } from './project-commit'
 
-const BACKGROUND_FILE = '.Qings/background/bg.png'
+const BACKGROUND_FILE = 'background/bg.png'
 
 export function readProjectBackground(root: string): string | null {
   const file = resolveProjectPath(root, BACKGROUND_FILE, { mustExist: false, allowMissingParents: true, expect: 'file' })

@@ -20,7 +20,7 @@ function draftLimit(key: string) {
 function draftPath(root: string, key: string): string {
   if (key !== 'skill:create' && !isDocumentAddress(key)) throw new Error('编辑草稿地址无效')
   const name = sha256Hex(key)
-  return resolveProjectPath(root, `.Qings/editor-drafts/${name}.json`, { mustExist: false, allowMissingParents: true, expect: 'file' })
+  return resolveProjectPath(root, `editor-drafts/${name}.json`, { mustExist: false, allowMissingParents: true, expect: 'file' })
 }
 
 export function readEditorDraft(root: string, key: string): string | null {
@@ -44,7 +44,7 @@ export function saveEditorDraft(root: string, key: string, content: string | nul
 
 function baselinePath(root: string, digest: string): string {
   if (typeof digest !== 'string' || !/^[a-f0-9]{64}$/.test(digest)) throw new Error('恢复基线引用无效')
-  return resolveProjectPath(root, `.Qings/editor-drafts/objects/${digest}.txt`, { mustExist: false, allowMissingParents: true, expect: 'file' })
+  return resolveProjectPath(root, `editor-drafts/objects/${digest}.txt`, { mustExist: false, allowMissingParents: true, expect: 'file' })
 }
 export function readDocumentDraft(root: string, key: string): ManuscriptDraft | null {
   workspaceArea(key)
@@ -83,7 +83,7 @@ export function saveDocumentDraft(root: string, key: string, draft: ManuscriptDr
 }
 
 export function collectUnusedDraftBaselines(root: string): number {
-  const directory = resolveProjectPath(root, '.Qings/editor-drafts', { mustExist: false, allowMissingParents: true, expect: 'directory' })
+  const directory = resolveProjectPath(root, 'editor-drafts', { mustExist: false, allowMissingParents: true, expect: 'directory' })
   if (!fs.existsSync(directory)) return 0
   const objects = resolveProjectPath(root, path.join(directory, 'objects'), { mustExist: false, expect: 'directory' })
   if (!fs.existsSync(objects)) return 0

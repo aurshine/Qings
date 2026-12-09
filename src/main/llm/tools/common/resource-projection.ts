@@ -1,11 +1,23 @@
 import type { AiToolExecutionContext } from './tool-context'
-import { segments, VfsError } from '../../../project/vfs'
+import { PARTITIONS, segments, VfsError, VFS_DIRECTORY } from '../../../project/vfs'
 import { redactDiagnostic } from '../../../../shared/diagnostic-text'
 
 function projectText(value: string, context: AiToolExecutionContext): string {
   const root = context.rootPath
-  const text = root ? value.split(root).join('/fiction').split(root.replace(/\\/g, '/')).join('/fiction') : value
-  return redactDiagnostic(text.replace(/\.Qings[\\/][^\s"']+/g, '[internal resource]'))
+  if (!root || root === '/') return redactDiagnostic(value)
+  const prefix = root.replace(/[\\/]$/, '').split(/[\\/]/)
+    .map(segment => segment.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&')).join('[/\\\\]')
+  const quotedPath = String.raw`(['"])${prefix}[/\\]([^\r\n]*?)\1`
+  const unquotedPath = String.raw`${prefix}[/\\]([^\s'"<>]*)`
+  const rootPath = String.raw`${prefix}(?=$|[\s'":])`
+  const diskPath = new RegExp(`${quotedPath}|${unquotedPath}|${rootPath}`, process.platform === 'win32' ? 'gi' : 'g')
+  return redactDiagnostic(value.replace(diskPath, (_match, quote, quotedPath, unquotedPath) => {
+    const relativePath = (quotedPath ?? unquotedPath ?? '').replace(/\\/g, '/')
+    const [directory, partition] = relativePath.split('/')
+    const address = directory === VFS_DIRECTORY && PARTITIONS.some(name => name === partition)
+      ? relativePath.slice(VFS_DIRECTORY.length) : '[internal resource]'
+    return quote ? quote + address + quote : address
+  }))
 }
 
 export function projectResourceError(error: unknown, context: AiToolExecutionContext): Error {

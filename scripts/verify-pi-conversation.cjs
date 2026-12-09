@@ -214,8 +214,8 @@ async function main() {
     assert.ok(JSON.stringify(failedToolOwner.manager.getEntries()).includes('private-provider-diagnostic'), 'Native diagnostics were removed')
     // Stop from the durable write notification, before the result has been published.
     mode = 'stop-write'
-    fs.writeFileSync(path.join(root, 'stop.md'), '\uFEFF伤口在左手。\r\n')
     await pool.transaction('/fiction', async tx => { await tx.declare('/fiction/stop.md', 'file'); await tx.declare('/fiction/skipped.md', 'file') })
+    fs.writeFileSync(path.join(root, 'vfs/fiction/stop.md'), '\uFEFF伤口在左手。\r\n')
     let finishWrite, stopWrite, runningWhenSaving, usageWrites = 0
     const endedWrite = new Promise(resolve => { finishWrite = resolve })
     const beforeWriteCalls = calls.length
@@ -237,8 +237,8 @@ async function main() {
     assert.equal(calls.length - beforeWriteCalls, 1)
     assert.equal(usageWrites, 1)
     assert.equal(writeEnd.usage.usage.totalTokens, 12)
-    assert.equal(fs.readFileSync(path.join(root, 'stop.md'), 'utf8'), '\uFEFF伤口在右手。\r\n')
-    assert.equal(fs.existsSync(path.join(root, 'skipped.md')), false)
+    assert.equal(fs.readFileSync(path.join(root, 'vfs/fiction/stop.md'), 'utf8'), '\uFEFF伤口在右手。\r\n')
+    assert.equal(fs.existsSync(path.join(root, 'vfs/fiction/skipped.md')), false)
     const stoppedView = await owner.load()
     assert.equal(stoppedView.runStatus, 'stopped')
     assert.equal(stoppedView.messages.find(message => message.role === 'tool' && message.toolCallId === 'stop-write').status, 'success')

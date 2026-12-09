@@ -26,7 +26,7 @@ function modelConfigValidator() {
     return providers => {
       for (const provider of Object.keys(providers)) validateProviderId(provider)
       for (const provider of Object.values(providers)) validate(provider)
-      if (!schema.Check({ providers })) throw new Error('模型配置不符合 Pi 格式，请检查 .Qings/.llm.yaml 的 providers 字段')
+      if (!schema.Check({ providers })) throw new Error('模型配置不符合 Pi 格式，请检查 .llm.yaml 的 providers 字段')
     }
   })
 }

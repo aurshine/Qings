@@ -65,7 +65,7 @@ function validState(value: unknown): value is StoredProjectUIState {
   })
 }
 function statePath(root: string): string {
-  return resolveProjectPath(root, '.Qings/ui-state.json', { mustExist: false, allowMissingParents: true, expect: 'file' })
+  return resolveProjectPath(root, 'ui-state.json', { mustExist: false, allowMissingParents: true, expect: 'file' })
 }
 function readStoredState(root: string): StoredProjectUIState {
   const file = statePath(root)

@@ -4,14 +4,8 @@ import { dirname, isAbsolute, join, relative, sep } from 'node:path'
 import { VfsError, type ResourceKind } from './contracts'
 
 export const DIRECTORY_FILE = '.directory.md'
-const VFS_DIRECTORY = '.Qings/vfs'
-const PARTITION_DIRECTORIES = {
-  fiction: '.',
-  backstage: `${VFS_DIRECTORY}/backstage`,
-  skill: `${VFS_DIRECTORY}/skill`,
-  memory: `${VFS_DIRECTORY}/memory`,
-} as const
-export const PARTITIONS = Object.keys(PARTITION_DIRECTORIES) as readonly (keyof typeof PARTITION_DIRECTORIES)[]
+export const VFS_DIRECTORY = 'vfs'
+export const PARTITIONS = ['fiction', 'backstage', 'skill', 'memory'] as const
 
 export function nameKey(name: string): string {
   return name.normalize('NFC').toUpperCase().normalize('NFC')
@@ -21,7 +15,7 @@ export function validName(name: string): boolean {
   return name.length > 0 && name.length <= 255 && name === name.trim() && name === name.normalize('NFC')
     && !/[/\\:\x00-\x1f<>|"*?]/.test(name) && !/[. ]$/.test(name)
     && !/^(?:con|prn|aux|nul|com[\d¹²³]|lpt[\d¹²³])(?:\.|$)/i.test(name)
-    && !['.GIT', '.QINGS', '.DIRECTORY.MD', 'NODE_MODULES', 'OUT', 'DIST'].includes(nameKey(name))
+    && !['.GIT', '.DIRECTORY.MD', 'NODE_MODULES', 'OUT', 'DIST'].includes(nameKey(name))
 }
 
 export function segments(path: string): string[] {
@@ -46,19 +40,21 @@ export function parentPath(path: string): string {
 }
 
 export function resourceFilename(root: string, path: string, kind: ResourceKind): string {
-  const [partition, ...names] = segments(path)
-  if ((partition !== undefined && !Object.hasOwn(PARTITION_DIRECTORIES, partition)) || (!names.length && kind === 'file')) {
+  const parts = segments(path)
+  const [partition] = parts
+  if ((parts.length && !PARTITIONS.some(name => name === partition)) || (parts.length < 2 && kind === 'file')) {
     throw new VfsError('INVALID_PATH', '虚拟地址不属于项目资源', path)
   }
-  const directory = partition === undefined ? VFS_DIRECTORY : PARTITION_DIRECTORIES[partition as keyof typeof PARTITION_DIRECTORIES]
-  const target = join(root, directory, ...names)
+  const target = join(root, VFS_DIRECTORY, ...parts)
   return kind === 'directory' ? join(target, DIRECTORY_FILE) : target
 }
 
 export function addressForSelectedFile(root: string, scope: string, filename: string): string | null {
   if (outside(relative(root, filename))) return null
   const directory = dirname(resourceFilename(root, scope, 'directory'))
-  const address = childPath(scope, inside(directory, filename).split(sep).join('/'))
+  const selected = relative(directory, filename)
+  if (outside(selected)) throw new VfsError('INVALID_PATH', '请选择当前分区内或项目目录外的另存位置')
+  const address = childPath(scope, selected.split(sep).join('/'))
   if (resourceFilename(root, address, 'file') !== filename) {
     throw new VfsError('INVALID_PATH', '选择的文件与资源位置不一致', address)
   }

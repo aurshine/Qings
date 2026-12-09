@@ -9,7 +9,7 @@ const FILE_NAME = 'pi-token-usage.jsonl'
 interface Ledger { records: TokenUsageRecord[]; ids: Set<string> }
 const cache = new Map<string, Ledger>()
 
-function ledgerPath(root: string): string { return resolveProjectPath(root, path.join('.Qings', FILE_NAME), { mustExist: false, allowMissingParents: true, expect: 'file' }) }
+function ledgerPath(root: string): string { return resolveProjectPath(root, FILE_NAME, { mustExist: false, allowMissingParents: true, expect: 'file' }) }
 
 const count = Type.Number({ minimum: 0 })
 const usageSchema = Type.Object({

@@ -40,7 +40,7 @@ async function main() {
       ['manuscript:read', ['/fiction/chapter.md', first]], ['project:editMemory', [first, []]], ['skill:updateBundled', [first]],
       ['ai:turnChangeSummary', [first, 'turn-a']], ['ai:turnChangeFile', [first, 'turn-a', '/fiction/chapter.md']],
     ]) await assert.rejects(invoke(channel, ...args), /项目尚未打开/)
-    assert.equal(fs.existsSync(path.join(first, '.Qings')), false)
+    assert.deepEqual(fs.readdirSync(first), [])
 
     const a = await invoke('project:setCurrentPath', first)
     assert.match(a, /^project_[a-f0-9-]{36}$/)
@@ -55,7 +55,7 @@ async function main() {
     assert.equal(await invoke('project:readBackground', a), image)
     assert.equal((await invoke('project:clearBackground', a)).success, true)
     assert.equal(await invoke('project:readBackground', a), null)
-    const redirectedBackground = path.join(first, '.Qings/background')
+    const redirectedBackground = path.join(first, 'background')
     fs.rmdirSync(redirectedBackground)
     fs.symlinkSync(external, redirectedBackground, 'junction')
     for (const [channel, args] of [['project:readBackground', [a]], ['project:writeBackground', [a, image]], ['project:clearBackground', [a]]]) {
@@ -74,8 +74,8 @@ async function main() {
     assert.deepEqual(await invoke('fs:listResourceDirectory', a, '/fiction/chapter.md'), [])
     assert.deepEqual(await invoke('fs:listResourceDirectory', a, '/fiction/Volume One'), [])
     assert.deepEqual(await invoke('fs:listResourceDirectory', a, '/fiction/missing'), [])
-    assert.equal(fs.existsSync(path.join(first, 'Volume One', '.directory.md')), false)
-    assert.equal(fs.existsSync(path.join(first, 'chapter.md')), false)
+    assert.equal(fs.existsSync(path.join(first, 'vfs/fiction/Volume One', '.directory.md')), false)
+    assert.equal(fs.existsSync(path.join(first, 'vfs/fiction/chapter.md')), false)
     const pool = await production.getProjectVfs(production.requireOpenedProjectPath(a))
     const prefix = '---\n# author comment\nrelated: /backstage/主线\n---\n'
     await pool.transaction(address, tx => tx.edit(address, prefix + 'A'))
@@ -84,7 +84,7 @@ async function main() {
     assert.equal(initial.content, 'A')
     assert.equal(Object.hasOwn(initial, 'related'), false)
     await invoke('manuscript:save', { rootPath: a, path: address, content: '正文A', digest: initial.digest })
-    assert.equal(fs.readFileSync(path.join(first, 'chapter.md'), 'utf8'), prefix + '正文A')
+    assert.equal(fs.readFileSync(path.join(first, 'vfs/fiction/chapter.md'), 'utf8'), prefix + '正文A')
     assert.equal(events.filter(item => item.payload.projectRef === a && item.payload.path === address).length, 2)
     await assert.rejects(invoke('manuscript:save', { rootPath: a, path: address, content: 'stale', digest: initial.digest }), /版本/)
     assert.equal(events.filter(item => item.payload.projectRef === a && item.payload.path === address).length, 2)
@@ -100,23 +100,23 @@ async function main() {
     await invoke('manuscript:save', { rootPath: a, path: address, content: afterSave.content, digest: afterSave.digest })
     assert.equal(events.filter(item => item.payload.projectRef === a && item.payload.path === address).length, 2, 'An unchanged save must not publish a change')
     assert.deepEqual(await invoke('fs:revealInExplorer', a, address), { success: true })
-    assert.equal(globalThis.identityVerification.revealed, fs.realpathSync(path.join(first, 'chapter.md')))
-    await assert.rejects(invoke('fs:revealInExplorer', a, path.join(first, 'chapter.md')), { code: 'INVALID_PATH' })
+    assert.equal(globalThis.identityVerification.revealed, fs.realpathSync(path.join(first, 'vfs/fiction/chapter.md')))
+    await assert.rejects(invoke('fs:revealInExplorer', a, path.join(first, 'vfs/fiction/chapter.md')), { code: 'INVALID_PATH' })
 
     const target = path.join(external, 'copy.md')
     globalThis.identityVerification.destination = { canceled: false, filePath: target }
     assert.equal(await invoke('manuscript:saveAs', 'exported input', a, address), true)
     assert.equal(fs.readFileSync(target, 'utf8'), prefix + 'exported input')
     assert.equal((await invoke('manuscript:read', address, a)).content, '正文A')
-    assert.equal(fs.existsSync(path.join(external, '.Qings')), false)
-    globalThis.identityVerification.destination = { canceled: false, filePath: path.join(first, '项目副本.md') }
+    assert.deepEqual(fs.readdirSync(external), ['copy.md'])
+    globalThis.identityVerification.destination = { canceled: false, filePath: path.join(first, 'vfs/fiction/项目副本.md') }
     assert.equal(await invoke('manuscript:saveAs', 'managed copy', a, address), true)
     assert.equal((await invoke('manuscript:read', '/fiction/项目副本.md', a)).content, 'managed copy')
     assert.equal(events.at(-1).payload.resourceId, '/fiction/项目副本.md')
-    globalThis.identityVerification.destination = { canceled: false, filePath: path.join(first, 'chapter.md') }
+    globalThis.identityVerification.destination = { canceled: false, filePath: path.join(first, 'vfs/fiction/chapter.md') }
     await assert.rejects(invoke('manuscript:saveAs', 'unsafe replacement', a, address), /不同的另存位置/)
-    globalThis.identityVerification.destination = { canceled: false, filePath: path.join(first, '.Qings/vfs/skill/external.md') }
-    await assert.rejects(invoke('manuscript:saveAs', 'wrong mount', a, address), /虚拟路径/)
+    globalThis.identityVerification.destination = { canceled: false, filePath: path.join(first, 'vfs/skill/external.md') }
+    await assert.rejects(invoke('manuscript:saveAs', 'wrong mount', a, address), /当前分区内或项目目录外/)
     assert.equal(fs.existsSync(globalThis.identityVerification.destination.filePath), false)
 
     const renamedAddress = '/fiction/已改名.md'

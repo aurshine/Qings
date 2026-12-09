@@ -80,7 +80,7 @@ async function verifyUsageLedger() {
     const otherProject = path.join(sandbox, 'other-project')
     fs.mkdirSync(project)
     fs.mkdirSync(otherProject)
-    const ledger = path.join(project, '.Qings', 'pi-token-usage.jsonl')
+    const ledger = path.join(project, 'pi-token-usage.jsonl')
     fs.mkdirSync(path.dirname(ledger), { recursive: true })
     fs.writeFileSync(ledger, `${JSON.stringify({ id: 'chat:old', occurredAt: Date.now() - 604800000, endpoint: '', model: '', source: 'historical', usage: usage(7, 2) })}\n`)
     store.recordTokenUsage(project, { id: 'chat:new', occurredAt: Date.now(), provider: 'deepseek', model: 'model-a', source: 'chat', usage: usage(10, 3) })
@@ -119,7 +119,7 @@ async function verifyUsageLedger() {
       store.recordTokenUsage(otherProject, invalid)
       assert.deepEqual(store.getTokenUsageRecords(otherProject), [], 'Invalid model usage must not be recorded')
     }
-    const otherLedger = path.join(otherProject, '.Qings', 'pi-token-usage.jsonl')
+    const otherLedger = path.join(otherProject, 'pi-token-usage.jsonl')
     fs.mkdirSync(path.dirname(otherLedger), { recursive: true })
     fs.writeFileSync(otherLedger, `broken line\n${JSON.stringify({ ...candidate, provider: undefined, endpoint: '', usage: { ...candidate.usage, stages: [{ stage: 'chat', usage: candidate.usage.usage }] } })}\n{"id":`)
     store.releaseTokenUsageCache(otherProject)

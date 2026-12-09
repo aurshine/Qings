@@ -145,7 +145,7 @@ async function main() {
     for (const name of ['write', 'delegate']) {
       assert.match(childResults.find(result => result.tool_call_id === 'call_child_' + name).content, /tool_not_found/)
     }
-    assert.equal(fs.readFileSync(path.join(root, 'chapter.md'), 'utf8'), chapter)
+    assert.equal(fs.readFileSync(path.join(root, 'vfs/fiction/chapter.md'), 'utf8'), chapter)
     assert.match(calls.at(-1).results[0].content, /<qings_report>.*报告结尾<\/qings_report>/s)
     assert.deepEqual(success.modelUpdates, ['first', 'second'])
     assert.deepEqual(success.usage, [{ provider: 'main-fixture', model: 'main', tokens: 24 },

@@ -2,6 +2,7 @@ import fs from 'fs'
 import path from 'path'
 import { AsyncLocalStorage } from 'async_hooks'
 import { redactDiagnostic } from '../../shared/diagnostic-text'
+import { resolveProjectPath } from '../project/project-path-guard'
 
 const MAX_LOG_BYTES = 2 * 1024 * 1024
 const LOG_RETENTION_DAYS = 30
@@ -51,13 +52,17 @@ function cleanupLogs(directory: string, now: Date): void {
   }
 }
 
+function logDirectory(root: string): string {
+  return resolveProjectPath(root, 'logs', { mustExist: false, expect: 'directory' })
+}
+
 function startLogCleanup(): void {
   if (cleanupTimer) return
   cleanupTimer = setInterval(() => {
     try {
       const root = readCurrentProject()
       if (!root) return
-      const directory = path.join(root, '.Qings', 'logs')
+      const directory = logDirectory(root)
       if (fs.existsSync(directory)) cleanupLogs(directory, new Date())
     } catch (error) {
       console.error('[Qings] Failed to clean debug logs:', error)
@@ -66,7 +71,7 @@ function startLogCleanup(): void {
   cleanupTimer.unref()
 }
 
-function appendLog(directory: string, day: string, entry: string, now: Date): void {
+function appendLog(root: string, directory: string, day: string, entry: string, now: Date): void {
   let state = logFiles.get(directory)
   if (!state || state.day !== day) {
     cleanupLogs(directory, now)
@@ -78,7 +83,7 @@ function appendLog(directory: string, day: string, entry: string, now: Date): vo
     state = { day, part }
     logFiles.set(directory, state)
   }
-  const filename = () => path.join(directory, `qings.${day}${state.part ? `.${state.part}` : ''}.log`)
+  const filename = () => resolveProjectPath(root, path.join(directory, `qings.${day}${state.part ? `.${state.part}` : ''}.log`), { mustExist: false, expect: 'file' })
   let file = filename()
   if (fs.existsSync(file) && fs.statSync(file).size + Buffer.byteLength(entry, 'utf8') > MAX_LOG_BYTES) {
     state.part += 1
@@ -99,9 +104,9 @@ function writeLog(level: 'INFO' | 'WARN' | 'ERROR', area: string, context: Recor
     const contextualRoot = projectLogContext.getStore()
     const root = contextualRoot === undefined ? readCurrentProject() : contextualRoot
     if (!root) return
-    const directory = path.join(root, '.Qings', 'logs')
+    const directory = logDirectory(root)
     fs.mkdirSync(directory, { recursive: true })
-    appendLog(directory, timestamp.slice(0, 10), entry, now)
+    appendLog(root, directory, timestamp.slice(0, 10), entry, now)
   } catch (writeError) {
     console.error('[Qings] Failed to write debug log:', writeError)
   }

@@ -20,7 +20,7 @@ const originalSetInterval = global.setInterval
 let now = '2026-10-14T15:59:59.000Z'
 let cleanup
 let timerCount = 0
-const directory = path.join(root, '.Qings', 'logs')
+const directory = path.join(root, 'logs')
 const logPath = name => path.join(directory, name)
 
 async function main() {
@@ -86,9 +86,10 @@ try {
   assert.equal(timerCount, 2, 'One unreferenced cleanup timer per logger instance')
 
   const secondRoot = path.join(root, 'second-project')
+  fs.mkdirSync(secondRoot)
   currentProject = secondRoot
   logInfo('check.currentProject')
-  const secondFile = path.join(secondRoot, '.Qings', 'logs', 'qings.2026-10-15.log')
+  const secondFile = path.join(secondRoot, 'logs', 'qings.2026-10-15.log')
   assert.match(fs.readFileSync(secondFile, 'utf8'), /check.currentProject/)
   withProjectLogContext(root, () => logInfo('check.boundProject'))
   assert.doesNotMatch(fs.readFileSync(secondFile, 'utf8'), /check.boundProject/)
@@ -103,6 +104,11 @@ try {
   assert.doesNotMatch(fs.readFileSync(secondFile, 'utf8'), /check.concurrentFirst|check.concurrentConsole/)
   const before = fs.readFileSync(secondFile, 'utf8')
   withProjectLogContext(null, () => logInfo('check.consoleOnly'))
+  assert.equal(fs.readFileSync(secondFile, 'utf8'), before)
+  const redirected = path.join(root, 'redirected-project')
+  fs.mkdirSync(redirected)
+  fs.symlinkSync(path.dirname(secondFile), path.join(redirected, 'logs'), 'junction')
+  withProjectLogContext(redirected, () => logInfo('check.redirectedLogs'))
   assert.equal(fs.readFileSync(secondFile, 'utf8'), before)
 
   // No new log writes: the hourly task still removes expired logs from the active project.

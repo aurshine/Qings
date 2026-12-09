@@ -58,7 +58,7 @@ try {
   assert.deepEqual(getKey('provider-a'), { key: 'resolved-secret', encrypted: false })
   assert.equal(hasKey('provider-a'), true)
   assert.equal(hasApiKey('provider-a', projectB), false, 'Projects must not share credentials')
-  const secretFile = path.join(projectA, '.Qings', '.llm.yaml')
+  const secretFile = path.join(projectA, '.llm.yaml')
   assert.equal(fs.existsSync(path.join(directory, 'project-secrets')), false)
   assert.equal(fs.existsSync(path.join(directory, 'chatgpt-secrets')), false)
   assert.deepEqual(readChatGPTSecret(projectA), oauth, 'API-key saves must preserve OAuth credentials')

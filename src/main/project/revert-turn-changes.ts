@@ -2,7 +2,8 @@ import type { ResourceChange } from '../../shared/project-ref'
 import { hasEditorDraft } from './editor-draft-store'
 import type { ProjectFileCommit } from './project-commit'
 import { changeResources, isDocumentAddress, partitionOf, vfsCommitAddress } from './project-vfs'
-import { getTurnChangeSummary, readTurnChangeDocument, turnChangeRecordAddress, type RecordedTurnChange } from './turn-change-store'
+import { turnChangeRecordAddress } from './turn-change-path'
+import { getTurnChangeSummary, readTurnChangeDocument, type RecordedTurnChange } from './turn-change-store'
 import { childPath, DIRECTORY_FILE, formatAttribute, parentPath, parseResourceText, segments, VfsError, type Child, type ResourceTransaction, type Snapshot } from './vfs'
 
 type Entry = RecordedTurnChange & { address: string; kind: 'directory' | 'file' }

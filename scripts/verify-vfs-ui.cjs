@@ -478,7 +478,7 @@ async function main() {
   assert.notEqual(lightHover.icon, darkHover.icon, 'The navigation hover foreground must follow the theme')
   await verifyNavigationHover('第一章.md', true)
   assert.equal(await run("document.querySelector('.writing-tools').textContent.includes('另存为…')"), false)
-  const file = path.join(root, '第一章.md')
+  const file = path.join(root, 'vfs/fiction/第一章.md')
   const mature = '第一行改稿\n第二行保留'
   destination = { canceled: false, filePath: path.join(exported, 'copy.md') }
   await openFileMenu('第一章.md')
@@ -624,7 +624,7 @@ async function main() {
   const exportDeadline = Date.now() + 10000
   while (!fs.existsSync(destination.filePath) && Date.now() < exportDeadline) await new Promise(resolve => setTimeout(resolve, 80))
   assert.equal(fs.readFileSync(destination.filePath, 'utf8'), (await vfs.read(JSON.parse(sibling))).text)
-  assert.equal(fs.existsSync(path.join(exported, '.Qings')), false)
+  assert.deepEqual(fs.readdirSync(exported).sort(), ['copy.md', 'sibling.md'])
   assert.equal(await run('(' + editor + ').state.sliceDoc()'), mature)
   const memoryEditor = editor
   const skillEditor = "document.querySelector('.aw-skill-workspace .cm-content')?.cmTile?.root?.view"
@@ -807,14 +807,14 @@ async function main() {
 
   await run(button('文稿') + '.click()')
   await until('(' + editor + ')?.state.sliceDoc() === ' + JSON.stringify(mature))
-  const activeFile = path.join(root, '第一章.md')
+  const activeFile = path.join(root, 'vfs/fiction/第一章.md')
   const savedRaw = fs.readFileSync(activeFile, 'utf8')
   const externalBody = '外部编辑器保存的版本'
   fs.writeFileSync(activeFile, savedRaw.slice(0, -mature.length) + externalBody)
   await run("window.dispatchEvent(new Event('focus'))")
   await until('(' + editor + ')?.state.sliceDoc() === ' + JSON.stringify(externalBody))
 
-  const descriptor = path.join(root, '.directory.md')
+  const descriptor = path.join(root, 'vfs/fiction/.directory.md')
   const savedDescriptor = fs.readFileSync(descriptor, 'utf8')
   const remaining = (await vfs.listDirectory('/fiction')).filter(child => child.name !== '第一章.md')
   const authorDraft = externalBody + '\n作者尚未保存的输入'

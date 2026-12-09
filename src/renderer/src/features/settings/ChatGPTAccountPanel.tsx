@@ -36,7 +36,7 @@ export function ChatGPTAccountPanel({ rootPath }: { rootPath: string | null }) {
     } finally { if (revision.current === current) { setBusy(false); setSigningIn(false) } }
   }
   return <div className="flex flex-col gap-3" aria-label="ChatGPT 账号">
-    <p className="aw-settings-hint">登录凭据明文保存在项目 .Qings/.llm.yaml。</p>
+    <p className="aw-settings-hint">登录凭据明文保存在项目根目录的 .llm.yaml。</p>
     <p className="text-sm aw-text-muted">使用符合资格的 ChatGPT Plus / Pro 套餐额度，无需 API Key。额度与其他应用共享，可在 ChatGPT 中管理本应用的用量与授权。</p>
     {!!state.accounts.length && <DropdownSelect label="ChatGPT 账号" value={state.activeAccountId ?? ''} disabled={busy}
       placeholder="选择已保存的连接" onChange={id => { void run(() => window.electronAPI.selectChatGPTAccount(rootPath!, id)) }}

@@ -13,15 +13,15 @@ async function main() {
   const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'qings-ui-state-'))
   const first = path.join(sandbox, 'A'), second = path.join(sandbox, 'B')
   fs.mkdirSync(first); fs.mkdirSync(second)
-  const stateFile = path.join(first, '.Qings/ui-state.json')
-  const configFile = path.join(first, '.Qings/config.json')
+  const stateFile = path.join(first, 'ui-state.json')
+  const configFile = path.join(first, 'config.json')
   const originalRename = fs.renameSync
   let diskWrites = 0
   fs.renameSync = (...args) => { diskWrites++; return originalRename(...args) }
   try {
     assert.deepEqual(store.readProjectUIState(first), {})
     assert.equal(store.getProjectName(first), 'A')
-    assert.equal(fs.existsSync(path.join(first, '.Qings')), false)
+    assert.deepEqual(fs.readdirSync(first), [])
     store.patchProjectUIState(first, { appearance: { bgOpacity: 0.6, bgMode: 'tile' } })
     assert.equal(fs.existsSync(configFile), false)
     const oldConfig = JSON.stringify({ projectName: '旧作品' })
@@ -65,7 +65,7 @@ async function main() {
       { editorViewStates: { [chapter]: { state: {}, updatedAt: Infinity } } },
       { lastActiveFile: '../escape.md' }, { unknown: true }, { projectName: '绕过重命名' },
     ]) assert.throws(() => store.patchProjectUIState(first, patch), /无效/)
-    for (const address of ['file_old', '/fiction', '/fiction/../secret.md', '/fiction/.Qings/file.md', '/fiction//file.md', 'D:\\file.md', '/outside/file.md']) {
+    for (const address of ['file_old', '/fiction', '/fiction/../secret.md', '/fiction/.git/file.md', '/fiction//file.md', 'D:\\file.md', '/outside/file.md']) {
       assert.throws(() => store.patchProjectEditorViewState(first, address, { state: {}, updatedAt: 0 }), /地址或状态值无效/)
     }
     const saved = fs.readFileSync(stateFile)
@@ -86,7 +86,7 @@ async function main() {
     }
     store.setProjectName(second, '另一个作品')
     assert.equal(store.getProjectName(second), '另一个作品')
-    assert.equal(fs.existsSync(path.join(second, '.Qings/config.json')), false)
+    assert.equal(fs.existsSync(path.join(second, 'config.json')), false)
 
     // Exercise the production renderer coordinator with real file storage and controlled IPC delays.
     const compiled = esbuild.buildSync({ entryPoints: ['src/renderer/src/hooks/project-ui-state.ts'], bundle: true, platform: 'node', format: 'cjs', packages: 'external', write: false }).outputFiles[0].text
@@ -202,7 +202,7 @@ async function verifyPortability() {
     assert.throws(() => patchProjectUIState(first, { untitledSessionId: 'untitled_11111111-1111-4111-8111-111111111111' }), /字段或值无效/)
     assert.throws(() => patchProjectUIState(first, { recentManuscripts: ['chapters/opening.md'] }), /字段或值无效/)
     assert.equal(Object.hasOwn(readProjectUIState(first), 'recentManuscripts'), false)
-    const uiStateFile = path.join(first, '.Qings/ui-state.json')
+    const uiStateFile = path.join(first, 'ui-state.json')
     const savedState = JSON.parse(fs.readFileSync(uiStateFile, 'utf8'))
     fs.writeFileSync(uiStateFile, JSON.stringify({ ...savedState, recentManuscripts: ['chapters/opening.md'] }))
     assert.throws(() => readProjectUIState(first), /格式无效/)

@@ -37,7 +37,7 @@ async function main() {
     assert.equal(url.origin, 'https://pi.dev', 'Only the native Pi catalog may be queried')
     return originalFetch(`http://127.0.0.1:${server.address().port}${url.pathname}${url.search}`, options)
   }
-  const cachePath = path.join(root, '.Qings/pi/models-store.json')
+  const cachePath = path.join(root, 'pi/models-store.json')
   const expireCache = () => {
     const cache = JSON.parse(fs.readFileSync(cachePath, 'utf8'))
     cache.opencode.checkedAt = 0

@@ -7,7 +7,8 @@ import { sha256Hex } from '../desktop/content-hash'
 import { Type } from 'typebox'
 import { parseSchema } from '../../shared/pi-schema'
 import { resolveProjectPath, ProjectPathError } from './project-path-guard'
-import { validName } from './vfs'
+import { isTurnChangeRecordAddress } from './turn-change-path'
+import { DIRECTORY_FILE, PARTITIONS, validName, VFS_DIRECTORY } from './vfs'
 
 export interface ProjectFileCommit { path: string; before: string | null; after: string | null; checkOnly?: true }
 
@@ -32,23 +33,23 @@ function canonicalRoot(root: string): string {
   return resolveProjectPath(root, root, { allowRoot: true, expect: 'directory' })
 }
 function internal(root: string, relative: string, directory = false): string {
-  return resolveProjectPath(root, `.Qings/commits/${relative}`, { mustExist: false, allowMissingParents: true, expect: directory ? 'directory' : 'file' })
+  return resolveProjectPath(root, `commits/${relative}`, { mustExist: false, allowMissingParents: true, expect: directory ? 'directory' : 'file' })
 }
 function target(root: string, relative: string, recovering = false): string {
   if (relative.startsWith('vfs:')) {
     const virtualStorage = relative.slice('vfs:'.length)
     const parts = virtualStorage.split('/')
-    const visible = parts[0] === '.Qings' && parts[1] === 'vfs' ? parts.slice(2) : parts
-    const leaf = visible.at(-1)
-    if (!leaf || !leaf.endsWith('.md') || (leaf !== '.directory.md' && !validName(leaf)) || !visible.slice(0, -1).every(validName)) {
-      throw new Error('非法 VFS 提交目标')
+    const [directory, ...parents] = parts
+    const leaf = parents.pop()
+    if (directory !== VFS_DIRECTORY || !leaf || (parents.length && !PARTITIONS.some(name => name === parents[0]))
+      || !parents.every(validName) || (leaf !== DIRECTORY_FILE && (!parents.length || !leaf.endsWith('.md') || !validName(leaf)))) {
+      throw new ProjectPathError('非法 VFS 提交目标')
     }
     const file = resolveProjectPath(root, virtualStorage, { mustExist: false, allowMissingParents: true, expect: 'file' })
     if (fs.existsSync(file) && (fs.realpathSync.native(file) !== path.join(fs.realpathSync.native(root), ...parts) || (!recovering && fs.lstatSync(file).nlink !== 1))) throw new Error('VFS 提交存在不安全的实际路径')
     return file
   }
-  // Pending journals made before turn reviews moved outside the commit queue may include this file.
-  if (!/^\.Qings\/(?:turn-changes|manuscripts\/changes)\/[a-zA-Z0-9_-]{1,160}\.json$/.test(relative)) throw new Error('提交路径不属于已接入的资源领域')
+  if (!isTurnChangeRecordAddress(relative)) throw new ProjectPathError('提交路径不属于已接入的资源领域')
   return resolveProjectPath(root, relative, { mustExist: false, allowMissingParents: true, expect: 'file' })
 }
 function read(root: string, relative: string): string | null {

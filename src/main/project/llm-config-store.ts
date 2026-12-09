@@ -77,11 +77,11 @@ function validateChatGPT(value: unknown): void {
 }
 
 export function llmConfigPath(root: string): string {
-  return resolveProjectPath(root, path.join('.Qings', '.llm.yaml'), { mustExist: false, allowMissingParents: true, expect: 'file' })
+  return resolveProjectPath(root, '.llm.yaml', { mustExist: false, allowMissingParents: true, expect: 'file' })
 }
 
 export function piConfigPath(root: string, name: string): string {
-  return resolveProjectPath(root, path.join('.Qings', 'pi', name), { mustExist: false, allowMissingParents: true, expect: 'file' })
+  return resolveProjectPath(root, path.join('pi', name), { mustExist: false, allowMissingParents: true, expect: 'file' })
 }
 
 export function validateModelUrl(value: string): void {
@@ -122,7 +122,7 @@ export function readLLMDocument(root: string): LLMConfigDocument {
     if (!data || typeof data !== 'object') throw new Error()
     validateDocument(data)
     return data
-  } catch { throw new Error('LLM 配置无效，请检查 .Qings/.llm.yaml 的格式和字段') }
+  } catch { throw new Error('LLM 配置无效，请检查 .llm.yaml 的格式和字段') }
 }
 
 /** Each mutation applies to the latest project config and replaces it atomically. */

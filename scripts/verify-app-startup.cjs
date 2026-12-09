@@ -28,9 +28,10 @@ Module._load = function (id, ...args) {
 
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'qings-startup-'))
 const project = path.join(profile, '小说 test')
-fs.mkdirSync(project)
-fs.writeFileSync(path.join(project, '.directory.md'), '---\nchildren:\n  - name: "章节.md"\n    kind: "file"\n---\n')
-fs.writeFileSync(path.join(project, '章节.md'), '线索😀\n正文')
+const fiction = path.join(project, 'vfs/fiction')
+fs.mkdirSync(fiction, { recursive: true })
+fs.writeFileSync(path.join(fiction, '.directory.md'), '---\nchildren:\n  - name: "章节.md"\n    kind: "file"\n---\n')
+fs.writeFileSync(path.join(fiction, '章节.md'), '线索😀\n正文')
 dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [project] })
 app.setPath('userData', profile)
 app.setPath('sessionData', profile)
@@ -126,7 +127,7 @@ app.on('browser-window-created', (_event, window) => {
         window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'End', modifiers: ['control'] })
         await window.webContents.insertText('清理验收')
         const deadline = Date.now() + 10000
-        while (fs.readFileSync(path.join(project, '章节.md'), 'utf8') !== '线索😀\n正文清理验收') {
+        while (fs.readFileSync(path.join(fiction, '章节.md'), 'utf8') !== '线索😀\n正文清理验收') {
           assert(Date.now() < deadline, 'Packaged editor failed to save the manuscript')
           await new Promise(resolve => setTimeout(resolve, 50))
         }

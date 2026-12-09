@@ -20,11 +20,11 @@ async function main() {
       export { getModelCatalog, createProjectModelRuntime } from './src/main/llm/models/project-model-runtime';
       export { resolveClientConfig } from './src/main/llm/models/model-resolver';
     `, 'llm-config', { electron: `export const app = { getPath: () => globalThis.__llmUserData }; export const safeStorage = { isEncryptionAvailable: () => { throw new Error('API keys must not use OS encryption'); } }; export const net = {};` })
-    const file = path.join(root, '.Qings', '.llm.yaml')
+    const file = path.join(root, '.llm.yaml')
     await api.saveAISettings(root, { defaultProvider: 'deepseek', defaultModel: 'deepseek-flash', selectedModels: { deepseek: ['deepseek-flash'] } })
     assert.deepEqual(parse(fs.readFileSync(file, 'utf8')).llm, [], 'Unconfigured providers must not persist')
     for (const legacy of ['models.json', 'settings.json', 'model-selection.json']) {
-      assert(!fs.existsSync(path.join(root, '.Qings/pi', legacy)), `Saving must not create ${legacy}`)
+      assert(!fs.existsSync(path.join(root, 'pi', legacy)), `Saving must not create ${legacy}`)
     }
     assert.equal(api.setApiKey('deepseek', 'fixture-key', root, 'https://api.deepseek.com').ok, true)
     await api.saveAISettings(root, { defaultProvider: 'deepseek', defaultModel: 'deepseek-flash', selectedModels: { deepseek: ['deepseek-flash'] } })
@@ -64,14 +64,14 @@ async function main() {
     const resolved = await api.resolveClientConfig(root, { provider: 'deepseek', model: 'deepseek-flash' })
     assert.equal(resolved.model.baseUrl, edited.llm[0].url)
     assert.equal((await resolved.runtime.getAuth(resolved.model)).auth.apiKey, 'fixture-key')
-    fs.writeFileSync(path.join(root, '.Qings/pi/models.json'), 'obsolete model configuration')
-    fs.writeFileSync(path.join(root, '.Qings/pi/settings.json'), JSON.stringify({ defaultModel: 'obsolete-default' }))
-    fs.writeFileSync(path.join(root, '.Qings/pi/model-selection.json'), JSON.stringify({ chatgpt: ['obsolete-selection'] }))
+    fs.writeFileSync(path.join(root, 'pi/models.json'), 'obsolete model configuration')
+    fs.writeFileSync(path.join(root, 'pi/settings.json'), JSON.stringify({ defaultModel: 'obsolete-default' }))
+    fs.writeFileSync(path.join(root, 'pi/model-selection.json'), JSON.stringify({ chatgpt: ['obsolete-selection'] }))
     assert.equal(api.readAISettings(root).defaultModel, 'deepseek-flash')
     assert.deepEqual(api.readAISettings(root).selectedModels.chatgpt, [])
     await api.updateModelConfig(root, 'deepseek', { models: [{ id: 'special', api: 'openai-completions', baseUrl: 'https://example.test/special' }] })
     assert.equal((await api.createProjectModelRuntime(root)).runtime.getModel('deepseek', 'special').baseUrl, 'https://example.test/special', 'Model-specific addresses must survive')
-    const projection = path.join(root, '.Qings/pi/models-runtime.json')
+    const projection = path.join(root, 'pi/models-runtime.json')
     fs.writeFileSync(projection, '{}')
     assert.equal((await api.createProjectModelRuntime(root)).runtime.getModel('deepseek', 'special').baseUrl, 'https://example.test/special', 'The Pi JSON must be regenerated from YAML')
     const savedDefinitions = parse(fs.readFileSync(file, 'utf8')).providers
@@ -82,7 +82,7 @@ async function main() {
       }] },
     } }, 'The runtime projection must disable implicit levels while retaining other model fields')
     assert(!Object.hasOwn(savedDefinitions.deepseek.models[0], 'thinkingLevelMap'), 'Preparing the runtime must not rewrite project model settings')
-    assert.equal(fs.readFileSync(path.join(root, '.Qings/pi/models.json'), 'utf8'), 'obsolete model configuration')
+    assert.equal(fs.readFileSync(path.join(root, 'pi/models.json'), 'utf8'), 'obsolete model configuration')
 
     await Promise.all([
       api.saveAISettings(root, { defaultProvider: 'deepseek', defaultModel: 'deepseek-flash', selectedModels: { deepseek: ['deepseek-flash'] } }),

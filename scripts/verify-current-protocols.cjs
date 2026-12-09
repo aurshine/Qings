@@ -33,7 +33,7 @@ async function verifyTurnInput() {
     assert.throws(() => resolveTurnInput(root, 'test', { content: [ { ...block, assetId: '../outside' } ] }), /无效/)
     assert.throws(() => resolveTurnInput(root, 'other', { content: [block] }), /ENOENT/)
     assert.throws(() => resolveTurnInput(root, 'test', { content: Array(7).fill(block) }), /最多/)
-    fs.writeFileSync(path.join(root, '.Qings/chat/assets/test/asset.png'), Buffer.alloc(10 * 1024 * 1024 + 1))
+    fs.writeFileSync(path.join(root, 'chat/assets/test/asset.png'), Buffer.alloc(10 * 1024 * 1024 + 1))
     assert.throws(() => resolveTurnInput(root, 'test', { content: [block] }), /大小/)
     console.log('Verified single-turn input, rejection of all model-history protocols, native image dereference, project isolation and upload limits.')
   } finally { fs.rmSync(root, { recursive: true, force: true }) }

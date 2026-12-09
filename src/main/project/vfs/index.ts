@@ -5,7 +5,7 @@ import { Resource, contentLines, replaceUnique } from './resource'
 import { addressForSelectedFile, childPath, isWithinMount, loadText, nameKey, parentPath, PARTITIONS, resourceFilename, segments, storedSize, validName, verifyWritable } from './storage'
 
 export { VfsError, contentLines }
-export { childPath, DIRECTORY_FILE, isWithinMount, parentPath, PARTITIONS, segments, validName } from './storage'
+export { childPath, DIRECTORY_FILE, isWithinMount, parentPath, PARTITIONS, segments, validName, VFS_DIRECTORY } from './storage'
 export type { Change, Child, Snapshot }
 
 export function parseResourceText(raw: string) {

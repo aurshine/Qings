@@ -45,7 +45,7 @@ async function main() {
     assert.throws(() => readImageAsset(root, large), /大小/)
     assert.equal(reads, 0, 'Oversized file was read before stat rejection')
     fs.readSync = original.readSync
-    const backgroundDir = path.join(root, '.Qings/background')
+    const backgroundDir = path.join(root, 'background')
     await background.clearProjectBackground(root); fs.rmdirSync(backgroundDir)
     fs.symlinkSync(outside, backgroundDir, 'junction')
     assert.throws(() => background.readProjectBackground(root), /链接/)
@@ -60,7 +60,7 @@ async function main() {
     assert.equal(chat.resolveTurnInput(root, 'one', input).content[0].data, png, 'Another branch lost its shared asset')
     await chat.deleteChatImageAssets(root, 'one')
     assert.equal(chat.resolveTurnInput(root, 'two', input).content[0].data, png, 'Deleting a session deleted another session asset')
-    const chatDir = path.join(root, '.Qings/chat/assets/linked')
+    const chatDir = path.join(root, 'chat/assets/linked')
     fs.symlinkSync(outside, chatDir, 'junction')
     await assert.rejects(chat.saveChatImageAssets(root, 'linked', [attachment]), /链接/)
     assert.throws(() => chat.resolveTurnInput(root, 'linked', input), /链接/)
@@ -69,13 +69,13 @@ async function main() {
     fs.unlinkSync(chatDir)
     await assert.rejects(chat.saveChatImageAssets(root, '../escape', [attachment]), /会话 ID/)
     const padded = Buffer.alloc(MAX_IMAGE_BYTES); Buffer.from(png, 'base64').copy(padded)
-    fs.writeFileSync(path.join(root, '.Qings/chat/assets/two/picture.png'), padded)
+    fs.writeFileSync(path.join(root, 'chat/assets/two/picture.png'), padded)
     reads = 0; fs.readSync = (...args) => { reads++; return original.readSync(...args) }
     assert.throws(() => chat.resolveTurnInput(root, 'two', { content: [block, block, block] }), /大小超限/)
     assert.equal(reads, 0, 'Aggregate oversized turn read bodies before rejection')
     fs.readSync = original.readSync
     const start = performance.now()
-    const encoded = readImageAsset(root, '.Qings/chat/assets/two/picture.png').data.toString('base64')
+    const encoded = readImageAsset(root, 'chat/assets/two/picture.png').data.toString('base64')
     console.log(JSON.stringify({ device: os.cpus()[0].model, sampleBytes: padded.length, encodedChars: encoded.length, readEncodeMs: +(performance.now() - start).toFixed(2) }))
     console.log('Verified early byte/dimension limits, guarded image paths, atomic background failures, session-scoped deletion, shared branch reads and bounded native encoding.')
   } finally { Object.assign(fs, original); fs.rmSync(root, { recursive: true, force: true }); fs.rmSync(outside, { recursive: true, force: true }) }

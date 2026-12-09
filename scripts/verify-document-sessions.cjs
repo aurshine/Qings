@@ -132,7 +132,7 @@ async function main() {
   const restored = readDocumentDraft(root, '/fiction/capacity.md')
   assert.equal(restored.content, content)
   assert.equal(restored.baseline, baseline)
-  const object = path.join(root, '.Qings/editor-drafts/objects', ref + '.txt')
+  const object = path.join(root, 'editor-drafts/objects', ref + '.txt')
   const mtime = fs.statSync(object).mtimeMs
   let baselineReads = 0
   const originalRead = fs.readFileSync
@@ -145,7 +145,7 @@ async function main() {
   assert.throws(() => saveDocumentDraft(root, '/fiction/capacity.md', { content: 'x'.repeat(MAX_MANUSCRIPT_BYTES + 1), digest: 'version', baseline: '' }), /32 MiB/)
   assert.equal(readDocumentDraft(root, '/fiction/capacity.md').content, 'last')
   const { getProjectVfs } = require('../src/main/project/project-vfs.ts')
-  const manuscriptPath = path.join(root, 'capacity.md')
+  const manuscriptPath = path.join(root, 'vfs/fiction/capacity.md')
   const vfs = await getProjectVfs(root)
   const address = '/fiction/capacity.md'
   await vfs.transaction(address, async tx => {

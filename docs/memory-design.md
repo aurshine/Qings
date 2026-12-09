@@ -4,7 +4,7 @@
 
 ## 资源与公开操作
 
-`src/main/project/memory-service.ts` 使用 `/memory` 挂载，实际文件在项目的 `.Qings/vfs/memory/`。目录声明与容量遵守 [VFS 设计](vfs-module-design.md)。主题列表从目录声明递归派生，单文件编辑以完整原文的 digest 做版本校验，正文修改保留原属性头。
+`src/main/project/memory-service.ts` 使用 `/memory` 挂载，实际文件在项目的 `vfs/memory/`。目录声明与容量遵守 [VFS 设计](vfs-module-design.md)。主题列表从目录声明递归派生，单文件编辑以完整原文的 digest 做版本校验，正文修改保留原属性头。
 
 | 入口 | 责任 |
 | --- | --- |

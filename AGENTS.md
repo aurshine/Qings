@@ -41,7 +41,7 @@ Qings is an AI-assisted desktop application for long-form fiction creation, buil
 - Use TypeScript, two-space indentation, single-quoted strings, and surrounding semicolon style; no formatter is configured. Use `PascalCase` for React components and their files, `useCamelCase` for hooks, `camelCase` for functions and variables, and `UPPER_SNAKE_CASE` for constants.
 - In UI changes, omit explanatory copy for controls and displayed values, including inline descriptions and hover tooltips, unless explicitly requested. Preserve necessary labels, accessibility names, and actionable status or error feedback.
 - Unless explicitly requested, do not maintain backward compatibility with earlier internal implementations, protocols, persistence formats, or structures. Prefer coherent current contracts to legacy shims. This does not authorize silent data loss, unsafe destructive operations, or corruption of existing project resources.
-- Preserve renderer URL validation, path containment, and trusted IPC handling. Use the existing `secretStore` abstraction for API keys and ChatGPT login credentials, backed by the project's plaintext `.Qings/.llm.yaml` by explicit user choice. Never store credentials in renderer storage or expose ChatGPT tokens through IPC.
+- Preserve renderer URL validation, path containment, and trusted IPC handling. Use the existing `secretStore` abstraction for API keys and ChatGPT login credentials, backed by the project root's plaintext `.llm.yaml` by explicit user choice. Never store credentials in renderer storage or expose ChatGPT tokens through IPC.
 - Never commit API keys, `.env*`, user projects, local databases, or generated `out/`, `dist/`, and `node_modules/` content.
 
 ## Documentation & Navigation

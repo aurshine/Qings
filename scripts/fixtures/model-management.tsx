@@ -372,7 +372,7 @@ export async function verifyModelManagement() {
   assert(details().querySelector('h3')?.textContent === 'Google' && document.querySelector('.aw-ai-service-button[aria-current="true"]')?.textContent?.includes('Google'), 'Switching providers did not update the adjacent details or selected row')
   openProvider('custom')
   openKey()
-  assert(!details().textContent?.includes('.Qings/.llm.yaml'), 'API key settings displayed a storage location reminder')
+  assert(!details().textContent?.includes('.llm.yaml'), 'API key settings displayed a storage location reminder')
   const keyInput = () => document.querySelector<HTMLInputElement>('.aw-key-input input')!
   assert(keyInput().value === '', 'Default reference replaced a saved key mask')
   click('读取'); await tick()

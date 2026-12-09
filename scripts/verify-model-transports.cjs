@@ -74,7 +74,7 @@ async function main() {
     assert.equal((await a.runtime.getAuth(a.model)).auth.apiKey, 'key-project-a')
     globalThis.__modelKeys.set(root, 'key-project-a')
     await assert.rejects(runtime.resolveClientConfig(root, { provider: 'fixture', model: 'unregistered', transport: { api: 'openai-responses', baseUrl } }), /未.*注册/)
-    const configFile = path.join(root, '.Qings/.llm.yaml')
+    const configFile = path.join(root, '.llm.yaml')
     const authoritative = fs.readFileSync(configFile, 'utf8')
     for (const config of [
       { baseUrl: 'file:///secret', models: [] }, { baseUrl: 'https://user:password@example.test', models: [] },
@@ -190,7 +190,7 @@ async function main() {
     assert.equal(settings.defaultModel, 'openai-completions')
     assert.equal(settings.aiTemperature, undefined)
     assert(!Object.hasOwn(runtime.readAISettings(root), 'aiTemperature'))
-    assert(!fs.existsSync(path.join(root, '.Qings/pi/sampling.json')), 'Saving model settings must not create a sampling file')
+    assert(!fs.existsSync(path.join(root, 'pi/sampling.json')), 'Saving model settings must not create a sampling file')
     assert(!JSON.stringify(settings).includes('key-project'))
     console.log('Verified native API transports, custom capacities and compaction, thinking effort payloads, title budget and deadlines, URL security, and credentials.')
   } finally {

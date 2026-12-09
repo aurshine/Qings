@@ -53,7 +53,14 @@ async function main() {
       const tools = [{ name: 'read', label: 'read', description: 'boundary fixture', parameters,
         execute: async () => {
           executes++
-          if (scenario === 'exception') throw new Error(`fixture execution failed: ${root}/.Qings/private.json\nno changes committed\napi_key=sk-fixture1234567890\nAuthorization: Bearer credential-value`)
+          if (scenario === 'exception') throw new Error([
+            `fixture execution failed: ${path.join(root, '.llm.yaml')}`,
+            `private session: '${path.join(root, 'pi', 'sessions', 'private session.jsonl')}'`,
+            `manuscript: ${root.replaceAll('\\', '/')}/vfs/fiction/chapter.md`,
+            'no changes committed',
+            'api_key=sk-fixture1234567890',
+            'Authorization: Bearer credential-value',
+          ].join('\n'))
           return runtime.projectToolResult(runtime.toolSuccess('read', id, { items: [{ kind: 'file', path: '/fiction/test.md', pagination: { offset: 1, limit: 2, total: 1, reached_end: true }, text: readBody }] }))
         } }]
       try {
@@ -97,7 +104,8 @@ async function main() {
         assert.equal(event.result.details.receipt.tool_name, name)
         if (scenario === 'exception') {
           assert.equal(JSON.stringify(reopened).includes(root), false)
-          assert.equal(event.result.details.receipt.data.includes('.Qings'), false)
+          assert.doesNotMatch(event.result.details.receipt.data, /\.llm\.yaml|private session\.jsonl|vfs[/\\]fiction/)
+          assert.match(event.result.details.receipt.data, /manuscript: \/fiction\/chapter\.md/)
           assert.match(event.result.details.receipt.data, /no changes committed/)
           assert.equal(JSON.stringify(reopened).includes('sk-fixture1234567890'), false)
           assert.equal(JSON.stringify(reopened).includes('credential-value'), false)

@@ -18,7 +18,7 @@ export function setApiKey(endpoint: string, key: string, root: string, url?: str
     })
     return { ok: true, encrypted: false }
   } catch {
-    return { ok: false, encrypted: false, error: 'API Key 保存失败，请检查密钥、环境变量与 .Qings/.llm.yaml 配置' }
+    return { ok: false, encrypted: false, error: 'API Key 保存失败，请检查密钥、环境变量与 .llm.yaml 配置' }
   }
 }
 

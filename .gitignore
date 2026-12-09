@@ -41,4 +41,14 @@ desktop.ini
 CODE_AUDIT.md
 
 # Local project data and credentials
+.llm.yaml
+/vfs/
+/pi/
+/chat/
+/commits/
+/turn-changes/
+/background/
+/editor-drafts/
+/ui-state.json
+/pi-token-usage.jsonl
 .Qings/

@@ -20,7 +20,7 @@ const { initializeToolRegistryConfiguration, createProjectTools } = require('../
 const { createReadTool } = require('../src/main/llm/tools/read.ts')
 const { searchProject } = require('../src/main/project/search/project-search-service.ts')
 const { getProjectWritingStatistics, releaseWritingStatistics } = require('../src/main/project/vfs-statistics.ts')
-const { initializeProjectCommits } = require('../src/main/project/project-commit.ts')
+const { commitProjectPlan, initializeProjectCommits } = require('../src/main/project/project-commit.ts')
 const { executeTool } = require('./resource-tool-fixture.cjs')
 
 const temp = fs.realpathSync(os.tmpdir())
@@ -51,7 +51,7 @@ async function verifyCore() {
   const renamed = directory + '/renamed.md'
   assert.equal((await createTreeEntry(root, '/fiction', 'nested', 'directory')).value.success, true)
   assert.equal((await createTreeEntry(root, directory, 'source.md', 'file')).value.success, true)
-  assert(!exists(root, 'nested/source.md'), 'Declaring a file must not physically create it')
+  assert(!exists(root, 'vfs/fiction/nested/source.md'), 'Declaring a file must not physically create it')
   assert.equal(await pool.exist('/fiction/nested2'), false)
   const bomHeader = '\uFEFF---\r\n# retained\r\na: x\r\n---\r\n'
   await changeResources(root, [source], tx => tx.edit(source, bomHeader + 'first\rsecond\n\n'))
@@ -61,14 +61,14 @@ async function verifyCore() {
   assert.equal((await pool.read(source, 10)).text, bomHeader)
   assert.equal((await pool.read(directory, 99, 1)).pagination, null)
   await changeResources(root, [source], tx => tx.content(source, 'first\nfirst'))
-  assert.equal(raw(root, 'nested/source.md'), bomHeader + 'first\nfirst')
+  assert.equal(raw(root, 'vfs/fiction/nested/source.md'), bomHeader + 'first\nfirst')
   await reject(() => changeResources(root, [source], tx => tx.patch(source, 'first', 'x')), 'MATCH_AMBIGUOUS')
   await reject(() => changeResources(root, [source], tx => tx.patch(source, 'absent', 'x')), 'MATCH_NOT_FOUND')
   await changeResources(root, [source], tx => tx.attribute(source, 'a.b', { x: [1, null] }))
   assert.deepEqual((await pool.query(source, tx => tx.snapshot(source))).attributes['a.b'], { x: [1, null] })
   const sample = { nested: ['true', '含"引号"与\\反斜杠\n换行', ''], count: 3, active: true, empty: null }
   await changeResources(root, [source], tx => tx.attribute(source, 'sample', sample))
-  const quoted = new Resource(raw(root, 'nested/source.md'))
+  const quoted = new Resource(raw(root, 'vfs/fiction/nested/source.md'))
   assert.match(quoted.attribution, /^\uFEFF---\r\n# retained\r\na: "x"\r\n/)
   assert.match(quoted.attribution, /- "true"\r\n/)
   assert.match(quoted.attribution, /- "含\\"引号\\"与\\\\反斜杠\\n换行"\r\n/)
@@ -82,35 +82,35 @@ async function verifyCore() {
   const invalid = new Resource('---\na: 1\na: 2\n---\ntext')
   assert.equal(invalid.attributionLength, 0)
   assert(invalid.properties().error)
-  const before = raw(root, 'nested/source.md')
+  const before = raw(root, 'vfs/fiction/nested/source.md')
   await reject(() => pool.transaction(source, tx => tx.move(source, copy), {
     async commit() { throw new Error('Injected save failure') },
   }), 'IO_ERROR')
   assert.equal(await pool.exist(copy), false)
   assert.equal((await pool.read(source)).text, before)
-  assert.equal(raw(root, 'nested/source.md'), before)
-  assert(!exists(root, 'nested/new.md'), 'A failed move must not create its target during preparation')
+  assert.equal(raw(root, 'vfs/fiction/nested/source.md'), before)
+  assert(!exists(root, 'vfs/fiction/nested/new.md'), 'A failed move must not create its target during preparation')
   await changeResources(root, [source], tx => tx.move(source, copy))
   assert.equal(await pool.exist(source), false)
-  assert.equal(raw(root, 'nested/source.md'), before)
-  fs.writeFileSync(path.join(root, 'nested/source.md'), 'undeclared old draft')
+  assert.equal(raw(root, 'vfs/fiction/nested/source.md'), before)
+  fs.writeFileSync(path.join(root, 'vfs/fiction/nested/source.md'), 'undeclared old draft')
   await changeResources(root, [copy], tx => tx.move(copy, source))
-  assert.equal(raw(root, 'nested/source.md'), before)
-  fs.writeFileSync(path.join(root, 'nested/new.md'), 'undeclared old copy')
+  assert.equal(raw(root, 'vfs/fiction/nested/source.md'), before)
+  fs.writeFileSync(path.join(root, 'vfs/fiction/nested/new.md'), 'undeclared old copy')
   await changeResources(root, [source], tx => tx.copy(source, copy))
-  assert.equal(raw(root, 'nested/new.md'), before)
+  assert.equal(raw(root, 'vfs/fiction/nested/new.md'), before)
   await reject(() => changeResources(root, [source], tx => tx.move(source, copy)), 'CONFLICT')
   assert.equal((await pool.read(source)).text, before)
   await changeResources(root, [source], tx => tx.move(source, renamed))
-  assert.equal(raw(root, 'nested/renamed.md'), before)
+  assert.equal(raw(root, 'vfs/fiction/nested/renamed.md'), before)
   const saved = await readManuscript(root, renamed)
   assert.deepEqual(await refreshManuscript(root, renamed, saved.digest), { status: 'unchanged' })
   assert.deepEqual((await pool.listDirectory(directory)).map(item => item.name), ['renamed.md', 'new.md'])
 
-  const disk = path.join(root, 'nested/renamed.md')
+  const disk = path.join(root, 'vfs/fiction/nested/renamed.md')
   const external = 'external revision'
   fs.writeFileSync(disk, bomHeader + external)
-  fs.writeFileSync(path.join(root, 'nested/unlisted.md'), external)
+  fs.writeFileSync(path.join(root, 'vfs/fiction/nested/unlisted.md'), external)
   assert.equal((await pool.read(renamed)).text, bomHeader + external)
   const refreshed = await refreshManuscript(root, renamed, saved.digest)
   assert.equal(refreshed.status, 'updated')
@@ -122,7 +122,7 @@ async function verifyCore() {
   await saveManuscript(root, renamed, 'rebased editor', refreshed.digest)
   assert.equal(fs.readFileSync(disk, 'utf8'), bomHeader + 'rebased editor')
 
-  const descriptor = path.join(root, 'nested/.directory.md')
+  const descriptor = path.join(root, 'vfs/fiction/nested/.directory.md')
   const reorder = names => fs.writeFileSync(descriptor, new Resource(fs.readFileSync(descriptor, 'utf8'))
     .withAttribute('children', names.map(name => ({ name, kind: 'file' })), directory))
   reorder(['new.md', 'unlisted.md'])
@@ -139,7 +139,7 @@ async function verifyCore() {
   assert.equal(fs.existsSync(disk), false)
   assert.equal((await pool.read(renamed)).text, '')
   assert.equal(fs.readFileSync(disk, 'utf8'), '')
-  const rootDescriptor = path.join(root, '.Qings/vfs/.directory.md')
+  const rootDescriptor = path.join(root, 'vfs/.directory.md')
   fs.unlinkSync(rootDescriptor)
   await reject(() => pool.listDirectory('/fiction'), 'INVALID_FORMAT')
   assert.equal(fs.existsSync(rootDescriptor), false, 'A missing root declaration must not be replaced by a blank file')
@@ -182,7 +182,7 @@ async function verifySearchDoesNotHoldWrites() {
   const second = '/fiction/second.md'
   for (const name of ['first.md', 'second.md']) {
     assert.equal((await createTreeEntry(root, '/fiction', name, 'file')).value.success, true)
-    fs.writeFileSync(path.join(root, name), 'needle')
+    fs.writeFileSync(path.join(root, 'vfs/fiction', name), 'needle')
   }
   const initial = await readManuscript(root, second)
   const post = Worker.prototype.postMessage
@@ -200,13 +200,13 @@ async function verifySearchDoesNotHoldWrites() {
     await Promise.race([save, new Promise((_, reject) => {
       timeout = setTimeout(() => reject(new Error('The search Worker blocked a manuscript save')), 5000)
     })])
-    assert.equal(raw(root, 'second.md'), 'updated')
+    assert.equal(raw(root, 'vfs/fiction/second.md'), 'updated')
     resume()
     resume = undefined
     assert.deepEqual((await search).results.map(item => item.path), [first, second], 'A search uses the captured committed text')
 
     assert.equal((await createTreeEntry(root, '/fiction', 'unreadable.md', 'file')).value.success, true)
-    fs.writeFileSync(path.join(root, 'unreadable.md'), Buffer.from([0xff]))
+    fs.writeFileSync(path.join(root, 'vfs/fiction/unreadable.md'), Buffer.from([0xff]))
     assert.deepEqual(await getProjectWritingStatistics(root, [second]), { total: 7, files: { [second]: 7 } })
   } finally {
     clearTimeout(timeout)
@@ -222,7 +222,10 @@ async function verifyProject() {
   const root = folder('project')
   const second = folder('other')
   fs.writeFileSync(path.join(root, 'unlisted.md'), 'needle unlisted')
+  fs.writeFileSync(path.join(root, 'chapter.md'), 'unmanaged original')
   const pool = await getProjectVfs(root)
+  assert(fs.existsSync(path.join(root, 'vfs/.directory.md')))
+  assert(!fs.existsSync(path.join(root, '.Qings')))
   assert.equal(await pool.exist('/fiction/unlisted.md'), false)
   assert.equal(await getProjectVfs(root), pool)
   assert.notEqual(await getProjectVfs(second), pool)
@@ -240,9 +243,10 @@ async function verifyProject() {
   const directoryRead = (await createReadTool(context).execute('read', { requests: [{ path: '/fiction', offset: 2, limit: 1 }] })).details.items[0]
   assert.equal(directoryRead.text, directoryRaw)
   assert.equal(directoryRead.pagination, null)
-  assert(!exists(root, 'chapter.md'))
+  assert(!exists(root, 'vfs/fiction/chapter.md'))
   const header = '---\n# keep\nrelated: /backstage/主线\nmarker: header-only\n---\n'
   await call('write', { path: chapter, mode: 'overwrite', content: header + 'one\r\nneedle' })
+  assert.equal(raw(root, 'chapter.md'), 'unmanaged original')
   const callForModel = async (name, args) => (await executeTool(tools.get(name), args)).content[0].text
   assert.match(await callForModel('edit', { path: chapter, old_text: 'absent', new_text: 'x' }),
     /MATCH_NOT_FOUND[\s\S]*当前原文中找不到 old_text[\s\S]*建议：用 read/)
@@ -263,7 +267,7 @@ async function verifyProject() {
   assert.equal(initial.content, 'one\r\nneedle')
   assert.equal(Object.hasOwn(initial, 'related'), false)
   await saveManuscript(root, chapter, 'one\r\nneedle text', initial.digest)
-  assert.equal(raw(root, 'chapter.md'), header + 'one\r\nneedle text')
+  assert.equal(raw(root, 'vfs/fiction/chapter.md'), header + 'one\r\nneedle text')
   await reject(() => saveManuscript(root, chapter, 'stale', initial.digest), 'CONFLICT')
   await Promise.all(['A', 'B', 'C'].map(content => call('write', { path: chapter, mode: 'append', content })))
   assert.match((await readManuscript(root, chapter)).content, /ABC$/)
@@ -279,7 +283,7 @@ async function verifyProject() {
     await tx.declare('/skill/example', 'directory')
     await tx.declare(skillPath, 'file')
   })
-  assert(!exists(root, '.Qings/vfs/skill/example/SKILL.md'))
+  assert(!exists(root, 'vfs/skill/example/SKILL.md'))
   assert(!(await ProjectSkillResources.load(root)).getSessionSkills().some(item => item.name === 'example'))
   await changeResources(root, [skillPath], tx => tx.edit(skillPath, '---\nname: example\ndescription: useful\nmetadata:\n  qings-enabled: 0\nlicense: [one, two]\n---\nneedle skill'))
   assert.equal((await ProjectSkillResources.load(root)).getSessionSkills().find(item => item.name === 'example').disableModelInvocation, false)
@@ -318,7 +322,7 @@ async function verifyProject() {
   await saveCreativeMemory(root, memory, memoryBody, (await readCreativeMemory(root, memory)).digest)
   assert.equal((await readCreativeMemory(root, memory)).content, memoryBody)
   assert.equal((await reopened.query(memory, tx => tx.snapshot(memory))).attributes.custom, undefined)
-  assert.equal(new Resource(raw(root, '.Qings/vfs/memory/memory.md')).content, memoryBody)
+  assert.equal(new Resource(raw(root, 'vfs/memory/memory.md')).content, memoryBody)
   await call('write', { path: memory, mode: 'overwrite', content: memoryBody })
   const rawMemory = await reopened.query(memory, tx => tx.snapshot(memory))
   assert.deepEqual(rawMemory.attributes.custom, { tags: ['one', 'two'] })
@@ -430,14 +434,22 @@ async function verifyRecovery() {
       await tx.edit(first, 'partly published')
       await tx.edit(second, 'publication fails')
     }), 'CONFLICT')
-    assert.equal(raw(root, 'first.md'), 'partly published')
+    assert.equal(raw(root, 'vfs/fiction/first.md'), 'partly published')
     await reject(() => pool.read(first), 'CONFLICT')
   } finally { fs.renameSync = rename }
   await initializeProjectCommits(root)
-  assert.equal(raw(root, 'first.md'), 'first baseline')
-  assert.equal(raw(root, 'second.md'), 'second baseline')
+  assert.equal(raw(root, 'vfs/fiction/first.md'), 'first baseline')
+  assert.equal(raw(root, 'vfs/fiction/second.md'), 'second baseline')
   assert.equal((await pool.read(first)).text, 'first baseline')
-  assert.deepEqual(fs.readdirSync(path.join(root, '.Qings/commits/pending')), [])
+  assert.deepEqual(fs.readdirSync(path.join(root, 'commits/pending')), [])
+  fs.writeFileSync(path.join(root, 'outside.md'), 'original')
+  for (const address of ['vfs:outside.md', 'vfs:vfs/outside.md', 'vfs:vfs/unknown/chapter.md', 'vfs:vfs/fiction/../../outside.md', '.llm.yaml']) {
+    assert.equal((await commitProjectPlan(root, [{ path: address, before: null, after: 'unexpected write' }])).status, 'invalid')
+  }
+  assert.equal(raw(root, 'outside.md'), 'original')
+  assert(!exists(root, 'vfs/outside.md'))
+  assert(!exists(root, 'vfs/unknown'))
+  assert(!exists(root, '.llm.yaml'))
   await releaseProjectVfs(root)
 }
 
@@ -476,16 +488,16 @@ async function verifyMovePublication() {
     await tx.declare(guard, 'file')
     await tx.edit(guard, 'original guard')
   })
-  fs.mkdirSync(path.join(root, 'to'))
-  fs.writeFileSync(path.join(root, 'to/.directory.md'), 'obsolete directory description')
-  fs.writeFileSync(path.join(root, 'to/chapter.md'), 'old chapter')
-  fs.writeFileSync(path.join(root, 'to/extra.md'), 'unlisted extra')
+  fs.mkdirSync(path.join(root, 'vfs/fiction/to'))
+  fs.writeFileSync(path.join(root, 'vfs/fiction/to/.directory.md'), 'obsolete directory description')
+  fs.writeFileSync(path.join(root, 'vfs/fiction/to/chapter.md'), 'old chapter')
+  fs.writeFileSync(path.join(root, 'vfs/fiction/to/extra.md'), 'unlisted extra')
   assert.equal(await pool.exist(to), false)
   const rename = fs.renameSync
   const failed = beginTurnChanges(root, 'failed-move')
   try {
     fs.renameSync = (file, target) => {
-      if (target === path.join(root, 'from-notes.md')) throw new Error('injected publication failure')
+      if (target === path.join(root, 'vfs/fiction/from-notes.md')) throw new Error('injected publication failure')
       return rename(file, target)
     }
     await reject(() => changeResources(root, [from, guard], async tx => {
@@ -495,15 +507,15 @@ async function verifyMovePublication() {
   } finally { fs.renameSync = rename }
   failed.finish('failed')
   assert.equal(getTurnChangeSummary(root, 'failed-move'), null)
-  assert.equal(raw(root, 'to/.directory.md'), 'obsolete directory description')
-  assert.equal(raw(root, 'to/chapter.md'), 'old chapter')
+  assert.equal(raw(root, 'vfs/fiction/to/.directory.md'), 'obsolete directory description')
+  assert.equal(raw(root, 'vfs/fiction/to/chapter.md'), 'old chapter')
   assert.equal(await pool.exist(source), true)
   assert.equal(await pool.exist(to), false)
   await reject(() => changeResources(root, [from], async tx => {
     await tx.move(from, to)
-    fs.writeFileSync(path.join(root, 'to/chapter.md'), 'external edit')
+    fs.writeFileSync(path.join(root, 'vfs/fiction/to/chapter.md'), 'external edit')
   }), 'CONFLICT')
-  assert.equal(raw(root, 'to/chapter.md'), 'external edit')
+  assert.equal(raw(root, 'vfs/fiction/to/chapter.md'), 'external edit')
   assert.equal(await pool.exist(source), true)
   assert.equal(await pool.exist(to), false)
   const turn = beginTurnChanges(root, 'directory-move')
@@ -525,15 +537,15 @@ async function verifyMovePublication() {
   assert.equal(await pool.exist(from), false)
   assert.equal(await pool.exist(to + '/extra.md'), false)
   assert.deepEqual((await projectTree(root, '/fiction')).map(item => item.path), [to, guard])
-  assert.equal(raw(root, 'to/extra.md'), 'unlisted extra')
+  assert.equal(raw(root, 'vfs/fiction/to/extra.md'), 'unlisted extra')
 
   await reject(() => revertTurnChanges(root, 'directory-move', source), 'CONFLICT')
-  fs.writeFileSync(path.join(root, 'to/chapter.md'), 'later external edit')
+  fs.writeFileSync(path.join(root, 'vfs/fiction/to/chapter.md'), 'later external edit')
   await reject(() => revertTurnChanges(root, 'directory-move'), 'CONFLICT')
-  assert.equal(raw(root, 'to/chapter.md'), 'later external edit')
-  assert.equal(raw(root, 'from-notes.md'), 'updated sibling', 'A conflict blocks the whole reversal')
+  assert.equal(raw(root, 'vfs/fiction/to/chapter.md'), 'later external edit')
+  assert.equal(raw(root, 'vfs/fiction/from-notes.md'), 'updated sibling', 'A conflict blocks the whole reversal')
   assert.deepEqual(getTurnChangeSummary(root, 'directory-move').files, reviewed)
-  fs.writeFileSync(path.join(root, 'to/chapter.md'), 'new chapter')
+  fs.writeFileSync(path.join(root, 'vfs/fiction/to/chapter.md'), 'new chapter')
 
   saveDocumentDraft(root, destination, { content: 'later draft', digest: 'draft', baseline: 'new chapter' })
   await reject(() => revertTurnChanges(root, 'directory-move', destination), 'CONFLICT')
@@ -545,23 +557,23 @@ async function verifyMovePublication() {
   assert.deepEqual(single.notifications[0].resourceIds, [destination, to])
   assert.equal(await pool.exist(destination), false)
   assert.equal(await pool.exist(to), true)
-  assert.equal(raw(root, 'to/chapter.md'), 'new chapter', 'Undeclaring a resource retains its file on disk')
-  assert.equal(raw(root, 'from-notes.md'), 'updated sibling')
+  assert.equal(raw(root, 'vfs/fiction/to/chapter.md'), 'new chapter', 'Undeclaring a resource retains its file on disk')
+  assert.equal(raw(root, 'vfs/fiction/from-notes.md'), 'updated sibling')
 
   try {
     fs.renameSync = (file, target) => {
-      if (target === path.join(root, 'from-notes.md')) throw new Error('injected revert publication failure')
+      if (target === path.join(root, 'vfs/fiction/from-notes.md')) throw new Error('injected revert publication failure')
       return rename(file, target)
     }
     await reject(() => revertTurnChanges(root, 'directory-move'), 'IO_ERROR')
   } finally { fs.renameSync = rename }
   assert.deepEqual(getTurnChangeSummary(root, 'directory-move'), single.summary)
   assert.deepEqual((await projectTree(root, '/fiction')).map(item => item.path), [to, guard])
-  assert.equal(raw(root, 'from-notes.md'), 'updated sibling')
+  assert.equal(raw(root, 'vfs/fiction/from-notes.md'), 'updated sibling')
 
   const all = await revertTurnChanges(root, 'directory-move')
   assert.ok(all.summary.files.every(file => file.reverted))
-  assert.equal(raw(root, 'from-notes.md'), 'original guard')
+  assert.equal(raw(root, 'vfs/fiction/from-notes.md'), 'original guard')
   assert.equal(await pool.exist(to), false)
   assert.equal((await pool.read(source)).text, 'new chapter')
   assert.deepEqual((await projectTree(root, '/fiction')).map(item => item.path), [from, guard])
@@ -583,13 +595,13 @@ async function verifyRevertDetachedFile() {
   await changeResources(root, [file], tx => tx.edit(file, 'intermediate'), { onFilesCommitted: turn.record })
   await changeResources(root, [file], tx => tx.delete(file), { onFilesCommitted: turn.record })
   turn.finish('completed')
-  assert.equal(raw(root, 'scene.md'), 'intermediate')
-  fs.writeFileSync(path.join(root, 'scene.md'), 'unrelated external edit to detached file')
+  assert.equal(raw(root, 'vfs/fiction/scene.md'), 'intermediate')
+  fs.writeFileSync(path.join(root, 'vfs/fiction/scene.md'), 'unrelated external edit to detached file')
   await reject(() => revertTurnChanges(root, 'edited-then-deleted', file), 'CONFLICT')
-  fs.writeFileSync(path.join(root, 'scene.md'), 'intermediate')
+  fs.writeFileSync(path.join(root, 'vfs/fiction/scene.md'), 'intermediate')
   const result = await revertTurnChanges(root, 'edited-then-deleted', file)
   assert.equal(result.summary.files.find(entry => entry.path === directory).reverted, true)
-  assert.equal(raw(root, 'scene.md'), 'original')
+  assert.equal(raw(root, 'vfs/fiction/scene.md'), 'original')
   assert.equal((await readManuscript(root, file)).content, 'original')
 
   const interleaved = beginTurnChanges(root, 'interleaved-edit')
@@ -598,7 +610,7 @@ async function verifyRevertDetachedFile() {
   await changeResources(root, [file], tx => tx.edit(file, 'agent second edit'), { onFilesCommitted: interleaved.record })
   interleaved.finish('completed')
   await reject(() => revertTurnChanges(root, 'interleaved-edit', file), 'CONFLICT')
-  assert.equal(raw(root, 'scene.md'), 'agent second edit')
+  assert.equal(raw(root, 'vfs/fiction/scene.md'), 'agent second edit')
 
   const prologue = '/fiction/prologue.md'
   const newFile = '/fiction/new.md'
@@ -619,9 +631,9 @@ async function verifyRevertDetachedFile() {
   const directoryOnly = await revertTurnChanges(root, 'restore-order', directory)
   assert.deepEqual(directoryOnly.summary.files.filter(entry => !entry.reverted).map(entry => entry.path), [prologue])
   assert.deepEqual((await projectTree(root, '/fiction')).map(item => item.path), [prologue, file])
-  assert.equal(raw(root, 'prologue.md'), 'edited prologue')
+  assert.equal(raw(root, 'vfs/fiction/prologue.md'), 'edited prologue')
   await revertTurnChanges(root, 'restore-order', prologue)
-  assert.equal(raw(root, 'prologue.md'), 'original prologue')
+  assert.equal(raw(root, 'vfs/fiction/prologue.md'), 'original prologue')
   await releaseProjectVfs(root)
 }
 

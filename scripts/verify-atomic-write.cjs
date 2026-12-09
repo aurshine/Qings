@@ -59,7 +59,7 @@ async function main() {
     await createTreeEntry(root, '/backstage', '企划.md', 'file')
     const before = (await saveManuscript(root, address, oldContent, (await readManuscript(root, address)).digest)).value
     if (process.platform === 'win32') {
-      const diskPath = path.join(root, '.Qings', 'vfs', address)
+      const diskPath = path.join(root, 'vfs', address)
       const oldBytes = fs.readFileSync(diskPath)
       const kernel = require('koffi').load('kernel32.dll')
       const open = kernel.func('intptr_t __stdcall CreateFileW(str16, uint32_t, uint32_t, void *, uint32_t, uint32_t, void *)')

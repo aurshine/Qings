@@ -4,13 +4,15 @@ VFS 管理项目内已声明的 Markdown 资源。`.directory.md` 的 `children`
 
 ## 挂载与格式
 
+应用直接在项目根保存配置、会话、恢复记录等应用状态。项目资源统一存放在同级的 `vfs/`，四个虚拟分区与同名的磁盘子目录一一对应。项目打开只读取当前布局。
+
 | 虚拟地址 | 项目内挂载位置 | 领域约束 |
 | --- | --- | --- |
-| `/` | `.Qings/vfs/` | `.directory.md` 固定声明下列四个分区 |
-| `/fiction` | 项目根 | 文稿和目录 |
-| `/backstage` | `.Qings/vfs/backstage/` | 企划文件与可写目录可以按任意层级组织 |
-| `/skill` | `.Qings/vfs/skill/` | 项目 Skill 定义及参考 Markdown |
-| `/memory` | `.Qings/vfs/memory/` | 常驻简报和按需查询的资料，可用目录组织 |
+| `/` | `vfs/` | `.directory.md` 固定声明下列四个分区 |
+| `/fiction` | `vfs/fiction/` | 文稿和目录 |
+| `/backstage` | `vfs/backstage/` | 企划文件与可写目录可以按任意层级组织 |
+| `/skill` | `vfs/skill/` | 项目 Skill 定义及参考 Markdown |
+| `/memory` | `vfs/memory/` | 常驻简报和按需查询的资料，可用目录组织 |
 
 每个目录的资源原文存为 `.directory.md`，可在 YAML 属性头后写 Markdown 正文。没有属性时可直接写正文。省略 `children` 表示空目录，虚拟根仍须声明四个固定分区。文件子项以小写 `.md` 结尾。以下示例将 `第一章.md` 放在当前目录的首位，并附上卷简介。
 
