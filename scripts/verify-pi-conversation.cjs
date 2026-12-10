@@ -287,8 +287,8 @@ async function main() {
     const initial = lastPrompt()
     for (const value of ['Project first', 'Memory first', 'Catalog first']) assert.ok(initial.includes(value), value)
     assert.deepEqual(Array.from(initial.matchAll(/^## (.+)$/gm), match => match[1]), [
-      '身份与目标', '作品资源', '任务理解与资料获取', '幕后企划', '正文创作与修订',
-      'Skill', '长期记忆', '交付约定', '当前项目记忆',
+      '身份与目标', '作品资源', '虚拟文件系统', '工作方式', '创作视野',
+      'Skill', '长期记忆', '当前项目记忆',
     ])
     assert.match(initial, /^## Skill\n\n<skills>\n[\s\S]*?\n<available_skills>[\s\S]*?\n<\/skills>\n\n## 长期记忆$/m)
     assert.match(initial, /\n## 当前项目记忆\n\n<project_memory>\nMemory first\n<\/project_memory>$/)
