@@ -6,6 +6,11 @@ import type { AiToolExecutionContext } from './tool-context'
 export const resourceScopes = { fiction: 'workspace', backstage: 'plot', skill: 'skills', memory: 'memory' } as const
 export const RESOURCE_PATH_DESCRIPTION = '目标资源的绝对虚拟路径（以 / 开头，/ 表示根目录）。'
 
+export function parseReadTarget(requestedPath: string) {
+  const requireDirectory = requestedPath !== '/' && requestedPath.endsWith('/') && !requestedPath.endsWith('//')
+  return { path: requireDirectory ? requestedPath.slice(0, -1) : requestedPath, requireDirectory }
+}
+
 export function accessVfs(context: AiToolExecutionContext, path: string, operation: 'read' | 'write') {
   segments(path)
   const root = context.rootPath

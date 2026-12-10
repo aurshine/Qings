@@ -4,7 +4,7 @@
 
 ## 项目搜索接口
 
-`src/main/project/search/project-search-service.ts` 提供 `searchProject(root, authorization, input, options?)`。授权包含分区集合和可选文稿范围。`input` 含 `path`、`query` 和可选 `offset`、`limit`。查询路径可以是文件、目录或 `/`。根查询匹配根目录正文并遍历可访问的分区。路径匹配按完整路径段，获准访问记忆分区时可查询 `/memory/memory.md`。
+`src/main/project/search/project-search-service.ts` 提供 `searchProject(root, authorization, input, options?)`。授权包含分区集合和可选文稿范围。`input` 含 `path`、`query` 和可选 `offset`、`limit`。查询路径可以是文件、目录或 `/`。调用方可通过 `requireDirectory` 要求目标声明为目录，搜索在采集正文前校验类型。根查询匹配根目录正文并遍历可访问的分区。路径匹配按完整路径段，获准访问记忆分区时可查询 `/memory/memory.md`。
 
 `src/shared/search.ts` 定义请求、结果和正则编译规则。`query` 是 JavaScript Unicode 正则源码，使用 `u` 标志，区分大小写。搜索逐行匹配已保存的 Markdown 正文，先匹配当前目录的正文，再按声明顺序递归匹配其成员。一行命中一次，返回资源的绝对虚拟地址 `path`、正文的 1 基 `line` 和无行尾分隔符的 `text`。目录命中使用目录自身的地址，例如 `/backstage/主线`。`offset` 默认 1，`limit` 默认 50，负数收集后续全部命中。
 

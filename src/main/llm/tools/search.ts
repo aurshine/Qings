@@ -3,7 +3,7 @@ import type { ToolDefinition } from '@earendil-works/pi-coding-agent'
 import { searchProject } from '../../project/search/project-search-service'
 import type { AiToolExecutionContext } from './common/tool-context'
 import { prepareToolInput } from './common/tool-preflight'
-import { accessVfs, RESOURCE_PATH_DESCRIPTION, resourceScopes } from './common/vfs-access'
+import { accessVfs, parseReadTarget, RESOURCE_PATH_DESCRIPTION, resourceScopes } from './common/vfs-access'
 import { resourceResult } from './common/resource-result'
 import { renderToolDescription } from './common/tool-description-loader'
 
@@ -17,9 +17,11 @@ export function createResourceSearchTool(bound: AiToolExecutionContext): ToolDef
   return { name: 'search', label: 'search', description: renderToolDescription('search'), parameters: searchSchema,
     async execute(_id, args, signal) {
       const { context, input } = prepareToolInput(bound, searchSchema, args, signal)
-      const { root, allowed } = accessVfs(context, input.path, 'read')
+      const { path, requireDirectory } = parseReadTarget(input.path)
+      const { root, allowed } = accessVfs(context, path, 'read')
       const partitions = allowed.filter(partition => !context.resourceSearchScopes || context.resourceSearchScopes.includes(resourceScopes[partition]))
-      const response = await searchProject(root, { partitions, fictionPaths: context.workspaceReadPaths }, input, { signal: context.signal })
+      const response = await searchProject(root, { partitions, fictionPaths: context.workspaceReadPaths },
+        { ...input, path }, { signal: context.signal, requireDirectory })
       return resourceResult({ ...response })
     },
   }

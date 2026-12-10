@@ -1,9 +1,9 @@
 import { Type, type TObject } from 'typebox'
 import type { ToolDefinition } from '@earendil-works/pi-coding-agent'
-import { childPath, formatAttribute, isWithinMount, VfsError } from '../../project/vfs'
+import { childPath, formatAttribute, isWithinMount, PARTITIONS, VfsError } from '../../project/vfs'
 import type { AiToolExecutionContext } from './common/tool-context'
 import { prepareToolInput } from './common/tool-preflight'
-import { accessVfs, RESOURCE_PATH_DESCRIPTION } from './common/vfs-access'
+import { accessVfs, parseReadTarget, RESOURCE_PATH_DESCRIPTION } from './common/vfs-access'
 import { resourceResult } from './common/resource-result'
 import { renderToolDescription } from './common/tool-description-loader'
 
@@ -20,8 +20,9 @@ export function createReadTool(bound: AiToolExecutionContext): ToolDefinition<TO
     async execute(_id, args, signal) {
       const { input, context } = prepareToolInput(bound, readSchema, args, signal)
       const items = []
-      for (const [index, { path, offset, limit }] of input.requests.entries()) {
+      for (const [index, { path: requestedPath, offset, limit }] of input.requests.entries()) {
         context.signal?.throwIfAborted()
+        const { path, requireDirectory } = parseReadTarget(requestedPath)
         let validPath: string | undefined
         try {
           const access = accessVfs(context, path, 'read')
@@ -31,14 +32,19 @@ export function createReadTool(bound: AiToolExecutionContext): ToolDefinition<TO
           if (restricted && !restricted.some(address => isWithinMount(address, path))) {
             throw new VfsError('UNSUPPORTED', '资源不在授权的阅读范围内', path)
           }
-          if ((path === '/' && access.allowed.length < 4) || restricted) {
-            const directory = await pool.query(path, tx => tx.snapshot(path), context.signal)
+          const filterChildren = (path === '/' && access.allowed.length < PARTITIONS.length) || restricted !== undefined
+          if (requireDirectory || filterChildren) {
+            const directory = await pool.query(path, tx => tx.snapshot(path, requireDirectory), context.signal)
             if (directory.kind === 'directory') {
-              const children = directory.children.filter(child => {
-                const address = childPath(path, child.name)
-                return restricted ? restricted.some(item => isWithinMount(item, address)) : access.allowed.some(item => item === child.name)
-              })
-              items.push({ path, kind: directory.kind, text: formatAttribute(directory.raw, path, 'children', children.map(child => ({ ...child }))), pagination: null, diagnostics: directory.diagnostics })
+              let text = directory.raw
+              if (filterChildren) {
+                const children = directory.children.filter(child => {
+                  const address = childPath(path, child.name)
+                  return restricted ? restricted.some(item => isWithinMount(item, address)) : access.allowed.some(item => item === child.name)
+                })
+                text = formatAttribute(text, path, 'children', children.map(child => ({ ...child })))
+              }
+              items.push({ path, kind: directory.kind, text, pagination: null, diagnostics: directory.diagnostics })
               continue
             }
           }

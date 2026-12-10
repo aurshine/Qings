@@ -8,14 +8,14 @@ const SEARCH_TIMEOUT_MS = 30_000
 interface ActiveSearch { controller: AbortController; done: Promise<void> }
 const activeSearches = new Map<string, Set<ActiveSearch>>()
 interface SearchAuthorization { partitions: SearchPartition[]; fictionPaths?: readonly string[] }
-interface SearchOptions { signal?: AbortSignal; skipTargetBody?: boolean }
+interface SearchOptions { signal?: AbortSignal; skipTargetBody?: boolean; requireDirectory?: boolean }
 
 export function searchLiteralResourceText(root: string, partition: SearchPartition, text: string): Promise<SearchResponse> {
   const query = text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   return searchProject(root, { partitions: [partition] }, { path: '/' + partition, query, limit: -1 }, { skipTargetBody: true })
 }
 
-export async function searchProject(root: string, auth: SearchAuthorization, input: SearchInput, { signal, skipTargetBody = false }: SearchOptions = {}): Promise<SearchResponse> {
+export async function searchProject(root: string, auth: SearchAuthorization, input: SearchInput, { signal, skipTargetBody = false, requireDirectory = false }: SearchOptions = {}): Promise<SearchResponse> {
   try { compileSearchQuery(input.query) }
   catch (error) {
     const detail = error instanceof Error ? error.message : 'query 的正则表达式无效'
@@ -50,7 +50,7 @@ export async function searchProject(root: string, auth: SearchAuthorization, inp
         combined.throwIfAborted()
         if (partitionOf(address) === 'fiction' && auth.fictionPaths && !inReadScope(address, auth.fictionPaths)) return
         let item: Snapshot
-        try { item = await tx.snapshot(address) }
+        try { item = await tx.snapshot(address, target && requireDirectory) }
         catch (error) {
           if (target || combined.aborted) throw error
           errors.push({ path: address, code: error instanceof VfsError ? error.code : 'IO_ERROR', message: error instanceof VfsError ? error.message : '无法读取资源' })

@@ -32,7 +32,7 @@ type Options = { signal?: AbortSignal; commit?: (changes: readonly Change[], vie
 
 export interface ResourceTransaction {
   exist(path: string): Promise<boolean>
-  snapshot(path: string): Promise<Snapshot>
+  snapshot(path: string, requireDirectory?: boolean): Promise<Snapshot>
   peek(path: string): Promise<Snapshot | null>
   storedFile(path: string, kind: ResourceKind): Promise<{ physicalPath: string; raw: string | null }>
   walk(path: string): AsyncIterable<Snapshot>
@@ -257,9 +257,12 @@ class Session implements ResourceTransaction {
     return kind
   }
 
-  private async required(path: string, creating = false): Promise<Entry> {
+  private async required(path: string, { creating = false, requireDirectory = false } = {}): Promise<Entry> {
     const kind = await this.kind(path, !creating)
     if (!kind) throw new VfsError('NOT_FOUND', '资源未声明', path)
+    if (requireDirectory && kind !== 'directory') {
+      throw new VfsError('INVALID_PATH', '目标是文件，预期为目录', path)
+    }
     // A new declaration's existing disk text belongs to the commit baseline only.
     return creating ? this.entry(path, kind, '') : this.load(path, kind)
   }
@@ -272,8 +275,8 @@ class Session implements ResourceTransaction {
     return Array.from(children.values(), child => ({ ...child }))
   }
 
-  async snapshot(path: string): Promise<Snapshot> {
-    return this.project(path, await this.required(path))
+  async snapshot(path: string, requireDirectory?: boolean): Promise<Snapshot> {
+    return this.project(path, await this.required(path, { requireDirectory }))
   }
 
   async peek(path: string): Promise<Snapshot | null> {
@@ -343,7 +346,7 @@ class Session implements ResourceTransaction {
   }
 
   private async change(path: string, edit: (resource: Resource) => string, creating = false): Promise<void> {
-    const { kind, resource, children } = await this.required(path, creating)
+    const { kind, resource, children } = await this.required(path, { creating })
     const raw = edit(resource)
     if (typeof raw !== 'string' || Buffer.from(raw).toString('utf8') !== raw) {
       throw new VfsError('INVALID_FORMAT', '资源需要有效的 UTF-8 文本', path)

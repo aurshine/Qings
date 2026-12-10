@@ -301,6 +301,22 @@ async function verifyProject() {
   const directoryRead = (await createReadTool(context).execute('read', { requests: [{ path: '/fiction', offset: 2, limit: 1 }] })).details.items[0]
   assert.equal(directoryRead.text, directoryRaw)
   assert.equal(directoryRead.pagination, null)
+  const slashRead = await call('read', { requests: [
+    { path: '/fiction/', offset: 2, limit: 1 },
+    { path: `${chapter}/` },
+    { path: '/fiction//chapter.md' },
+    { path: '/fiction//' },
+    { path: '//' },
+  ] })
+  const slashReads = slashRead.details.receipt.data.items
+  assert.deepEqual(slashReads[0], directoryRead)
+  assert.equal(slashReads[1].code, 'INVALID_PATH')
+  assert.match(slashReads[1].error, /预期为目录/)
+  assert.match(slashRead.content[0].text, /<resource path="\/fiction">/)
+  for (const item of slashReads.slice(2)) {
+    assert.equal(item.code, 'INVALID_PATH')
+    assert.equal(item.error, '虚拟路径包含非法名称')
+  }
   assert(!exists(root, 'vfs/fiction/chapter.md'))
   const header = '---\n# keep\nrelated: /backstage/主线\nmarker: header-only\n---\n'
   await call('write', { path: chapter, mode: 'overwrite', content: header + 'one\r\nneedle' })
@@ -414,6 +430,17 @@ async function verifyProject() {
   assert.deepEqual(recursivePage.hits, [directoryHit])
   assert.deepEqual(recursivePage.pagination, { total: 3, offset: 3, limit: 1, reached_end: true })
   assert.deepEqual((await call('search', { path: directory, query: 'fact\\.md' })).details.receipt.data.hits, [])
+  const query = '本卷|needle text'
+  const fictionSearch = (await call('search', { path: '/fiction', query })).details.receipt.data
+  const slashSearch = await call('search', { path: '/fiction/', query })
+  assert.equal(slashSearch.details.receipt.data.path, '/fiction')
+  assert.deepEqual(slashSearch.details.receipt.data, fictionSearch)
+  assert.deepEqual(fictionSearch.hits.map(hit => hit.path), ['/fiction', chapter])
+  assert.match(slashSearch.content[0].text, /<resource path="\/fiction">/)
+  assert.match(await callForModel('search', { path: `${chapter}/`, query }), /INVALID_PATH[\s\S]*目标是文件，预期为目录/)
+  for (const path of ['/fiction//chapter.md', '/fiction//', '//']) {
+    assert.match(await callForModel('search', { path, query }), /INVALID_PATH[\s\S]*虚拟路径包含非法名称/)
+  }
 
   const restrictedSearch = { partitions: ['fiction'], fictionPaths: [chapter] }
   assert.deepEqual((await searchProject(root, restrictedSearch, { path: '/', query: '本卷' })).hits, [{ ...directoryHit, path: '/fiction' }])
@@ -425,11 +452,22 @@ async function verifyProject() {
   assert.deepEqual(rootHits.map(({ path, line }) => [path, line]), [['/', 1]])
   await reject(() => searchProject(root, { partitions: [] }, { path: '/', query: '项目根目录概览' }), 'UNSUPPORTED')
 
-  const restricted = createReadTool({ rootPath: root, resourceAccess: { workspace: 'read' }, workspaceReadPaths: [chapter] })
-  const reads = (await restricted.execute('read', { requests: [{ path: '/' }, { path: chapter, offset: 2 }, { path: '/memory' }] })).details.items
+  const restrictedContext = { rootPath: root, resourceAccess: { workspace: 'read' }, workspaceReadPaths: [chapter] }
+  const [scopedSearch] = createProjectTools(restrictedContext, ['search'])
+  const scopedResult = await scopedSearch.execute('search', { path: '/fiction/', query })
+  assert.deepEqual(scopedResult.details.receipt.data, fictionSearch)
+  await assert.rejects(() => scopedSearch.execute('search', { path: '/fiction/unlisted.md/', query }), /\[UNSUPPORTED\]/)
+  const restricted = createReadTool(restrictedContext)
+  const reads = (await restricted.execute('read', { requests: [
+    { path: '/' }, { path: chapter, offset: 2 }, { path: '/memory/' }, { path: '/fiction/' }, { path: `${chapter}/` },
+  ] })).details.items
   assert.deepEqual(new Resource(reads[0].text).properties().attributes.children, [{ name: 'fiction', kind: 'directory' }])
   assert.equal(reads[1].pagination.offset, 2)
   assert.equal(reads[2].code, 'UNSUPPORTED')
+  assert.equal(reads[3].path, '/fiction')
+  assert.deepEqual(new Resource(reads[3].text).properties().attributes.children, [{ name: 'chapter.md', kind: 'file' }])
+  assert.equal(reads[4].code, 'INVALID_PATH')
+  assert.match(reads[4].error, /预期为目录/)
   const turn = beginTurnChanges(root, 'turn1')
   const secondTurn = beginTurnChanges(root, 'turn2')
   assert.throws(() => clearTurnChanges(root), /运行中的 AI 任务/)
