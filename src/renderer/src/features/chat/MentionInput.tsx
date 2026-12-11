@@ -9,7 +9,7 @@ import Mention from '@tiptap/extension-mention';
 import HardBreak from '@tiptap/extension-hard-break';
 import Placeholder from '@tiptap/extension-placeholder';
 import { UndoRedo } from '@tiptap/extensions/undo-redo';
-import { ChevronRight, File, Folder, Loader2, Paperclip, Send, Square, X } from 'lucide-react';
+import { ArrowUp, ChevronRight, File, Folder, Loader2, Paperclip, Square, X } from 'lucide-react';
 import type { ChatImageAttachment, SelectedTextContext } from '../../global';
 import type { ChatBodyPart } from '../../../../shared/app-contracts';
 import { chatImageLabel, nameNewChatImages } from '../../../../shared/chat-image-references';
@@ -42,6 +42,7 @@ interface MentionInputProps {
   draftImages?: ChatImageAttachment[];
   draftBodyParts?: ChatBodyPart[];
   controls?: React.ReactNode;
+  footer?: React.ReactNode;
   onSend: (payload: ChatComposerSubmission) => void;
   onAbort?: () => void;
 }
@@ -178,6 +179,7 @@ export const MentionInput: React.FC<MentionInputProps> = ({
   draftImages,
   draftBodyParts,
   controls,
+  footer,
   onSend,
   onAbort,
 }) => {
@@ -289,7 +291,7 @@ export const MentionInput: React.FC<MentionInputProps> = ({
         context.doc.type.schema.nodeFromJSON(textToDocument(text)).content,
       ),
       attributes: {
-        class: 'mention-input min-h-[64px] max-h-56 overflow-y-auto px-4 pb-2 pt-3 text-sm leading-6 outline-none',
+        class: 'mention-input',
         'aria-label': '输入对话内容',
         'aria-multiline': 'true',
         'aria-keyshortcuts': 'Control+Enter',
@@ -522,7 +524,7 @@ export const MentionInput: React.FC<MentionInputProps> = ({
         </div>
       )}
 
-        <div className="chat-composer-surface min-w-0 rounded-2xl border border-[var(--aw-border)] transition-shadow focus-within:border-accent/50 focus-within:ring-2 focus-within:ring-accent/10">
+        <div className="chat-composer-surface">
           {pendingImages.length > 0 && (
             <div className="chat-image-attachments flex gap-4 overflow-x-auto border-b px-4 pb-3 pt-4" style={{ borderColor: 'var(--aw-border)' }}>
               {pendingImages.map(image => (
@@ -572,16 +574,16 @@ export const MentionInput: React.FC<MentionInputProps> = ({
                 type="button"
                 onClick={isStreaming ? onAbort : send}
                 disabled={!isStreaming && (disabled || isReadingImages || (!hasText && pendingImages.length === 0))}
-                className={`chat-composer-submit flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-on-accent transition-all disabled:cursor-not-allowed ${
-                  isStreaming ? 'bg-danger hover:bg-danger' : 'bg-accent hover:bg-accent active:scale-95'
-                }`}
+                className="chat-composer-submit"
+                data-streaming={isStreaming || undefined}
                 aria-label={isStreaming ? '停止生成' : '发送消息'}
               >
-                {isStreaming ? <Square size={13} fill="currentColor" aria-hidden="true" /> : <Send size={18} aria-hidden="true" />}
+                {isStreaming ? <Square size={12} fill="currentColor" aria-hidden="true" /> : <ArrowUp size={18} aria-hidden="true" />}
               </Button>
             </div>
           </div>
         </div>
+        {footer}
       </div>
       <ChatImagePreview image={preview} onClose={() => setPreview(undefined)} />
       </div>

@@ -29,7 +29,6 @@ import { ChatUsage } from './ChatUsage';
 import { DropdownSelect } from '../../components/ui/DropdownSelect';
 import { useChatSessionList } from './useChatSessionList';
 
-const outputRateFormat = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 });
 
 export interface ChatDialogProps {
   rootPath: string | null;
@@ -66,6 +65,8 @@ export const ChatDialog: React.FC<ChatDialogProps> = ({
   const { session, sessionRef, setSession, startSession } = sessionState;
   const { isStreaming, sessionTokenUsage, beginRequest, finishRequest, isCurrentRequest, adoptRequestId, stopRequest } = useChatStream(rootPath, sessionState);
   const { modelOptions, activeModelSelection, activeModelKey, modelsLoading, handleModelChange } = useChatModel(appSettings, rootPath);
+  const contextMatchesModel = !session.contextModel || (session.contextModel.provider === activeModelSelection?.provider
+    && session.contextModel.model === activeModelSelection.model);
   const [draftText, setDraftText] = useState('');
   const [draftImages, setDraftImages] = useState<ChatImageAttachment[]>([]);
   const [draftBodyParts, setDraftBodyParts] = useState<ChatBodyPart[]>();
@@ -381,7 +382,6 @@ export const ChatDialog: React.FC<ChatDialogProps> = ({
     : session.runStatus && session.runStatus !== 'idle'
       ? { completed: '已完成', incomplete: '部分完成 · Skill 未完成', failed: '失败', stopped: '已停止', interrupted: '上次运行中断' }[session.runStatus]
       : undefined;
-  const rate = session.outputTokensPerSecond;
   return (
     <div className="chat-workspace flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden text-sm" data-variant={variant}>
       <header className="chat-header">
@@ -394,14 +394,10 @@ export const ChatDialog: React.FC<ChatDialogProps> = ({
                 : <h2 className="truncate text-sm font-semibold">{session.title}</h2>}
               {!isSidebar && <IconButton label="修改当前会话标题" type="button" className="chat-header-action chat-rename-title" disabled={!session.id} onClick={() => setRenameTitleOpen(true)}><Pencil size={13} /></IconButton>}
             </div>
-            {(runStatusText || rate !== undefined) && <div className="chat-run-status mt-0.5 text-xs aw-text-muted" role="status">
-              {runStatusText && <span>任务：{runStatusText}</span>}
-              {rate !== undefined && <span className="chat-output-rate">平均输出 {rate < 0.1 ? '<0.1' : outputRateFormat.format(rate)} tok/s</span>}
-            </div>}
+            {runStatusText && <div className="chat-run-status mt-0.5 text-xs aw-text-muted" role="status">任务：{runStatusText}</div>}
           </div>
         </div>
         <div className="chat-header-actions">
-          <ChatUsage usage={sessionTokenUsage} contextTokens={session.contextTokens} contextBreakdown={session.contextBreakdown} contextWindow={activeModelSelection?.contextWindow} scope={`${rootPath}:${session.id}:${activeModelKey}`} />
           {isSidebar
             ? <IconButton label="新建会话" type="button" disabled={!rootPath || isStreaming || branchBusy} onClick={() => void handleNewSession()} className="chat-header-action"><Plus size={16} aria-hidden="true" /></IconButton>
             : <IconButton label="删除当前会话" className="chat-header-action chat-delete-session" disabled={!session.id || branchBusy || isStreaming} onClick={handleDeleteSession}><Trash2 size={15} /></IconButton>}
@@ -502,6 +498,11 @@ export const ChatDialog: React.FC<ChatDialogProps> = ({
         draftBodyParts={draftBodyParts}
         onSend={handleSend}
         onAbort={handleAbort}
+        footer={<ChatUsage key={`${rootPath}:${session.id}:${activeModelKey}`} usage={sessionTokenUsage} outputTokensPerSecond={session.outputTokensPerSecond}
+          contextTokens={contextMatchesModel ? session.contextTokens : null}
+          contextBreakdown={contextMatchesModel ? session.contextBreakdown : undefined}
+          lastInputTokens={contextMatchesModel ? session.lastInputTokens : undefined}
+          contextWindow={activeModelSelection?.contextWindow} />}
         controls={<>
           <div className="chat-model-control"><ModelSelect
             title="模型" value={activeModelKey} onChange={handleModelChange} disabled={isStreaming || modelOptions.length === 0}

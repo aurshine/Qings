@@ -67,8 +67,8 @@ async function main() {
         if (channel === 'ai:chat-stream:end') finish(payload)
         if (channel === 'ai:chat-stream:chunk' && 'error' in payload.chunk) errors.push(payload.chunk)
         if (channel === 'ai:chat-stream:chunk' && payload.chunk.type === 'context_usage') {
-          contexts.push(payload.chunk.tokens)
-          breakdowns.push(payload.chunk.breakdown)
+          contexts.push(payload.chunk.contextTokens)
+          breakdowns.push(payload.chunk.contextBreakdown)
           contextLeaves.push(owner.manager.getLeafId())
         }
         if (channel === 'ai:chat-stream:chunk' && payload.chunk.type === 'session_event') {
@@ -97,7 +97,7 @@ async function main() {
       assert.equal(new Set(contextLeaves).size, contextLeaves.length, 'Unchanged journal position published context usage again')
       assert.equal(contexts.at(-1), display.contextTokens, 'Stream context differs from the settled native branch')
       assert.deepEqual(breakdowns.at(-1), display.contextBreakdown, 'Stream prompt estimates differ from the settled native branch')
-      assert.ok(display.contextBreakdown.systemPrompt > 0 && display.contextBreakdown.toolDescriptions > 0 && display.contextBreakdown.skillDescriptions > 0, 'Real request omitted a prompt category')
+      assert.ok(display.contextBreakdown.systemPrompt > 0 && display.contextBreakdown.toolDefinitions > 0, 'Real request omitted a prompt category')
       assert.equal(display.runStatus, status === 'tools' ? 'completed' : status)
       assert.equal(end.status, display.runStatus)
       assert.equal(display.usage.usage.totalTokens, { completed: 12, failed: 24, stopped: 36, tools: 60 }[status])
@@ -287,7 +287,7 @@ async function main() {
     const initial = lastPrompt()
     for (const value of ['Project first', 'Memory first', 'Catalog first']) assert.ok(initial.includes(value), value)
     assert.deepEqual(Array.from(initial.matchAll(/^## (.+)$/gm), match => match[1]), [
-      '身份与目标', '作品资源', '虚拟文件系统', '工作方式', '创作视野',
+      '身份与目标', '资料获取', '理解作者', '理解人物', '理解作品', '企划与正文', '虚拟文件系统',
       'Skill', '长期记忆', '当前项目记忆',
     ])
     assert.match(initial, /^## Skill\n\n<skills>\n[\s\S]*?\n<available_skills>[\s\S]*?\n<\/skills>\n\n## 长期记忆$/m)

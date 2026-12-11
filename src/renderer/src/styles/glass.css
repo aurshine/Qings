@@ -86,7 +86,6 @@
 .app-shell:not([data-background='true']) .workbench-main { background-color: var(--aw-bg); }
 .app-shell:not([data-background='true']) .workbench-companion { background-color: var(--aw-bg); }
 .app-shell:not([data-background='true']) :is(.workbench-main, .workbench-companion, .workbench-sidebar, .app-rail) { backdrop-filter: none; }
-.app-shell:not([data-background='true']) .chat-composer-surface { background-color: var(--aw-raised-bg); box-shadow: none; }
 
 .app-shell .workbench-sidebar {
   margin: 0;
@@ -211,21 +210,8 @@
 .app-shell .chat-empty { gap: 10px; margin-top: clamp(36px, 14vh, 128px); padding: 24px; }
 .app-shell .chat-empty h2 { font-size: var(--aw-text-title); font-weight: var(--aw-weight-semibold); letter-spacing: -.02em; }
 .app-shell .chat-empty p { font-size: var(--aw-text-control); }
-.app-shell .chat-composer { background: transparent; padding-block: 12px 14px; }
-.app-shell .chat-composer-surface {
-  border-radius: var(--aw-radius-panel);
-  background-color: var(--aw-raised-bg);
-  border-color: var(--aw-border);
-  box-shadow: none;
-  transition: border-color var(--aw-duration) var(--aw-ease), box-shadow var(--aw-duration) var(--aw-ease);
-}
-.app-shell .chat-composer-surface:focus-within {
-  border-color: var(--aw-active-fg);
-  box-shadow: var(--aw-focus-ring);
-}
 .app-shell .companion-chat .chat-empty { padding-inline: 20px; }
 .app-shell .companion-chat .chat-empty h2 { font-size: var(--aw-text-body); }
-.app-shell .chat-assistant-response { border: 0; background: transparent; padding: 0; }
 
 .aw-popover, .aw-dialog { backdrop-filter: blur(18px) saturate(115%); }
 

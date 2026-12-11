@@ -16,6 +16,7 @@ import '../../src/renderer/src/styles/index.css'
 import '../../src/renderer/src/workbench.css'
 
 let tokens: number | null = 40960
+let countedModel: string | undefined
 let sessionSequence = 0
 let messages: ChatMessage[] = []
 let chatGPT = false
@@ -26,6 +27,7 @@ const chapter = '/fiction/第一卷/第二章 · 灯塔来信.md'
 const settings = '/backstage/雾港设定.md'
 const chapterRun = 'chapter-run'
 const timestamp = new Date(2026, 10, 30, 14, 20).getTime()
+const recordedUsage = { ...emptyUsage(), input: 66000, cacheRead: 73200, cacheWrite: 7200, output: 40000, totalTokens: 186400 }
 const demoMessages: ChatMessage[] = [
   { id: 'author', role: 'user', timestamp, content: `先读第二章，查找前文中雾角的约定，再调整开篇。把延迟的秒数记进设定。\n<SelectedText path="${chapter}" offset="1" limit="1">\n潮水在凌晨四点退去。\n</SelectedText>` },
   { id: 'plan', role: 'assistant', timestamp, content: '我先核对约定，再把雾角的异常放在来信出现之后。' },
@@ -57,10 +59,12 @@ window.electronAPI = {
     { id: 'previous', title: '雨夜章节讨论', createdAt: new Date(timestamp).toISOString(), updatedAt: new Date(timestamp).toISOString() },
   ],
   chatLoadSession: async (_root, id) => ({ ...createEmptySession(), id, messages: id === chapterRun ? demoMessages : messages, title: id === chapterRun ? '调整灯塔来信开篇' : '雨夜章节讨论', contextTokens: tokens, usage: {
-    usage: { ...emptyUsage(), input: 146400, output: 40000, totalTokens: 186400 },
-    stages: [{ stage: 'conversation:root', usage: { ...emptyUsage(), input: 146400, output: 40000, totalTokens: 186400 } }],
+    usage: recordedUsage,
+    stages: [{ stage: 'conversation:root', usage: recordedUsage }],
   }, outputTokensPerSecond: id === chapterRun ? 12.5 : undefined,
-  contextBreakdown: tokens === null ? undefined : { systemPrompt: 1200, toolDescriptions: 2400, skillDescriptions: 360 } }),
+  lastInputTokens: tokens === null ? undefined : 40000,
+  contextModel: countedModel ? { provider: 'fixture', model: countedModel } : undefined,
+  contextBreakdown: tokens === null ? undefined : { systemPrompt: 1560, toolDefinitions: 2400, source: tokens === 0 ? 'estimate' : 'api' } }),
   aiChat: async ({ requestId }: { requestId: string }) => { activeRequest = requestId; return { stream: true, requestId } },
   aiChatAbort: async () => { activeRequest = undefined },
   onAiChatStreamChunk: (callback: (data: AiChatStreamEventData) => void) => { streamListeners.add(callback); return () => { streamListeners.delete(callback) } },
@@ -93,7 +97,7 @@ Object.assign(window, {
   usageChatGPT: () => { chatGPT = true; flushSync(() => setChatGPT(true)); window.dispatchEvent(new Event('qings:models-changed')) },
   usageLayout: (sidebar: boolean) => flushSync(() => setLayout(sidebar)),
   usageTheme: (theme: string) => flushSync(() => setTheme(theme)),
-  usageLoad: (value: number | null) => { tokens = value; flushSync(() => loadSession(`fixture-session-${++sessionSequence}`)) },
+  usageLoad: (value: number | null, model?: string) => { tokens = value; countedModel = model; flushSync(() => loadSession(`fixture-session-${++sessionSequence}`)) },
   loadChapterRun: () => flushSync(() => loadSession(chapterRun)),
   emitChatChunk: (chunk: ChatStreamChunk) => {
     if (!activeRequest) throw new Error('No active chat request')

@@ -79,14 +79,15 @@ export async function verifyChatLifecycle() {
   flushSync(() => emit({ requestId, chunk: { type: 'usage', usage } }))
   assert(stream.sessionTokenUsage.usage.totalTokens === 20, 'Live usage did not include completed turns')
   assert(state.sessionRef.current.usage.usage.totalTokens === 15, 'Live usage was prematurely persisted')
-  flushSync(() => emit({ requestId: 'stale', chunk: { type: 'context_usage', tokens: 999 } }))
+  flushSync(() => emit({ requestId: 'stale', chunk: { type: 'context_usage', contextTokens: 999 } }))
   assert(state.sessionRef.current.contextTokens === undefined, 'Stale request changed current context')
-  const breakdown = { systemPrompt: 1200, toolDescriptions: 2400, skillDescriptions: 360 }
-  flushSync(() => emit({ requestId, chunk: { type: 'context_usage', tokens: 40960, breakdown } }))
+  const breakdown = { systemPrompt: 1560, toolDefinitions: 2400, source: 'api' } as const
+  flushSync(() => emit({ requestId, chunk: { type: 'context_usage', contextTokens: 40960, lastInputTokens: 40000, contextBreakdown: breakdown } }))
   assert(state.sessionRef.current.contextTokens === 40960, 'Native context usage was not applied')
   assert(state.sessionRef.current.contextBreakdown === breakdown, 'Live context estimates were not applied')
+  assert(state.sessionRef.current.lastInputTokens === 40000, 'Last input usage was not applied')
   assert(stream.sessionTokenUsage.usage.totalTokens === 20, 'Context usage was counted as cumulative consumption')
-  flushSync(() => emit({ requestId, chunk: { type: 'context_usage', tokens: null } }))
+  flushSync(() => emit({ requestId, chunk: { type: 'context_usage', contextTokens: null } }))
   assert(state.sessionRef.current.contextTokens === null, 'Compaction unknown state retained a stale count')
   assert(state.sessionRef.current.contextBreakdown === undefined, 'Unknown prompt state retained stale estimates')
   const emitModelEvent = (event: Extract<import('../../src/shared/ai-contracts').ChatStreamChunk, { type: 'session_event' }>['event'], id = requestId) => {

@@ -45,8 +45,13 @@ export type ResourceChangedPayload = import('./project-ref').ProjectResourceChan
 export interface DisplayTokenTotals { prompt_tokens: number; completion_tokens: number; total_tokens: number }
 export interface StageUsage { stage: string; usage: RequestUsage }
 export interface UsageReport { usage: RequestUsage; stages: StageUsage[] }
-/** Local estimates of the current prompt/tool state, separate from provider usage. */
-export interface ContextBreakdown { systemPrompt: number; toolDescriptions: number; skillDescriptions: number }
+export interface ContextBreakdown { systemPrompt: number; toolDefinitions: number; source: 'api' | 'estimate' }
+export interface ContextUsage {
+  contextTokens?: number | null
+  contextBreakdown?: ContextBreakdown
+  lastInputTokens?: number
+  contextModel?: ProjectModelRef
+}
 export type AgentRunStatus = 'idle' | 'running' | 'completed' | 'incomplete' | 'failed' | 'stopped' | 'interrupted'
 export type AgentRunPhase = 'reading' | 'modifying' | 'waiting_author' | 'finalizing' | 'stopping'
 
@@ -64,7 +69,7 @@ type ChatModelEvent =
 export type ChatStreamChunk =
   | { type: 'session_event'; event: ChatModelEvent; presentation?: { toolDisplayName?: string; toolDescription?: string } }
   | { type: 'usage'; usage: UsageReport }
-  | { type: 'context_usage'; tokens: number | null; breakdown?: ContextBreakdown }
+  | ({ type: 'context_usage' } & ContextUsage)
   | { type: 'phase'; phase: AgentRunPhase }
 
 export interface StreamErrorData {

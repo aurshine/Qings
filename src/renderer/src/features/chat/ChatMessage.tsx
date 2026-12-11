@@ -1,6 +1,6 @@
 import { Button } from '../../components/ui/controls'
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { Brain, ChevronDown, ChevronLeft, ChevronRight, Copy, FileText, Pencil, RotateCcw, Sparkles } from 'lucide-react';
+import { Brain, ChevronDown, ChevronLeft, ChevronRight, Copy, Feather, FileText, Pencil, RotateCcw } from 'lucide-react';
 import type { ChatImageAttachment, ChatMessage as ChatMessageType } from '../../global';
 import { chatImageLabel } from '../../../../shared/chat-image-references';
 import { MarkdownContent } from '../../components/MarkdownContent';
@@ -97,7 +97,7 @@ const UserMessageContent: React.FC<{ content: string; children?: React.ReactNode
   }, [content, expanded]);
 
   return (
-    <div className="chat-user-message max-w-full px-4 py-3 text-sm leading-6">
+    <div className="chat-user-message max-w-full text-sm leading-6">
       <div
         ref={contentRef}
         id={contentId}
@@ -135,7 +135,7 @@ const MessageActions: React.FC<{
   onRetryMessage: (messageId: string) => void;
   onEditMessage: (messageId: string) => void;
 }> = ({ message, canRetry, canEdit, onCopyMessage, onRetryMessage, onEditMessage }) => (
-  <div className="chat-message-actions mt-1 flex items-center gap-1">
+  <div className="chat-message-actions flex items-center gap-1">
     <Button className="rounded-sm p-1 hover:bg-[var(--aw-hover-bg)] focus-visible:opacity-100" onClick={() => onCopyMessage(message)} aria-label="复制对话">
       <Copy size={13} />
     </Button>
@@ -170,36 +170,32 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({ message, onCopyMessage
     return (
       <div className="chat-author group/message">
         <div className="chat-author-content">
-          <div className="chat-message-byline"><strong>你</strong><time dateTime={new Date(message.timestamp).toISOString()}>{formatMessageTime(message.timestamp)}</time></div>
-          {!!attached.length && (
-            <div className="mb-2 flex max-w-full flex-wrap justify-end gap-2">
-              {attached.map(image => (
-                <Button key={image.assetId} type="button" className="chat-image-thumbnail relative h-28 min-w-16 max-w-full overflow-hidden rounded-lg border border-[var(--aw-border-soft)]" aria-label={`查看${image.name}`} onClick={() => setPreview(image)}>
-                  {image.dataUrl && <img src={image.dataUrl} alt={image.originalName} className="h-full w-auto max-w-56 object-contain" />}
-                  <span className="absolute inset-x-0 bottom-0 truncate bg-panel px-1.5 py-1 text-center text-xs text-on-accent">{image.name}</span>
-                </Button>
-              ))}
+          <div className="chat-author-note">
+            <div className="chat-message-byline">
+              <strong>你</strong>
+              <time dateTime={new Date(message.timestamp).toISOString()}>{formatMessageTime(message.timestamp)}</time>
+              <MessageActions message={message} canRetry canEdit onCopyMessage={onCopyMessage} onRetryMessage={onRetryMessage} onEditMessage={onEditMessage} />
             </div>
-          )}
-          {message.content && <UserMessageContent content={message.content}>
-            {message.bodyParts?.map((part, index) => {
-              if (part.type === 'text') return <React.Fragment key={index}>{displayUserText(part.text)}</React.Fragment>;
-              const image = message.images?.find(candidate => candidate.assetId === part.assetId);
-              return image ? <Button key={index} type="button" className="mention-node" onClick={() => setPreview(image)}>{chatImageLabel(image.name)}</Button> : '〔图片〕';
-            })}
-          </UserMessageContent>}
-          <ChatImagePreview image={preview} onClose={() => setPreview(undefined)} />
-          <div className="flex items-center gap-2">
-            <MessageActions
-              message={message}
-              canRetry
-              canEdit
-              onCopyMessage={onCopyMessage}
-              onRetryMessage={onRetryMessage}
-              onEditMessage={onEditMessage}
-            />
-            <MessageVersions versions={versions} versionsDisabled={versionsDisabled} onSelectVersion={onSelectVersion} />
+            {!!attached.length && (
+              <div className="mb-2 flex max-w-full flex-wrap justify-end gap-2">
+                {attached.map(image => (
+                  <Button key={image.assetId} type="button" className="chat-image-thumbnail relative h-28 min-w-16 max-w-full overflow-hidden rounded-lg border border-[var(--aw-border-soft)]" aria-label={`查看${image.name}`} onClick={() => setPreview(image)}>
+                    {image.dataUrl && <img src={image.dataUrl} alt={image.originalName} className="h-full w-auto max-w-56 object-contain" />}
+                    <span className="absolute inset-x-0 bottom-0 truncate bg-panel px-1.5 py-1 text-center text-xs text-on-accent">{image.name}</span>
+                  </Button>
+                ))}
+              </div>
+            )}
+            {message.content && <UserMessageContent content={message.content}>
+              {message.bodyParts?.map((part, index) => {
+                if (part.type === 'text') return <React.Fragment key={index}>{displayUserText(part.text)}</React.Fragment>;
+                const image = message.images?.find(candidate => candidate.assetId === part.assetId);
+                return image ? <Button key={index} type="button" className="mention-node" onClick={() => setPreview(image)}>{chatImageLabel(image.name)}</Button> : '〔图片〕';
+              })}
+            </UserMessageContent>}
           </div>
+          <ChatImagePreview image={preview} onClose={() => setPreview(undefined)} />
+          <MessageVersions versions={versions} versionsDisabled={versionsDisabled} onSelectVersion={onSelectVersion} />
         </div>
       </div>
     );
@@ -210,15 +206,15 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({ message, onCopyMessage
       <div className="chat-assistant group/message min-w-0">
         <div className="min-w-0">
           <div className="chat-message-byline">
-            <span className="chat-assistant-mark"><Sparkles size={14} aria-hidden="true" /></span>
+            <span className="chat-assistant-mark"><Feather size={14} aria-hidden="true" /></span>
             <strong>Qings</strong>
             <time dateTime={new Date(message.timestamp).toISOString()}>{formatMessageTime(message.timestamp)}</time>
             {message.isStreaming && <span className="flex items-center gap-1 text-xs text-accent"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />生成中</span>}
+            <MessageActions message={message} canRetry={!message.isStreaming} onCopyMessage={onCopyMessage} onRetryMessage={onRetryMessage} onEditMessage={onEditMessage} />
           </div>
           <div className="chat-assistant-response">
             <MarkdownContent content={message.content} isStreaming={message.isStreaming} />
           </div>
-          <MessageActions message={message} canRetry={!message.isStreaming} onCopyMessage={onCopyMessage} onRetryMessage={onRetryMessage} onEditMessage={onEditMessage} />
         </div>
       </div>
     );

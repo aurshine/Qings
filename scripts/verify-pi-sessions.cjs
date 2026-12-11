@@ -22,7 +22,7 @@ async function main() {
     const prompt = await session.resolvePrompt(async () => ({ text: 'Novel system', skills: [] }))
     let tokens
     await session.runTurn({ model, prompt, input, tools: [], onChunk: chunk => {
-      if (chunk.type === 'context_usage') tokens = chunk.tokens
+      if (chunk.type === 'context_usage') tokens = chunk.contextTokens
     } })
     session.finish('completed')
     return tokens
@@ -36,11 +36,11 @@ async function main() {
     const tool = { name: 'read', description: 'Read a resource', parameters: { type: 'object', properties: { path: { type: 'string' } } } }
     const promptLeaf = promptMetrics.appendMessage({ role: 'system', content: 'base', sections: { preamble: 'root'.repeat(10), skills: 'catalog'.repeat(4) }, toolsAdded: [tool], timestamp: 1 })
     const initialBreakdown = await contextBreakdown(promptMetrics)
-    assert.deepEqual(initialBreakdown, { systemPrompt: 11, skillDescriptions: 7, toolDescriptions: Math.ceil(JSON.stringify([tool]).length / 4) })
+    assert.deepEqual(initialBreakdown, { source: 'estimate', systemPrompt: 19, toolDefinitions: Math.ceil(JSON.stringify([tool]).length / 4) })
     promptMetrics.appendMessage({ role: 'toolResult', toolCallId: 'read-skill', toolName: 'read', content: [{ type: 'text', text: 'Skill body'.repeat(1000) }], isError: false, timestamp: 2 })
     assert.deepEqual(await contextBreakdown(promptMetrics), initialBreakdown, 'Loaded Skill body was miscounted as catalog description')
     promptMetrics.appendMessage({ role: 'system', content: '', sections: { preamble: 'next', skills: null }, toolsRemoved: [{ name: 'read' }], timestamp: 3 })
-    assert.deepEqual(await contextBreakdown(promptMetrics), { systemPrompt: 2, skillDescriptions: 0, toolDescriptions: 0 }, 'Prompt replacement, removed skills or tools retained stale estimates')
+    assert.deepEqual(await contextBreakdown(promptMetrics), { source: 'estimate', systemPrompt: 3, toolDefinitions: 0 }, 'Prompt replacement, removed skills or tools retained stale estimates')
     promptMetrics.branch(promptLeaf)
     assert.deepEqual(await contextBreakdown(promptMetrics), initialBreakdown, 'Inactive branch changed prompt estimates')
     const metrics = SessionManager.inMemory(root)
@@ -48,6 +48,7 @@ async function main() {
     metrics.appendMessage({ role: 'user', content: '第一条', timestamp: 1 })
     const firstLeaf = metrics.appendMessage(fixture.assistant('第一版', { usage: { ...fixture.usage, input: 300, output: 100, cacheRead: 100, totalTokens: 500 } }))
     assert.equal(await contextTokens(metrics), 500, 'Context omitted cached tokens')
+    assert.equal((await runtime.projectContextUsage(metrics)).lastInputTokens, 400, 'Last request must include cached input and exclude output')
     metrics.appendUsage('conversation:subagent', 'fixture', 'fixture', { ...fixture.usage, input: 90000, totalTokens: 90002 })
     assert.equal(await contextTokens(metrics), 500, 'Child consumption inflated parent context')
     const trailing = { role: 'user', content: '补充剧情。'.repeat(300), timestamp: 2 }
@@ -183,10 +184,10 @@ async function main() {
     assert.ok(compacted.usage.stages.find(item => item.stage === 'conversation:compaction'))
     const compactionStarted = compactChunks.findIndex(chunk => chunk.type === 'session_event' && chunk.event.type === 'compaction_start')
     assert.ok(compactionStarted >= 0)
-    assert.equal(compactChunks.slice(compactionStarted + 1).find(chunk => chunk.type === 'context_usage').tokens, null)
+    assert.equal(compactChunks.slice(compactionStarted + 1).find(chunk => chunk.type === 'context_usage').contextTokens, null)
     const latestMetrics = compactChunks.findLast(chunk => chunk.type === 'context_usage')
-    assert.equal(latestMetrics.tokens, compacted.contextTokens)
-    assert.deepEqual(latestMetrics.breakdown, compacted.contextBreakdown)
+    assert.equal(latestMetrics.contextTokens, compacted.contextTokens)
+    assert.deepEqual(latestMetrics.contextBreakdown, compacted.contextBreakdown)
     await owner.select(alternativeLeaf)
     assert.equal((await owner.load()).messages.at(-1).content,'第二版')
     console.log('Verified native Pi sessions: persistence, project isolation, branch navigation/restart, immutable model history, cumulative usage and SDK manual/automatic compaction.')

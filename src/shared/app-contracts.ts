@@ -1,4 +1,4 @@
-import type { ContextBreakdown, UsageReport } from './ai-contracts'
+import type { ContextUsage, UsageReport } from './ai-contracts'
 import type { ProjectModelRef } from './model-catalog'
 
 export interface ResourceDirectoryEntry {
@@ -140,12 +140,9 @@ export interface ChatSessionMeta {
   updatedAt: string
 }
 
-export interface ChatSession extends ChatSessionMeta {
+export interface ChatSession extends ChatSessionMeta, ContextUsage {
   leafId: string | null
   nextImageNumber?: number
-  /** Current native branch estimate; null means awaiting valid post-compaction usage. */
-  contextTokens?: number | null
-  contextBreakdown?: ContextBreakdown
   outputTokensPerSecond?: number
   runStatus?: import('./ai-contracts').AgentRunStatus
   runPhase?: import('./ai-contracts').AgentRunPhase

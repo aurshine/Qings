@@ -1,6 +1,6 @@
 {
   "name": "qings",
-  "appVersion": "0.0.35",
+  "appVersion": "0.0.36",
   "private": true,
   "main": "out/main/index.mjs",
   "author": "Your Name",
@@ -61,6 +61,7 @@
     "verify:project-ui-state": "node scripts/verify-project-ui-state.cjs",
     "verify:project-lifecycle": "node scripts/verify-project-lifecycle.cjs",
     "verify:model-transports": "node scripts/verify-model-transports.cjs",
+    "verify:context-counting": "node scripts/verify-context-counting.cjs",
     "verify:chatgpt": "node scripts/verify-chatgpt.cjs",
     "verify:model-catalog": "node scripts/verify-model-catalog.cjs",
     "verify:llm-config": "node scripts/verify-llm-config.cjs",

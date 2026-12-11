@@ -1,7 +1,7 @@
 export { applyChunk, cloneMessagesForUpdate } from '../../../../shared/chat-projection'
 import type { ChatTurnInput, ChatImageAttachment, ChatMessage as ChatMessageType, ChatSession, TokenUsage } from '../../global'
 import { TITLE_MAX_LENGTH } from '../../../../shared/title-constants'
-import { addTokenUsage, emptyUsage, displayTokenTotals } from '../../../../shared/token-usage'
+import { addTokenUsage, emptyUsage } from '../../../../shared/token-usage'
 import type { AiChatStreamEndData } from '../../../../shared/ai-contracts'
 import type { ChatBodyPart } from '../../../../shared/app-contracts'
 import { chatImageLabel, nameNewChatImages, renderChatBody } from '../../../../shared/chat-image-references'
@@ -97,11 +97,6 @@ function createEmptyTokenUsage(): TokenUsage {
 
 export function formatTokenCount(count: number) {
   return new Intl.NumberFormat('zh-CN').format(count);
-}
-
-export function buildTokenUsageTitle(report: TokenUsage) {
-  const usage = displayTokenTotals(report.usage);
-  return `输入 ${formatTokenCount(usage.prompt_tokens)} / 输出 ${formatTokenCount(usage.completion_tokens)} / 总计 ${formatTokenCount(usage.total_tokens)}`;
 }
 
 export function fallbackTitleFromMessages(messages: ChatMessageType[]) {

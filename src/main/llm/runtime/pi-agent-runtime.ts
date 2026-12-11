@@ -33,6 +33,7 @@ interface PiSessionOptions {
   projectMemory?: string
   imageLabels?: string[]
   onSession?: (session: AgentSession) => void
+  onRootPayload?: (payload: unknown, messages: readonly AgentMessage[]) => void
 }
 
 /** Pi AgentSession owns continuation, retry, cancellation and automatic compaction. */
@@ -140,6 +141,11 @@ export async function runPiSession(
       ...chatModel.options, ...request, env: {},
       sessionId: root ? options.sessionId ?? manager.getSessionId() : request?.sessionId,
       cacheRetention: root ? 'short' : 'none',
+      ...(root && options.onRootPayload ? { onPayload: async (payload, transportModel) => {
+        const outgoing = await request?.onPayload?.(payload, transportModel) ?? payload
+        options.onRootPayload?.(outgoing, session.messages)
+        return outgoing
+      } } : {}),
       ...(requestModel.provider === CHATGPT_PROVIDER_ID ? { ...chatGPTStreamIntent(root ? options.reasoningEffort : undefined),
         ...(root ? { reasoning: options.reasoningEffort === 'off' ? undefined : options.reasoningEffort } : {}) } : {}),
       ...(root ? {} : { reasoning: undefined, toolChoice: 'none' as const }),

@@ -7,6 +7,7 @@ import type { AiChatParams } from '../../../shared/ai-contracts'
 import { CHATGPT_PROVIDER_ID } from '../../../shared/chatgpt'
 import { getModelReasoningSetting } from '../../../shared/ai-settings'
 import { chatGPTStreamIntent } from './chatgpt-provider'
+import { createPromptTokenCounter } from './prompt-token-counter'
 
 /** Trusted boundary: renderer supplies identity only; Pi owns models and transport. */
 export async function resolveClientConfig(root: string | null, params: Pick<AiChatParams, 'provider' | 'model' | 'reasoning_effort' | 'timeout' | 'max_tokens'>) {
@@ -15,16 +16,18 @@ export async function resolveClientConfig(root: string | null, params: Pick<AiCh
   const model = runtime.getModel(params.provider, params.model)
   if (!model) throw new AIError(AIErrorType.INVALID_REQUEST, '模型未在当前项目的 Pi 目录中注册')
   validateModelUrl(model.baseUrl)
+  let countPromptTokens: ReturnType<typeof createPromptTokenCounter>
   if (model.provider !== CHATGPT_PROVIDER_ID) {
     const key = getApiKey(model.provider, root).key
     if (!key) throw new AIError(AIErrorType.AUTH, `未配置 API Key (${model.provider})，请在设置中配置`)
     await runtime.setRuntimeApiKey(model.provider, key)
+    countPromptTokens = createPromptTokenCounter(model, key)
   }
   const { thinkingLevels: supportedLevels } = getProjectModelCapabilities(model, providers[model.provider])
   const setting = params.reasoning_effort ?? getModelReasoningSetting(readAISettings(root), model.provider, model.id, supportedLevels)
   const reasoning = setting === 'auto' ? undefined : setting
   if (reasoning && !supportedLevels.includes(reasoning)) throw new AIError(AIErrorType.INVALID_REQUEST, '此模型不支持选择的思考强度')
   return { runtime, model, options: { timeoutMs: params.timeout, maxTokens: params.max_tokens, reasoning: reasoning === 'off' ? undefined : reasoning,
-    ...chatGPTStreamIntent(reasoning), env: {} }, reasoningEffort: reasoning }
+    ...chatGPTStreamIntent(reasoning), env: {} }, reasoningEffort: reasoning, countPromptTokens }
 }
 export type ProjectModel = Awaited<ReturnType<typeof resolveClientConfig>>

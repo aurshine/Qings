@@ -56,9 +56,17 @@
 
 ## 用量
 
-原生会话日志保存模型响应与用量，子任务用量由父会话归入原生日志。 `src/main/project/token-usage-store.ts` 维护 `pi-token-usage.jsonl`，按请求 ID 去重，用于项目内跨会话统计。聊天用量累计覆盖原生会话树，当前上下文估算使用当前分支。系统提示词、工具说明与 Skill 目录的估算共用 `sessions/pi-context-usage.ts`。估算值以 Pi 运行时为依据，服务商的实际 token 与费用属于另一统计口径。 [会话运行细节](ai-runtime.md)
+`src/main/project/token-usage-store.ts` 按请求 ID 去重并维护 `pi-token-usage.jsonl`，用于项目内跨会话统计。设置与聊天累计用量以实际模型响应或工具报告为依据。聊天窗口占用与最近一次输入的分支规则见 [会话运行细节](ai-runtime.md)。
+
+聊天累计用量覆盖整个会话日志和当前在途请求已报告的用量。累计 token 包括未缓存输入、缓存读取、缓存写入和输出。会话缓存命中率用累计缓存读取除以累计输入，其中输入包含前三项。平均输出速度按最近一次主模型响应的完整请求耗时计算，有有效测量时显示。
 
 项目账本按实际调用的 Provider ID 和模型 ID 记录用量。每个对话请求按模型汇总并写入账本，标题按模型尝试记录。失败尝试返回的实际用量也参与统计。设置页按模型标识汇总明细，标签优先使用目录中的服务商名称，目录缺少该服务商时显示已记录的 ID。缺少 Provider ID 的历史记录仅在当前目录中模型 ID 唯一对应一个服务商时并入对应明细，其余显示「未知服务商」。
+
+### 提示词与工具计数
+
+`models/prompt-token-counter.ts` 在主会话的传输适配完成后读取系统提示词及工具声明。以同一模型的一条固定占位用户消息作基准，分别计数基准、带系统提示词的请求以及带系统提示词和工具的请求。相邻计数之差用于展示两个分项。系统提示词包括随请求发送的项目记忆和 Skills 目录，后来读取的 Skill 正文随对话进入上下文。
+
+计数请求沿用生成模型的端点和项目凭据。OpenAI Responses 使用 `responses/input_tokens`。自定义 Chat Completions 端点优先使用 `chat/completions/input_tokens`，缺少这一接口时依次尝试 Responses 计数及 llama.cpp 的 `apply-template`、`tokenize`。Anthropic 使用 `messages/count_tokens`，Gemini 使用 `models/{model}:countTokens`。请求只携带所需的系统内容、工具和固定占位消息，拒绝重定向。相同端点、认证和计数请求复用内存结果。计数与生成并行，超时、端点不支持或 ChatGPT 套餐连接时，分项按 UTF-8 字节数估算并标记 `≈`。 [OpenAI 计数](https://developers.openai.com/api/docs/guides/token-counting) · [llama.cpp 计数路由](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/server.cpp) · [Anthropic 计数](https://platform.claude.com/docs/en/api/messages/count_tokens) · [Gemini 计数](https://ai.google.dev/api/tokens)
 
 ## 验证
 

@@ -316,16 +316,6 @@ body {
   mask-image: linear-gradient(to bottom, transparent 0, black 22%, black 100%);
 }
 
-.chat-user-message {
-  position: relative;
-  overflow: hidden;
-  border: 1px solid color-mix(in srgb, var(--aw-active-fg) 16%, transparent);
-  border-radius: var(--aw-radius-panel) var(--aw-radius-panel) var(--aw-radius-xs) var(--aw-radius-panel);
-  background: color-mix(in srgb, var(--aw-active-fg) 9%, var(--aw-panel-bg));
-  color: var(--aw-fg);
-  box-shadow: none;
-}
-
 .chat-user-message-content { min-width: 0; overflow-wrap: anywhere; }
 .chat-user-message-content.is-expanded { padding-right: 8px; }
 .chat-user-message-content::-webkit-scrollbar-track { background: transparent; }

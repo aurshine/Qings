@@ -72,8 +72,8 @@ export function useChatStream(root: string | null, { session, sessionRef, setSes
         return
       }
       if ('type' in chunk && chunk.type === 'context_usage') {
-        const { tokens, breakdown } = chunk
-        setSession(previous => ({ ...previous, contextTokens: tokens, contextBreakdown: breakdown }))
+        const { contextTokens, contextBreakdown, lastInputTokens, contextModel } = chunk
+        setSession(previous => ({ ...previous, contextTokens, contextBreakdown, lastInputTokens, contextModel }))
         return
       }
       if ('type' in chunk && chunk.type === 'phase') {

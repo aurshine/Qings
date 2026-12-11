@@ -2,10 +2,11 @@ import type { UserMessage } from '@earendil-works/pi-ai'
 import path from 'path'
 import { randomUUID } from 'node:crypto'
 import { sha256Hex } from '../../desktop/content-hash'
+import { logError } from '../../desktop/debug-log'
 import type { SessionManager, Skill, ToolDefinition } from '@earendil-works/pi-coding-agent'
 import type { TObject } from 'typebox'
 import type { ChatSession, ModelRetryMessage } from '../../../shared/app-contracts'
-import type { ChatStreamChunk, ChatTurnInput, AgentRunStatus, UsageReport } from '../../../shared/ai-contracts'
+import type { ChatStreamChunk, ChatTurnInput, AgentRunStatus, ContextBreakdown, UsageReport } from '../../../shared/ai-contracts'
 import { openPiSession, deletePiSession } from '../../sessions/pi-session-store'
 import { validateSessionTitle } from '../../sessions/chat-session-store'
 import { resolveTurnInput, deleteChatImageAssets } from '../../sessions/chat-image-assets'
@@ -14,7 +15,7 @@ import { indexChatImages, prepareChatImageReferences } from '../../sessions/chat
 import { parseSchema } from '../../../shared/pi-schema'
 import { chatInputMetadataSchema, type InputMetadata } from '../../sessions/chat-input-schema'
 import { assistantForDisplay, sessionEventForDisplay, sessionEventPhase, shouldPublishContextUsage, toolPresentation } from './stream-events'
-import { estimateContextBreakdown, projectContextUsage } from '../../sessions/pi-context-usage'
+import { contextPresentation, contextSystemFingerprint, projectContextUsage, recordContextBreakdown } from '../../sessions/pi-context-usage'
 import { redactDiagnostic } from '../../../shared/diagnostic-text'
 import type { ProjectModel } from '../models/model-resolver'
 import type { ProjectModelRef } from '../../../shared/model-catalog'
@@ -126,6 +127,8 @@ export class ConversationSession {
       reportUsage(usage, identity)
     })
     let lastContext: { leafId: string | null; compacting: boolean } | undefined
+    let measurement: { fingerprint: string; count: Promise<ContextBreakdown | undefined> } | undefined
+    const countPromptTokens = model.countPromptTokens
     let retry: ModelRetryMessage | undefined
     const publishRetry = (message: ModelRetryMessage) => {
       this.manager.appendCustomEntry('qings.model_retry', message)
@@ -153,8 +156,8 @@ export class ConversationSession {
       const compacting = event.type === 'compaction_start'
       if (lastContext?.leafId === leafId && lastContext.compacting === compacting) return
       lastContext = { leafId, compacting }
-      onChunk({ type: 'context_usage', tokens: compacting ? null : runtime.getContextUsage()?.tokens ?? null,
-        breakdown: estimateContextBreakdown(runtime.messages) })
+      onChunk({ type: 'context_usage', contextTokens: compacting ? null : runtime.getContextUsage()?.tokens ?? null,
+        ...contextPresentation(this.manager, runtime.messages) })
     }, signal, {
       sessionId: this.cacheId(), sessionManager: this.manager, cwd: this.root,
       promptSkills: prompt.skills, projectMemory,
@@ -162,8 +165,27 @@ export class ConversationSession {
       onUsage: reportUsage,
       reasoningEffort: model.reasoningEffort,
       imageLabels: this.imageLabels,
+      onRootPayload: countPromptTokens && ((payload, messages) => {
+        const fingerprint = contextSystemFingerprint(messages)
+        if (fingerprint) measurement = { fingerprint, count: Promise.resolve().then(() => countPromptTokens(payload)).catch(() => undefined) }
+      }),
     })
     const assistant = result.messages.findLast(message => message.role === 'assistant')
+    if (measurement && assistant?.role === 'assistant' && !signal?.aborted) {
+      const waiting = new AbortController()
+      const stopped = new Promise<undefined>(resolve => signal?.addEventListener('abort', () => resolve(undefined), { once: true, signal: waiting.signal }))
+      try {
+        const breakdown = await Promise.race([measurement.count, stopped])
+        if (breakdown && !signal?.aborted && recordContextBreakdown(this.manager, { fingerprint: measurement.fingerprint,
+          model: { provider: model.model.provider, model: model.model.id }, breakdown })) {
+          onChunk?.({ type: 'context_usage', ...await projectContextUsage(this.manager) })
+        }
+      } catch (error) {
+        logError('agent.context-count.record', error, { sessionId: this.id })
+      } finally {
+        waiting.abort()
+      }
+    }
     return { assistant: assistant && assistantForDisplay(assistant), toolCallsExecuted: result.toolCallsExecuted }
   }
 
