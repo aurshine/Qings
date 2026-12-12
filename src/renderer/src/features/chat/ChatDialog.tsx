@@ -1,3 +1,4 @@
+import type { OpenComparison } from '../editor/comparison'
 import { prepareChatTurnContext } from './chat-turn-context';
 import { useChatPosition } from './useChatPosition';
 import { ReasoningSelect } from './ReasoningSelect';
@@ -11,7 +12,7 @@ import { useChatModel } from './useChatModel';
 import { modelSelectionKey } from '../../modelProviders';
 import { genId, createEmptySession, normalizeLoadedSession, getMessageText, attachedChatImages, prepareUserTurn, turnReviewAnchors, type ChatSessionCommand } from './chat-state'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, Feather, MessageSquare, Pencil, Plus, Trash2 } from 'lucide-react';
+import { ArrowDown, MessageSquare, Pencil, Plus, Trash2 } from 'lucide-react';
 import type { ChatImageAttachment, ChatMessage as ChatMessageType, ChatSession, SelectedTextContext } from '../../global';
 import type { AppSettingsState } from '../../global';
 import { TITLE_MAX_LENGTH } from '../../../../shared/title-constants';
@@ -30,7 +31,9 @@ import { DropdownSelect } from '../../components/ui/DropdownSelect';
 import { useChatSessionList } from './useChatSessionList';
 
 
+
 export interface ChatDialogProps {
+  onCompare?: OpenComparison;
   rootPath: string | null;
   appSettings: AppSettingsState;
   onSettingsPatch?: (patch: Partial<AppSettingsState>) => void;
@@ -56,6 +59,7 @@ export const ChatDialog: React.FC<ChatDialogProps> = ({
   appSettings,
   onSettingsPatch,
   selectedTextContext,
+  onCompare,
   variant = 'full',
   sessionCommand,
   onActiveSessionChange,
@@ -63,7 +67,7 @@ export const ChatDialog: React.FC<ChatDialogProps> = ({
   const isSidebar = variant === 'sidebar';
   const sessionState = useChatSession(rootPath);
   const { session, sessionRef, setSession, startSession } = sessionState;
-  const { isStreaming, sessionTokenUsage, beginRequest, finishRequest, isCurrentRequest, adoptRequestId, stopRequest } = useChatStream(rootPath, sessionState);
+  const { isStreaming, isSubmitting, sessionTokenUsage, beginRequest, finishRequest, isCurrentRequest, adoptRequestId, stopRequest } = useChatStream(rootPath, sessionState);
   const { modelOptions, activeModelSelection, activeModelKey, modelsLoading, handleModelChange } = useChatModel(appSettings, rootPath);
   const contextMatchesModel = !session.contextModel || (session.contextModel.provider === activeModelSelection?.provider
     && session.contextModel.model === activeModelSelection.model);
@@ -92,6 +96,10 @@ export const ChatDialog: React.FC<ChatDialogProps> = ({
     .filter(message => message.role === 'user')
     .map(message => ({ id: message.id, content: message.content, imageCount: message.images?.length ?? 0 })), [session.messages]);
   const { activeTurnId, showScrollToBottom, listRef, shouldAutoScrollRef, messageElementsRef, handleMessageListScroll, handleMessageListWheel, handleJumpToTurn, handleScrollToBottom } = useChatPosition(session, userTurns);
+  const turns = useMemo(() => session.messages.filter(message => message.role === 'user')
+    .flatMap((message, index) => message.requestId ? [{
+      id: message.requestId, label: '第 ' + (index + 1) + ' 轮 · ' + getMessageText(message).trim().slice(0, 24),
+    }] : []), [session.messages]);
   const reviewAnchors = useMemo(() => turnReviewAnchors(session.messages), [session.messages]);
   const referenceMessages = useMemo(() => {
     const index = editingUserId ? session.messages.findIndex(message => message.id === editingUserId) : -1;
@@ -197,7 +205,7 @@ export const ChatDialog: React.FC<ChatDialogProps> = ({
           messages: isChatGPTUsageLimit(message) && message ? [...baseSession.messages, { id: genId(), role: 'error', message, timestamp: Date.now() }] : baseSession.messages });
       } else {
         clearComposerDraft();
-        if (result.requestId !== requestId) adoptRequestId(requestId, result.requestId);
+        adoptRequestId(requestId, result.requestId);
       }
     } catch (err) {
       if (!finishRequest(requestId)) return;
@@ -383,7 +391,8 @@ export const ChatDialog: React.FC<ChatDialogProps> = ({
       ? { completed: '已完成', incomplete: '部分完成 · Skill 未完成', failed: '失败', stopped: '已停止', interrupted: '上次运行中断' }[session.runStatus]
       : undefined;
   return (
-    <div className="chat-workspace flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden text-sm" data-variant={variant}>
+    <div className="chat-workspace flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden text-sm" data-variant={variant}
+      data-new={!session.id && !session.messages.length || undefined}>
       <header className="chat-header">
         <div className="chat-header-identity">
           <MessageSquare size={16} className="aw-text-muted shrink-0" aria-hidden="true" />
@@ -416,12 +425,7 @@ export const ChatDialog: React.FC<ChatDialogProps> = ({
           aria-label="对话内容"
         >
           <div className="chat-timeline">
-          {session.messages.length === 0 ? (
-            <div className="chat-empty">
-              <Feather size={32} strokeWidth={1.65} className="aw-text-muted" aria-hidden="true" />
-              <h2>暂无消息</h2>
-            </div>
-          ) : session.messages.map((message) => {
+          {session.messages.map((message) => {
             let key = message.id;
             if (message.role === 'tool') {
               // The live message and the saved entry have distinct IDs for the same call.
@@ -455,7 +459,7 @@ export const ChatDialog: React.FC<ChatDialogProps> = ({
                 {message.role === 'error' && isChatGPTUsageLimit(message.message) && <ChatGPTUsageLink rootPath={rootPath} />}
                 {reviewAnchors.has(message.id) && (
                   <div className="mt-3" data-turn-review>
-                    <TurnChanges rootPath={rootPath!} requestId={reviewAnchors.get(message.id)!} themeId={appSettings.themeId} />
+                    <TurnChanges turns={turns} onCompare={onCompare} rootPath={rootPath!} requestId={reviewAnchors.get(message.id)!} themeId={appSettings.themeId} />
                   </div>
                 )}
               </div>
@@ -490,7 +494,7 @@ export const ChatDialog: React.FC<ChatDialogProps> = ({
         selectedTextContext={selectedTextContext}
         previousImages={previousImages}
         nextImageNumber={session.nextImageNumber ?? 1}
-        disabled={isStreaming || branchBusy || !rootPath}
+        disabled={isSubmitting || branchBusy || !rootPath}
         isStreaming={isStreaming}
         draftText={draftText}
         draftResetKey={draftResetKey}
@@ -510,7 +514,7 @@ export const ChatDialog: React.FC<ChatDialogProps> = ({
             options={modelOptions.map(option => ({ value: modelSelectionKey(option), label: option.label, provider: option.providerName, description: option.model }))}
           /></div>
           {activeModelSelection && activeModelSelection.thinkingLevels.length > 0 && onSettingsPatch && <div className="chat-reasoning-control"><ReasoningSelect
-            compact shortLabel={isSidebar} disabled={isStreaming}
+            compact shortLabel disabled={isStreaming}
             value={getModelReasoningSetting(appSettings, activeModelSelection.provider, activeModelSelection.model, activeModelSelection.thinkingLevels)}
             options={['auto', ...activeModelSelection.thinkingLevels]}
             onChange={setting => onSettingsPatch({ modelThinkingLevels: withModelReasoningSetting(appSettings, activeModelSelection.provider, activeModelSelection.model, setting) })}

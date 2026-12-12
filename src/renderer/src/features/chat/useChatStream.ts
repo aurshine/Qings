@@ -9,6 +9,7 @@ import { registerChatStopper, trackChatOperation } from './chat-shutdown'
 
 interface ActiveRequest {
   id: string
+  accepted?: boolean
   usage?: TokenUsage
 }
 
@@ -38,7 +39,7 @@ export function useChatStream(root: string | null, { session, sessionRef, setSes
     return current
   }, [updateRequest])
   const adoptRequestId = useCallback((id: string, nextId: string) => {
-    if (requestRef.current?.id === id) updateRequest({ ...requestRef.current, id: nextId })
+    if (requestRef.current?.id === id) updateRequest({ ...requestRef.current, id: nextId, accepted: true })
   }, [updateRequest])
   const settleDisplay = useCallback(async (next: typeof session) => {
     settlingRef.current = true
@@ -112,6 +113,7 @@ export function useChatStream(root: string | null, { session, sessionRef, setSes
 
   return {
     isStreaming: request !== null || isSettling,
+    isSubmitting: request !== null && !request.accepted,
     sessionTokenUsage: request?.usage ? addTokenUsage(session.usage, request.usage) : session.usage,
     beginRequest,
     finishRequest,

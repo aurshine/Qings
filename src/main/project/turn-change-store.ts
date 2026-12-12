@@ -7,7 +7,7 @@ import { writeTextFileAtomicSync } from '../desktop/atomic-write'
 import { assertProjectCommitsReady } from './project-commit'
 import { resolveProjectPath } from './project-path-guard'
 import { isTurnChangeRecordAddress, turnChangeRecordAddress, TURN_CHANGES_DIRECTORY } from './turn-change-path'
-import { DIRECTORY_FILE, parentPath } from './vfs'
+import { DIRECTORY_FILE, parentPath, parseResourceText } from './vfs'
 
 const active = new Set<string>()
 const text = Type.Union([Type.String(), Type.Null()])
@@ -90,10 +90,14 @@ export function getTurnChangeSummary(root: string, id: string): TurnChangeSummar
   }
 }
 
-export function readTurnChangeFile(root: string, id: string, address: string): TurnFileChange {
+export function readTurnChangeFile(root: string, id: string, address: string, projection?: 'content'): TurnFileChange {
   const file = readTurnChanges(root, id)?.files.find(entry => entry.path === address)
   if (!file) throw new Error('改动文件不存在')
   const { path, before, after } = file
+  if (projection === 'content') {
+    const body = (raw: string | null) => raw === null ? null : parseResourceText(raw).content
+    return { path, before: body(before), after: body(after) }
+  }
   return { path, before, after }
 }
 

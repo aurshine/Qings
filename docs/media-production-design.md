@@ -25,6 +25,8 @@
 | --- | --- |
 | GPT Image | `gpt-image-translator.md` |
 | MOSS-Image Base/SFT | `moss-image-translator.md` |
+| Seedream（豆包） | `seedream-translator.md` |
+| Nano Banana | `nano-banana-translator.md` |
 | MiniMax/Hailuo H3 | `minimax-h3-translator.md` |
 | H3 Ref2VA | `minimax-h3-translator.md` 与 `minimax-h3-reference.md` |
 | ACE-Step 器乐 | `ace-step-translator.md` |

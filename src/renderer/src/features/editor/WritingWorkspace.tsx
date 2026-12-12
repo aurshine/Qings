@@ -2,6 +2,9 @@ import { workspaceLabels, type WorkspaceArea } from '../../../../shared/workspac
 import { Button, IconButton, SaveStatus } from '../../components/ui/controls'
 import React, { useEffect, useRef, useState } from 'react'
 import { FileText, PanelRightOpen } from 'lucide-react'
+import type { EditorView } from '@codemirror/view'
+import type { Comparison } from './comparison'
+import { ManuscriptComparison } from './ManuscriptComparison'
 import { MarkdownEditor } from '../../components/markdown-editor/MarkdownEditor'
 import { useWritingPreferences } from '../../hooks/useWritingPreferences'
 import { useWorkspaceResources } from '../../hooks/workspace-resources'
@@ -13,6 +16,8 @@ import { showError } from '../../utils/toastManager'
 export type DocumentJump = EditorCommand & { action: 'jump'; path: string; line: number }
 
 interface Props {
+  comparison?: Comparison | null
+  onCloseComparison?: () => void
   area?: WorkspaceArea
   manuscript: ReturnType<typeof useManuscript>
   rootPath: string | null
@@ -24,7 +29,8 @@ interface Props {
   onCompanionToggle: () => void
 }
 
-export function WritingWorkspace({ area = 'fiction', manuscript: doc, rootPath, bgImage, selectedTextContext, onSelectedTextChange, jumpLine, companionOpen, onCompanionToggle }: Props) {
+export function WritingWorkspace({ comparison, onCloseComparison, area = 'fiction', manuscript: doc, rootPath, bgImage, selectedTextContext, onSelectedTextChange, jumpLine, companionOpen, onCompanionToggle }: Props) {
+  const currentView = useRef<EditorView | null>(null)
   const companionToggle = useRef<HTMLButtonElement>(null)
   const wasCompanionOpen = useRef(companionOpen)
   const command = jumpLine?.path === doc.activeFilePath ? jumpLine : null
@@ -72,9 +78,13 @@ export function WritingWorkspace({ area = 'fiction', manuscript: doc, rootPath, 
       <Button className="writing-button" onClick={() => run(doc.saveAs)}>另存为…</Button>
     </div>}
     <div className="writing-body">
+      {comparison && comparison.path === doc.activeFilePath && rootPath && preferencesReady && onCloseComparison &&
+        <ManuscriptComparison key={comparison.requestId + doc.sessionId} request={comparison} root={rootPath}
+          current={currentView} content={doc.content} preferences={preferences} blocked={doc.busy || !!doc.conflict}
+          onClose={onCloseComparison} />}
       <div className="writing-page" data-full-width={!companionOpen}>
         {!doc.activeFilePath && <div className="grid h-full place-items-center text-sm aw-text-muted">{rootPath ? '选择或新建' + workspaceLabels[area] + '文件' : '打开项目后开始写作'}</div>}
-        {doc.activeFilePath && preferencesReady && <MarkdownEditor key={doc.sessionId} editRevision={doc.editRevision} onComposingChange={doc.setComposing} content={doc.content} onChange={doc.change} preferences={preferences} rootPath={rootPath} filePath={doc.activeFilePath} bgImage={bgImage} readOnly={doc.busy} selectedTextContext={selectedTextContext} onSelectedTextChange={area === 'fiction' ? onSelectedTextChange : undefined} command={command} onSelectionCount={setSelectionCount} editorLabel={area === 'fiction' ? '文稿 Markdown 原文' : workspaceLabels[area] + ' Markdown 原文'} />}
+        {doc.activeFilePath && preferencesReady && <MarkdownEditor viewRef={currentView} key={doc.sessionId} editRevision={doc.editRevision} onComposingChange={doc.setComposing} content={doc.content} onChange={doc.change} preferences={preferences} rootPath={rootPath} filePath={doc.activeFilePath} bgImage={bgImage} readOnly={doc.busy} selectedTextContext={selectedTextContext} onSelectedTextChange={area === 'fiction' ? onSelectedTextChange : undefined} command={command} onSelectionCount={setSelectionCount} editorLabel={area === 'fiction' ? '文稿 Markdown 原文' : workspaceLabels[area] + ' Markdown 原文'} />}
       </div>
     </div>
     <footer className="writing-footer">

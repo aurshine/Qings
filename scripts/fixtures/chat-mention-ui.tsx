@@ -44,6 +44,28 @@ export async function verifyChatMentionUi() {
   const sendIcon = sendButton.querySelector('svg.lucide-arrow-up')
   assert(sendButton.disabled && getComputedStyle(sendButton).opacity === '1', 'The empty composer should show the send icon at full opacity while keeping send disabled')
   assert(sendIcon && sendIcon.getBoundingClientRect().width === 18 && sendIcon.getAttribute('stroke-width') === '2', 'The upward send arrow should render at 18px with its default stroke')
+  const openAdd = async () => {
+    document.querySelector<HTMLButtonElement>('.chat-composer-icon')!.click()
+    await tick()
+  }
+  const chooseContext = async (label: string) => {
+    const item = [...document.querySelectorAll<HTMLButtonElement>('.chat-add-menu button')].find(button => button.textContent === label)
+    assert(item && !item.disabled, 'Missing context action ' + label)
+    item!.click()
+    await tick()
+  }
+  await openAdd()
+  assert(document.activeElement?.textContent === '添加图片', 'Context menu must focus its first action')
+  await chooseContext('引用文件')
+  await chooseContext('fiction')
+  await chooseContext('有 空格.md')
+  assert(document.querySelector('.chat-reference summary')?.textContent === '有 空格.md', 'File chip did not preserve the filename')
+  sendButton.click()
+  await tick()
+  assert(payload?.text === '@"/fiction/有 空格.md"' && payload.mentions[0] === '/fiction/有 空格.md', 'File chip lost its virtual path')
+  document.querySelector<HTMLButtonElement>('.chat-reference button')!.click()
+  await tick()
+  assert(sendButton.disabled && !document.querySelector('.chat-reference'), 'Removing a reference must clear the pending attachment')
   // Handoff appends a real mention, preserving the existing draft and its caret-independent suffix.
   editor.focus(); document.execCommand('insertText', false, '保留草稿')
   document.execCommand('selectAll'); await tick()
@@ -61,6 +83,12 @@ export async function verifyChatMentionUi() {
   render({ ...selection, sequence: 2, text: '又一次正文编辑' })
   await tick()
   assert(!editor.textContent, 'Live source edits restored a deliberately removed mention')
+  await openAdd()
+  await chooseContext('引用当前选区')
+  assert(document.querySelector('.chat-reference blockquote')?.textContent === '又一次正文编辑', 'Selection chip did not preview the current source')
+  sendButton.click()
+  await tick()
+  assert(payload?.text === '@selectedText' && payload.mentions.includes('selectedText'), 'Selection was not submitted through the mention resolver')
   render({ ...selection, sequence: 3 }, '草稿末尾', 1)
   // Simulate initial chat/project draft reset before the scheduled insertion.
   render({ ...selection, sequence: 3 }, '重置后的草稿', 2)

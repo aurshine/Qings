@@ -4,6 +4,7 @@ import type { SelectedTextContext } from '../../global'
 export interface EditorCommand { action: 'find' | 'replace' | 'jump'; line?: number; request: number }
 export interface EditorViewState { format: 'body-lines-v1'; headLine: number; headColumn: number; scrollTop: number }
 export interface MarkdownEditorProps {
+  viewRef?: { current: import('@codemirror/view').EditorView | null }
   content: string
   onChange: (value: string) => void
   rootPath: string | null

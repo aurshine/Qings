@@ -20,7 +20,7 @@ function safelyRecordUsage(root: string | null, record: Parameters<typeof record
 
 export function registerChatHandlers(): void {
   handleTrustedIpc('ai:turnChangeSummary', (_event, projectRef: string, id: string) => getTurnChangeSummary(requireOpenedProjectPath(projectRef), id))
-  handleTrustedIpc('ai:turnChangeFile', (_event, projectRef: string, id: string, path: string) => readTurnChangeFile(requireOpenedProjectPath(projectRef), id, path))
+  handleTrustedIpc('ai:turnChangeFile', (_event, projectRef: string, id: string, path: string, projection?: 'content') => readTurnChangeFile(requireOpenedProjectPath(projectRef), id, path, projection))
   handleTrustedIpc('ai:revertTurnChanges', async (event, projectRef: string, id: string, path?: string): Promise<TurnChangeRevertResult> => {
     const root = requireOpenedProjectPath(projectRef)
     return revertTurnChanges(root, id, path).then(({ summary, notifications }) => {

@@ -35,8 +35,8 @@
 | 错误通知、恢复控件、本地诊断日志 | `verify:app-update-ui`、`verify:vfs-ui`、`verify:window-close`、`verify:tool-output-ui`、`verify:debug-log` |
 | 项目背景上传、自动匹配主题 | `verify:vfs-ui`、`verify:project-ui-state`、`verify:image-assets` |
 | 聊天运行、原生会话、固定会话提示、分支、附件 | `verify:pi-conversation`、`verify:pi-sessions`、`verify:system-messages`、`verify:chat-lifecycle`、`verify:chat-branches`、`verify:chat-images`、`verify:chat-errors`、`verify:chat-state`。覆盖通知异常、自动重试和失败片段投影、停止和轮次收尾、上下文去重、压缩和分支重开。 |
-| 聊天消息展开、收起与滚动，全页及伴随栏的时间线和操作布局 | `verify:chat-message-ui`、`verify:chat-usage-ui`。后者也覆盖输入框下方的统计、详情弹层的方向和焦点、流式用量和输出速度更新，以及重试卡片的进度。 |
-| 聊天虚拟路径补全、选区引用 | `verify:chat-mentions`、`verify:chat-mention-ui`、`verify:project-identity` |
+| 聊天消息展开、收起与滚动，全页及伴随栏的时间线和操作布局 | `verify:chat-message-ui`、`verify:chat-usage-ui`。后者也覆盖新会话布局、生成期间编辑草稿、输入框下方的统计和占用提醒、详情弹层的方向和焦点、流式用量和输出速度更新，以及重试卡片的进度。 |
+| 聊天虚拟路径补全、选区引用、添加上下文菜单与引用移除 | `verify:chat-mentions`、`verify:chat-mention-ui`、`verify:project-identity` |
 | 聊天图片上传、粘贴、`@/images`、预览、行内引用 | `verify:chat-images`、`verify:chat-mentions`、`verify:chat-mention-ui`、`verify:chat-branches`、`verify:current-protocols` |
 | 模型设置、辅助模型、ChatGPT、传输、缓存、用量、凭据 | `verify:llm-config`、`verify:model-catalog`、`verify:chatgpt`、`verify:pi-reasoning`、`verify:model-transports`、`verify:token-usage`、`verify:model-management-ui`、`verify:chat-usage-ui`、`verify:pi-caching`、`verify:api-keys`。传输检查通过回环服务覆盖自定义容量、输出上限、压缩阈值和思考请求。聊天用量检查覆盖切换模型后的窗口和档位菜单。 |
 | 聊天上下文与提示词计数 | `verify:context-counting`、`verify:pi-sessions`、`verify:chat-usage-ui`。计数检查通过回环服务验证 OpenAI、Anthropic 和 Gemini 请求、缓存输入、提示变更、分支重开和失败回退。 |
@@ -44,7 +44,7 @@
 | AI 设置页签、服务商工作区、模型表单 | `verify:model-management-ui`、`verify:ui-system`。覆盖宽窄布局、模型搜索、表单回填、保存失败后保留输入、思考档位的显式启用与关闭、下拉框键盘操作，以及账号和密钥操作。 |
 | 提示装配、工具目录、子 Agent | `verify:system-messages`、`verify:pi-conversation`、`verify:pi-schemas`、`verify:tool-descriptions`、`verify:pi-subagents`。子任务验证使用本地回环服务核对请求、工具授权、模型回退、报告归属、全部失败、用量和停止。检查主会话请求可用 `export:system-prompt`，评估 Skill 选用可用 `evaluate:skill-routing`。 |
 | Agent 资源读取与搜索 | `verify:vfs` 覆盖目录路径的末尾斜杠、目录正文、虚拟地址、分页和授权范围。工具说明和回执使用 `verify:tool-descriptions`、`verify:tool-result-projections`。 |
-| 工具结果、停止边界、本轮文件差异及撤回 | `verify:tool-lifecycle`、`verify:tool-runtime-boundary`、`verify:tool-result-projections`、`verify:pi-subagents`、`verify:tool-output-ui`、`verify:manuscript-diff-ui`、`verify:vfs`。撤回检查涵盖确认、冲突反馈、目录声明、未保存草稿、批量提交失败和状态持久化。 |
+| 工具结果、停止边界、本轮文件差异及撤回 | `verify:tool-lifecycle`、`verify:tool-runtime-boundary`、`verify:tool-result-projections`、`verify:pi-subagents`、`verify:tool-output-ui`、`verify:manuscript-diff-ui`、`verify:vfs`。对照检查覆盖跨轮选稿、中文段内恢复、过期差异和独立撤销。撤回检查涵盖确认、冲突反馈、目录声明、未保存草稿、批量提交失败和状态持久化。 |
 | Windows 打包、更新与发布 | `verify:windows-installer`、`verify:app-update`、`verify:app-update-ui`、`verify:installer-paths`、`verify:github-release`、`verify:packaged-dependencies`、`verify:fuses`、`verify:branding`、`verify:velopack-engine` |
 
 - **架构改动**运行 `verify:module-boundaries`、`verify:source-reachability`、`verify:current-protocols` 和 `verify:trusted-ipc`，分别检查模块依赖、源码入口可达性、当前协议与可信 IPC。

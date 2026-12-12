@@ -474,6 +474,10 @@ async function verifyProject() {
   const agentTools = createProjectTools({ ...context, onFilesCommitted: turn.record })
   const apply = (name, args) => agentTools.find(tool => tool.name === name).execute(name, args)
   const moved = '/fiction/renamed.md'
+  const projection = beginTurnChanges(root, 'body-projection')
+  projection.record([{ path: chapter, before: '---\ntitle: original\n---\n原稿', after: '' }])
+  projection.finish('completed')
+  assert.deepEqual(readTurnChangeFile(root, 'body-projection', chapter, 'content'), { path: chapter, before: '原稿', after: '' })
   const original = (await reopened.query(chapter, tx => tx.snapshot(chapter))).raw
   await apply('move', { from: chapter, to: moved })
   await apply('edit', { path: moved, old_text: 'needle textABC', new_text: 'intermediate' })
@@ -500,7 +504,7 @@ async function verifyProject() {
   reverted.finish('completed')
   assert.equal(getTurnChangeSummary(root, 'reverted'), null)
   assert.throws(() => getTurnChangeSummary(root, '../outside'), /标识无效/)
-  assert.equal(clearTurnChanges(root), 2)
+  assert.equal(clearTurnChanges(root), 3)
   assert.equal(getTurnChangeSummary(root, 'turn1'), null)
   assert.equal((await reopened.query(moved, tx => tx.snapshot(moved))).raw, 'manual edit after both turns')
   await releaseWritingStatistics(root)

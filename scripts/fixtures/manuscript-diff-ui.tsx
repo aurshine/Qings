@@ -6,6 +6,13 @@ import { useAppTheme } from '../../src/renderer/src/hooks/useAppTheme'
 import '../../src/renderer/src/styles/index.css'
 import type { ElectronAPI } from '../../src/shared/electron-api'
 
+import { ManuscriptComparison } from '../../src/renderer/src/features/editor/ManuscriptComparison'
+import type { Comparison } from '../../src/renderer/src/features/editor/comparison'
+import { MarkdownEditor } from '../../src/renderer/src/components/markdown-editor/MarkdownEditor'
+import { DEFAULT_WRITING_PREFERENCES } from '../../src/shared/manuscript'
+import type { EditorView } from '@codemirror/view'
+import { undo } from '@codemirror/commands'
+
 const original = Array.from({ length: 2000 }, (_, i) => `第${i + 1}段：雨在黄昏落下，旅人推开旧书店的门。`).join('\n')
 const after = original.replace('第2段：', '第2段：一封意外的来信。')
 const chapter = '/fiction/第一章.md'
@@ -36,7 +43,11 @@ const getSummary: ElectronAPI['getTurnChangeSummary'] = async () => finished && 
   } : null
 window.electronAPI = {
   getTurnChangeSummary: getSummary,
-  readTurnChangeFile: async (_id, path) => { reads++; return { path, ...data[path] } },
+  readTurnChangeFile: async (id, path, _root, projection) => {
+    reads++
+    if (projection === 'content') return { path, before: id === 'first' ? '她把信折好，放回抽屉。\n中间一段保留\n旧结尾' : '收好', after: '揉碎' }
+    return { path, ...data[path] }
+  },
   revertTurnChanges: async (id, root, path) => {
     revertRequests.push(path)
     if (failRevert) return { error: '资源在本轮之后已变化' }
@@ -58,6 +69,26 @@ function Fixture() {
   const [theme, setTheme] = useState('ia-light')
   ;(window as any).setDiffTheme = setTheme
   useAppTheme(theme)
-  return <TurnChanges rootPath="book" requestId="turn" themeId={theme} />
+  const [request, setRequest] = useState<Comparison | null>(null)
+  const [content, setContent] = useState('她把信揉成一团，塞进抽屉深处。\r\n中间一段保留\r\n手写结尾')
+  const current = React.useRef<EditorView | null>(null)
+  Object.assign((window as any).diffTest, {
+    replaceFirst: () => current.current!.dispatch({ changes: { from: 3, to: 7, insert: '收起' } }),
+    undo: () => undo(current.current!), content: () => content,
+    append: () => current.current!.dispatch({ changes: { from: current.current!.state.doc.length, insert: '。' } }),
+  })
+  return <>
+    <TurnChanges rootPath="book" requestId="turn" themeId={theme}
+      turns={[{ id: 'first', label: '第一轮' }, { id: 'turn', label: '第三轮' }]}
+      onCompare={async value => { setRequest(value); return true }} />
+    <div className="writing-body" style={{ height: 500 }}>
+      {request && <ManuscriptComparison request={request} root="book" current={current} content={content}
+        preferences={DEFAULT_WRITING_PREFERENCES} blocked={false} onClose={() => setRequest(null)} />}
+      <div className="writing-page">
+        <MarkdownEditor viewRef={current} rootPath={null} filePath={null} preferences={DEFAULT_WRITING_PREFERENCES}
+          content={content} onChange={setContent} />
+      </div>
+    </div>
+  </>
 }
 createRoot(document.getElementById('root')!).render(<Fixture />)

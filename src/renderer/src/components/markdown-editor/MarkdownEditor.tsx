@@ -31,6 +31,8 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
       timer = setTimeout(save, 200)
     })
     editor.current = instance
+    const viewRef = latest.current.viewRef
+    if (viewRef) viewRef.current = instance.view
     updatePositionPath.current = path => {
       if (path === positionPath) return
       positionPath = path
@@ -48,6 +50,7 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
       unregister()
       if (timer) clearTimeout(timer)
       save()
+      if (viewRef) viewRef.current = null
       instance.destroy()
       editor.current = null
     }

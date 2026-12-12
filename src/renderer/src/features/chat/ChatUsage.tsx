@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
-import { X } from 'lucide-react'
+import { Database, X, Zap } from 'lucide-react'
 import { Button, IconButton } from '../../components/ui/controls'
 import { useDismissableLayer } from '../../components/ui/useDismissableLayer'
 import ViewportPortal from '../../components/ViewportPortal'
@@ -17,7 +17,7 @@ interface ChatUsageProps {
 }
 
 const decimalFormat = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 })
-const compactFormat = new Intl.NumberFormat('zh-CN', { notation: 'compact', maximumFractionDigits: 1 })
+const compactFormat = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 })
 
 function UsageDetails({ rows, className = '', label }: {
   rows: ReadonlyArray<readonly [string, string]>, className?: string, label?: string
@@ -88,15 +88,16 @@ export function ChatUsage({ usage, outputTokensPerSecond, contextTokens, context
   }
 
   return <div ref={row} className="chat-usage" role="group" aria-label="聊天统计">
-    {outputRate && <span className="chat-output-rate">平均输出 {outputRate}</span>}
-    {cacheHit !== undefined && <span className="chat-cache-hit">缓存命中 {cacheHit}</span>}
+    {outputRate && <span className="chat-output-rate"><Zap size={13} aria-hidden="true" /><span className="sr-only">平均输出 </span>{outputRate}</span>}
+
     {total > 0 && <Button ref={totalTrigger} className="chat-usage-trigger chat-total-trigger"
       aria-label={`累计消耗 ${formatTokenCount(total)} tokens`} aria-haspopup="dialog"
       aria-expanded={open === 'total'} aria-controls={open === 'total' ? id : undefined}
       onClick={() => setOpen(value => value === 'total' ? null : 'total')}>
-      累计 {compactFormat.format(total)} tokens
+      <Database size={13} aria-hidden="true" />{compactFormat.format(total)}
+      {cacheHit !== undefined && <span className="chat-cache-hit">缓存 {cacheHit}</span>}
     </Button>}
-    <Button ref={contextTrigger} className="chat-usage-trigger chat-context-trigger"
+    <Button ref={contextTrigger} className="chat-usage-trigger chat-context-trigger" data-warning={fill >= 80 || undefined}
       aria-label={`上下文占用 ${percentText}`} aria-haspopup="dialog"
       aria-expanded={open === 'context'} aria-controls={open === 'context' ? id : undefined}
       onClick={() => setOpen(value => value === 'context' ? null : 'context')}>
@@ -104,7 +105,7 @@ export function ChatUsage({ usage, outputTokensPerSecond, contextTokens, context
         <circle className="chat-context-track" cx="10" cy="10" r="7" />
         {fill > 0 && <circle className="chat-context-fill" cx="10" cy="10" r="7" pathLength="100" strokeDasharray={`${fill} 100`} />}
       </svg>
-      <span>上下文 {percentText}</span>
+      <span>{percentText}</span>
     </Button>
     {open && <ViewportPortal><div ref={panel} id={id} className="aw-popover chat-usage-popup" role="dialog" aria-label={dialogLabel} style={position}>
       <div className="chat-usage-heading">
@@ -114,7 +115,7 @@ export function ChatUsage({ usage, outputTokensPerSecond, contextTokens, context
       {open === 'context' ? <>
         <div className="chat-usage-detail"><span>当前上下文（估算）</span><span>{percentText}</span></div>
         <div className="aw-text-muted">{tokensKnown ? `≈${formatTokenCount(contextTokens)}` : '待更新'} / {windowKnown ? formatTokenCount(contextWindow) : '窗口未知'} tokens</div>
-        {percent !== null && <div className="chat-context-meter" role="progressbar" aria-label="上下文窗口占用"
+        {percent !== null && <div className="chat-context-meter" data-warning={fill >= 80 || undefined} role="progressbar" aria-label="上下文窗口占用"
           aria-valuemin={0} aria-valuemax={100} aria-valuenow={fill} aria-valuetext={percentText}><span style={{ width: `${fill}%` }} /></div>}
         <UsageDetails className="chat-context-breakdown" label={contextBreakdown?.source === 'api' ? '固定内容 API 计数' : '固定内容估算'} rows={[
           ['系统提示词', breakdownValue(contextBreakdown?.systemPrompt)],

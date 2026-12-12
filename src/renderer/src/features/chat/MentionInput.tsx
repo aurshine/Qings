@@ -1,4 +1,6 @@
 import { Button, Input } from '../../components/ui/controls'
+import { MenuSurface } from '../../components/ui/Menu'
+import ViewportPortal from '../../components/ViewportPortal'
 import React, { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { EditorContent, useEditor } from '@tiptap/react';
 import { Slice } from '@tiptap/pm/model';
@@ -9,7 +11,7 @@ import Mention from '@tiptap/extension-mention';
 import HardBreak from '@tiptap/extension-hard-break';
 import Placeholder from '@tiptap/extension-placeholder';
 import { UndoRedo } from '@tiptap/extensions/undo-redo';
-import { ArrowUp, ChevronRight, File, Folder, Loader2, Paperclip, Square, X } from 'lucide-react';
+import { ArrowLeft, ArrowUp, ChevronRight, File, Folder, ImagePlus, Loader2, Plus, TextSelect, Square, X } from 'lucide-react';
 import type { ChatImageAttachment, SelectedTextContext } from '../../global';
 import type { ChatBodyPart } from '../../../../shared/app-contracts';
 import { chatImageLabel, nameNewChatImages } from '../../../../shared/chat-image-references';
@@ -184,6 +186,10 @@ export const MentionInput: React.FC<MentionInputProps> = ({
   onAbort,
 }) => {
   const [query, setQuery] = useState<string | null>(null);
+  const [addMenu, setAddMenu] = useState<string | null>(null);
+  const addTrigger = React.useRef<HTMLButtonElement>(null);
+  const folder = useChatMentions(projectRef, addMenu?.startsWith('/') ? addMenu : null);
+  const [references, setReferences] = useState<string[]>([]);
   const [activeIndex, setActiveIndex] = useState(0);
   const [pendingImages, setPendingImages] = useState<ChatImageAttachment[]>([]);
   const [preview, setPreview] = useState<ChatImageAttachment>();
@@ -283,7 +289,7 @@ export const MentionInput: React.FC<MentionInputProps> = ({
         if (!clipboard) return false;
         const files = Array.from(clipboard.files).filter(file => file.type.startsWith('image/') || imageType(file));
         if (!files.length) return false;
-        if (!disabled && !isStreaming) void selectImages(files);
+        if (!disabled) void selectImages(files);
         return true;
       },
       // The default plain-text parser collapses consecutive newlines.
@@ -302,6 +308,7 @@ export const MentionInput: React.FC<MentionInputProps> = ({
           setQuery(null);
           return true;
         }
+        if (event.key === 'Enter' && event.ctrlKey && isStreaming) return true;
         if (query !== null && items.length > 0) {
           if (event.key === 'ArrowDown') {
             event.preventDefault();
@@ -337,7 +344,15 @@ export const MentionInput: React.FC<MentionInputProps> = ({
     onBlur: () => setQuery(null),
   });
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    if (editor && !editor.isDestroyed) editor.setEditable(!disabled, false);
+    if (disabled) {
+      setQuery(null);
+      setAddMenu(null);
+    }
+  }, [editor, disabled]);
+
+  useLayoutEffect(() => {
     if (!editor || editor.isDestroyed || draftText === undefined) return;
     editor.commands.setContent(textToDocument(draftText, draftBodyParts, [...previousImages, ...(draftImages ?? [])]));
     editor.commands.focus('end');
@@ -347,13 +362,15 @@ export const MentionInput: React.FC<MentionInputProps> = ({
   }, [draftImages, draftText, draftBodyParts, draftResetKey, editor]);
 
   useLayoutEffect(() => {
+    setReferences([]);
+    setAddMenu(null);
     setIsReadingImages(false);
     setPreview(undefined);
     return () => { imageRead.current = null; };
   }, [draftResetKey, projectRef]);
 
   useLayoutEffect(() => {
-    if (!editor || editor.isDestroyed || isStreaming) return;
+    if (!editor || editor.isDestroyed) return;
     const { state, view } = editor;
     const update = state.tr;
     state.doc.descendants((node, pos) => {
@@ -364,11 +381,11 @@ export const MentionInput: React.FC<MentionInputProps> = ({
       if (label !== node.attrs.label) update.setNodeMarkup(pos, undefined, { ...node.attrs, label });
     });
     if (update.docChanged) view.dispatch(update.setMeta('addToHistory', false));
-  }, [editor, isStreaming, pendingImages, pendingImageLabels, previousImages]);
+  }, [editor, pendingImages, pendingImageLabels, previousImages]);
 
   useEffect(() => {
     if (!selectedTextContext) { insertedSelectionRef.current = null; return; }
-    if (!editor || editor.isDestroyed) return;
+    if (!editor || editor.isDestroyed || disabled) return;
     const { sequence, sourcePath } = selectedTextContext;
     const previous = insertedSelectionRef.current;
     if (previous?.sequence === sequence && previous.sourcePath === sourcePath) return;
@@ -378,7 +395,7 @@ export const MentionInput: React.FC<MentionInputProps> = ({
       const text = editor.getText({ blockSeparator: '\n' });
       const tokens = collectMentionTokens(editor.getJSON());
       const alreadyInserted = tokens.ids.includes('selectedText') || parseMentions(text).includes('selectedText');
-      if (alreadyInserted) editor.commands.focus('end');
+      if (alreadyInserted || references.includes('selectedText')) editor.commands.focus('end');
       else {
         const content: JSONContent[] = [];
         if (text && !/\s$/.test(text)) content.push({ type: 'text', text: ' ' });
@@ -389,7 +406,7 @@ export const MentionInput: React.FC<MentionInputProps> = ({
       setQuery(null);
     }, 0);
     return () => window.clearTimeout(pending);
-  }, [editor, selectedTextContext, draftText, draftImages, draftResetKey]);
+  }, [editor, selectedTextContext, draftText, draftImages, draftResetKey, disabled, references]);
 
   const selectImages = async (files: File[]) => {
     if (!files.length || imageRead.current) return;
@@ -465,14 +482,27 @@ export const MentionInput: React.FC<MentionInputProps> = ({
     setQuery(null);
   };
 
+  const addReference = (id: string) => {
+    if (!editor) return;
+    if (!parseMentions(editor.getText()).includes(id)) {
+      setReferences(current => current.includes(id) ? current : [...current, id]);
+    }
+    setAddMenu(null);
+    editor.commands.focus();
+  };
+
   const send = () => {
     if (!editor || disabled || isStreaming || imageRead.current) return;
     // Each paragraph boundary is one visible line break in the composer.
-    const text = editor.getText({ blockSeparator: '\n' }).trim();
+    const draft = editor.getText({ blockSeparator: '\n' }).trim();
+    const inline = parseMentions(draft);
+    const attached = references.filter(id => !inline.includes(id)).map(id => formatMention(id)).join(' ');
+    const text = [draft, attached].filter(Boolean).join('\n');
     if (!text && pendingImages.length === 0) return;
     const doc = editor.getJSON();
     const tokens = collectMentionTokens(doc);
     const bodyParts = collectBodyParts(doc);
+    if (bodyParts && attached) bodyParts.push({ type: 'text', text: '\n' + attached });
     const mentionText = bodyParts?.map(part => part.type === 'text' ? part.text : '\n').join('') ?? text;
     const mentions = Array.from(new Set([...tokens.ids.filter(id => !id.startsWith('image:')), ...parseMentions(mentionText).filter(name => !tokens.labels.includes(name))]));
     onSend({ text, mentions, images: pendingImages, bodyParts });
@@ -525,17 +555,33 @@ export const MentionInput: React.FC<MentionInputProps> = ({
       )}
 
         <div className="chat-composer-surface">
+          {references.length > 0 && <div className="chat-reference-list">
+            {references.map(id => {
+              const selection = id === 'selectedText';
+              const path = selection ? selectedTextContext?.sourcePath : id;
+              const name = path?.split('/').at(-1) || '选区已失效';
+              return <div key={id} className="chat-reference">
+                <details>
+                  <summary>{selection ? <TextSelect size={14} /> : <File size={14} />}<span>{name}</span></summary>
+                  <div>{path}{selection && <blockquote>{selectedTextContext?.text}</blockquote>}</div>
+                </details>
+                <Button aria-label={`移除引用 ${name}`} disabled={disabled}
+                  onClick={() => setReferences(current => current.filter(value => value !== id))}><X size={13} /></Button>
+              </div>;
+            })}
+          </div>}
           {pendingImages.length > 0 && (
-            <div className="chat-image-attachments flex gap-4 overflow-x-auto border-b px-4 pb-3 pt-4" style={{ borderColor: 'var(--aw-border)' }}>
+            <div className="chat-image-attachments flex gap-4 overflow-x-auto px-2 pb-1 pt-4">
               {pendingImages.map(image => (
                 <div key={image.id} className="chat-image-attachment relative shrink-0">
-                  <Button type="button" className="chat-image-thumbnail h-16 min-w-10 overflow-hidden rounded-lg border" style={{ borderColor: 'var(--aw-border)' }}
+                  <Button type="button" className="chat-image-thumbnail h-12 min-w-10 overflow-hidden rounded-lg border" style={{ borderColor: 'var(--aw-border)' }}
                     aria-label={`预览图片 ${image.originalName}`} onClick={() => setPreview(image)}>
                     <img src={image.dataUrl || undefined} alt={image.originalName} className="h-full w-auto max-w-48 object-contain" />
                   </Button>
                   <Button
                     type="button"
                     className="chat-image-remove"
+                    disabled={disabled}
                     onClick={() => removeImage(image.id)}
                     aria-label={`删除图片 ${image.originalName}`}
                   >
@@ -561,19 +607,40 @@ export const MentionInput: React.FC<MentionInputProps> = ({
             <EditorContent editor={editor} />
             <div className="chat-composer-toolbar">
               <Button
+                ref={addTrigger}
                 type="button"
                 className="chat-composer-icon"
-                disabled={disabled || isStreaming || isReadingImages || pendingImages.length >= MAX_IMAGE_COUNT}
-                onClick={() => imageInputRef.current?.click()}
-                aria-label="添加图片"
+                disabled={disabled || !editor}
+                onClick={() => setAddMenu(addMenu ? null : 'add')}
+                aria-label="添加上下文" aria-haspopup="menu" aria-expanded={addMenu !== null}
               >
-                {isReadingImages ? <Loader2 size={15} className="animate-spin" /> : <Paperclip size={16} />}
+                {isReadingImages ? <Loader2 size={15} className="animate-spin" /> : <Plus size={18} />}
               </Button>
+              {addMenu && <ViewportPortal><MenuSurface key={addMenu} label="添加上下文" triggerRef={addTrigger}
+                anchor={addTrigger.current ?? undefined} placement="bottom" className="chat-add-menu"
+                closeOnSelect={false} onClose={() => setAddMenu(null)}>
+                {addMenu === 'add' ? <>
+                  <Button disabled={isReadingImages || pendingImages.length >= MAX_IMAGE_COUNT}
+                    onClick={() => { setAddMenu(null); imageInputRef.current?.click(); }}><ImagePlus size={15} />添加图片</Button>
+                  <Button onClick={() => setAddMenu('/')}><File size={15} />引用文件</Button>
+                  <Button disabled={!selectedTextContext?.text || !selectedTextContext.sourcePath}
+                    onClick={() => addReference('selectedText')}><TextSelect size={15} />引用当前选区</Button>
+                </> : <>
+                  <Button onClick={() => setAddMenu(addMenu === '/' ? 'add' : addMenu.slice(0, addMenu.lastIndexOf('/')) || '/')}>
+                    <ArrowLeft size={15} /><span>{addMenu}</span>
+                  </Button>
+                  {folder?.entries.map(entry => <Button key={entry.path}
+                    onClick={() => entry.kind === 'directory' ? setAddMenu(entry.path) : addReference(entry.path)}>
+                    {entry.kind === 'directory' ? <Folder size={15} /> : <File size={15} />}<span>{entry.name}</span>
+                  </Button>)}
+                  {!folder?.entries.length && <div role="status">{!folder ? '加载中…' : folder.failed ? '无法加载目录' : '空目录'}</div>}
+                </>}
+              </MenuSurface></ViewportPortal>}
               <div className="chat-composer-controls">{controls}</div>
               <Button variant="primary"
                 type="button"
                 onClick={isStreaming ? onAbort : send}
-                disabled={!isStreaming && (disabled || isReadingImages || (!hasText && pendingImages.length === 0))}
+                disabled={!isStreaming && (disabled || isReadingImages || (!hasText && !pendingImages.length && !references.length))}
                 className="chat-composer-submit"
                 data-streaming={isStreaming || undefined}
                 aria-label={isStreaming ? '停止生成' : '发送消息'}

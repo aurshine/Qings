@@ -1,3 +1,5 @@
+import type { Comparison, OpenComparison } from '../editor/comparison'
+import { workspaceAreas } from '../../../../shared/workspace-area'
 import { showError } from '../../utils/toastManager'
 import { useModalFocus } from '../../components/ui/Dialog'
 import { Button } from '../../components/ui/controls'
@@ -61,7 +63,8 @@ function FileComparison({ rootPath, id, path, themeId }: { rootPath: string; id:
 
 const labels = { created: '新建', modified: '修改', deleted: '删除' }
 
-export function TurnDiffViewer({ rootPath, summary, themeId = DEFAULT_APP_THEME_ID, onSummaryChange, onClose }: {
+export function TurnDiffViewer({ turns, onCompare, rootPath, summary, themeId = DEFAULT_APP_THEME_ID, onSummaryChange, onClose }: {
+  turns?: Comparison['turns']; onCompare?: OpenComparison
   rootPath: string; summary: TurnChangeSummary; themeId?: string; onSummaryChange: (summary: TurnChangeSummary | null) => void; onClose: () => void
 }) {
   const [selectedPath, setSelectedPath] = useState(summary.files[0].path)
@@ -74,6 +77,18 @@ export function TurnDiffViewer({ rootPath, summary, themeId = DEFAULT_APP_THEME_
   const surface = useRef<HTMLDivElement>(null)
   const close = () => { if (!reverting) onClose() }
   useModalFocus(surface, true, close)
+
+  const canCompare = turns && onCompare && selected.kind !== 'deleted' && !(selected.kind === 'created' && selected.reverted)
+    && workspaceAreas.some(area => selected.displayPath.startsWith('/' + area + '/'))
+  const compare = async () => {
+    if (!onCompare || !turns) return
+    setReverting(true)
+    try {
+      if (await onCompare({ path: selected.displayPath, snapshotPath: selected.path, requestId: summary.id, turns })) onClose()
+      else setRevertError('无法打开当前稿，请检查资源是否仍存在或有保存冲突。')
+    } catch (error) { setRevertError(formatDiagnosticMessage(error, '打开对照失败')) }
+    finally { setReverting(false) }
+  }
 
   const revert = async () => {
     if (confirmation === undefined || reverting) return
@@ -109,6 +124,7 @@ export function TurnDiffViewer({ rootPath, summary, themeId = DEFAULT_APP_THEME_
       <main className="turn-diff-main">
         <div className="turn-diff-resource">
           <div className="turn-diff-path">{selected.displayPath}</div>
+          {canCompare && <Button variant="secondary" disabled={reverting} onClick={() => void compare()}>与当前稿对照</Button>}
           <Button variant="secondary" disabled={reverting || selected.reverted} onClick={() => setConfirmation(selected.path)}>撤回改动</Button>
         </div>
         <div className="turn-diff-sides"><span>修改前</span><span>修改后</span></div>

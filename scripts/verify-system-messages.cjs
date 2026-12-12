@@ -39,7 +39,7 @@ async function verifyComposition() {
   assert.ok(!changed.includes('测试作品') && !changed.includes('保留人物的停顿'), 'Prompt inputs must not leak between builds')
 
   const empty = await buildRootPrompt('main-agent', '', loader)
-  assert.match(empty, /^你正在共创的作品：\n\n## 作品资源$/m)
+  assert.match(empty, /^你正在共创的作品：\n\n## 资料获取$/m)
   assert.doesNotMatch(empty, /^\s*\{\w+\}\s*$/m, 'Empty context must resolve every runtime slot')
   assert.equal(await buildRootPrompt(undefined, '测试作品', loader), '')
   const oldMemory = `<project_memory description="/memory/memory.md 完整内容。">\n${escapedMemory}\n</project_memory>\n\n`

@@ -18,6 +18,8 @@ disable-model-invocation: true
 | --- | --- |
 | GPT Image 2.5 Sunburst 图片生成或编辑文本 | [图片转译](references/gpt-image-translator.md) |
 | MOSS-Image Base/SFT 文生图及文本布局 | [MOSS 转译](references/moss-image-translator.md) |
+| Seedream（豆包/即梦）图片生成与编辑 | [Seedream 转译](references/seedream-translator.md) |
+| Nano Banana（Gemini 原生生图）图片生成与编辑 | [Nano Banana 转译](references/nano-banana-translator.md) |
 | MiniMax/Hailuo H3 本地 ComfyUI 视频输入 | [H3 转译](references/minimax-h3-translator.md) |
 | H3 Ref2VA 扩展参考模式 | 在 H3 共同规则之外读[六字段格式](references/minimax-h3-reference.md) |
 | ACE-Step 1.5 本地器乐输入 | [ACE-Step 转译](references/ace-step-translator.md) |
