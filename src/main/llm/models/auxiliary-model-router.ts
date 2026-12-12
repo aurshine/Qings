@@ -1,4 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises'
+import { retryDelayMs } from '@earendil-works/pi-ai'
+import { modelRetryPolicy } from './model-retry'
 import { logError } from '../../desktop/debug-log'
 import { readAISettings } from '../../project/ai-settings-store'
 import type { ProjectModelRef } from '../../../shared/model-catalog'
@@ -6,7 +8,6 @@ import { AIError, AIErrorType, classifyError } from '../ai-error'
 import { resolveClientConfig, type ProjectModel } from './model-resolver'
 
 const AUXILIARY_RETRIES = 1
-const RETRY_DELAY_MS = 100
 
 type ModelOptions = Pick<Parameters<typeof resolveClientConfig>[1], 'timeout' | 'max_tokens'>
 
@@ -39,11 +40,14 @@ export function createAuxiliaryModelRouter(root: string | null, fallback: Projec
   }
 
   const run = async <T>(request: (model: ProjectModel, signal?: AbortSignal, timeoutMs?: number) => Promise<T>, signal?: AbortSignal): Promise<T> => {
+    const policy = modelRetryPolicy()
     const auxiliaryTimeout = options.timeout === undefined ? undefined : Math.max(1,
-      Math.floor((options.timeout - candidates.length * RETRY_DELAY_MS) / (candidates.length * (AUXILIARY_RETRIES + 1) + 1)))
+      Math.floor((options.timeout - candidates.length * policy.baseDelayMs) / (candidates.length * (AUXILIARY_RETRIES + 1) + 1)))
     for (;;) {
       const model = await resolve(signal)
       const isFallback = index === candidates.length
+      // Titles keep their hard deadline and one final attempt. Delegation can recover on the parent model.
+      const retries = isFallback ? (boundFallback ? policy.maxRetries : 0) : AUXILIARY_RETRIES
       for (let attempt = 0; ; attempt++) {
         signal?.throwIfAborted()
         const timeoutMs = isFallback ? options.timeout : auxiliaryTimeout
@@ -55,11 +59,12 @@ export function createAuxiliaryModelRouter(root: string | null, fallback: Projec
           return result
         } catch (error) {
           signal?.throwIfAborted()
-          if (isFallback) throw error
           const reason = deadline?.aborted ? deadline.reason : error
+          const retry = attempt < retries && isRetryable(reason)
+          if (isFallback && !retry) throw reason
           logError('agent.auxiliary-model.request', reason, { ...route[index], attempt: attempt + 1 })
-          if (attempt === AUXILIARY_RETRIES || !isRetryable(reason)) break
-          await delay(RETRY_DELAY_MS * 2 ** attempt, undefined, { signal })
+          if (!retry) break
+          await delay(retryDelayMs(policy, attempt + 1), undefined, { signal })
         }
       }
       index++
@@ -82,6 +87,7 @@ async function withAttemptDeadline<T>(request: () => Promise<T>, signal?: AbortS
 
 function isRetryable(error: unknown): boolean {
   const { type, statusCode } = error instanceof AIError ? error : classifyError(error)
+  if (/insufficient_quota|quota exceeded|out of budget|billing|usage_limit_exceeded|usage limit reached|(?:Go|Free)UsageLimitError/i.test(String(error))) return false
   return statusCode === 408 || type === AIErrorType.NETWORK || type === AIErrorType.RATE_LIMIT || type === AIErrorType.SERVER
-    || type === AIErrorType.TIMEOUT || (type === AIErrorType.UNKNOWN && /fetch failed|connection (?:closed|reset)|network error/i.test(String(error)))
+    || type === AIErrorType.TIMEOUT || (type === AIErrorType.UNKNOWN && /fetch failed|connection (?:closed|reset|error)|network error/i.test(String(error)))
 }

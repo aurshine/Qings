@@ -8,8 +8,9 @@ async function main() {
   const fixture = await modelFixture()
   fixture.descriptor.contextWindow = 128000
   const providerError = 'opencode API error (403): {"type":"FreeTierError","message":"OpenCode\'s free tier can only be used from within OpenCode"}'
-  let mode, attempts
+  let mode, attempts, starts
   globalThis.__qingsErrorModel = await projectModelFixture(fixture.descriptor, () => {
+    starts.push(Date.now())
     attempts++
     if (mode === 'recovered' && attempts === 3) return fixture.stream(fixture.assistant('恢复成功', { durationMs: 160 }))
     if (mode === 'no-usage') return fixture.stream(fixture.assistant('没有用量', { durationMs: 160, usage: { ...fixture.usage, output: 0 } }))
@@ -28,7 +29,7 @@ async function main() {
   const { SessionManager } = await import('@earendil-works/pi-coding-agent')
   try {
     for (const scenario of ['connection', 'recovered', 'stopped', 'no-usage', '403', 'secret', 'empty', 'nonstream', 'setup']) {
-      mode = scenario; attempts = 0
+      mode = scenario; attempts = 0; starts = []
       globalThis.__qingSetupFailure = scenario === 'setup'
       const owner = await runtime.ConversationSession.open(root, scenario)
       let finish
@@ -60,13 +61,18 @@ async function main() {
       const expectedRate = scenario === 'recovered' ? 12.5 : undefined
       assert.equal(events.findLast(event => event.type === 'assistant_end')?.outputTokensPerSecond, expectedRate)
       assert.equal(display.outputTokensPerSecond, expectedRate)
+      for (let i = 1; i < starts.length; i++) {
+        assert(starts[i] - starts[i - 1] >= 740 * 2 ** (i - 1), 'Retry fired before the minimum backoff')
+      }
       const retryProgress = retryUpdates.map(({ attempt, maxAttempts, status }) => [attempt, maxAttempts, status])
       const retried = ['recovered', 'connection', 'stopped'].includes(scenario)
       const finalRetryStatus = { recovered: 'success', connection: 'error', stopped: 'stopped' }[scenario]
-      assert.deepEqual(retryProgress, scenario === 'stopped' ? [[1, 2, 'running'], [1, 2, 'stopped']]
-        : retried ? [[1, 2, 'running'], [2, 2, 'running'], [2, 2, finalRetryStatus]] : [])
+      const count = { stopped: 1, recovered: 2, connection: 3 }[scenario]
+      const expected = Array.from({ length: count ?? 0 }, (_, index) => [index + 1, 3, 'running'])
+      if (count) expected.push([count, 3, finalRetryStatus])
+      assert.deepEqual(retryProgress, expected)
       if (scenario === 'nonstream') {
-        assert.deepEqual(retryCards(display.messages).map(({ attempt, status }) => [attempt, status]), [[2, 'error']])
+        assert.deepEqual(retryCards(display.messages).map(({ attempt, status }) => [attempt, status]), [[3, 'error']])
       } else {
         assert.deepEqual(retryCards(display.messages), retried ? [retryUpdates.at(-1)] : [])
         assert.deepEqual(retryCards(preview), retryCards(display.messages), 'Live card differs from the saved timeline')
@@ -96,9 +102,9 @@ async function main() {
       assert.equal(projected[0].message, live, `${scenario}: live/history mismatch`)
       if (scenario === '403') assert.ok(live.includes(providerError))
       if (scenario === 'connection') {
-        assert.equal(attempts, 3, 'Retry was disabled instead of fixing projection')
-        assert.deepEqual(reply(preview), ['断流片段 3'])
-        assert.equal(owner.manager.getBranch().filter(e => e.type === 'message' && e.message.role === 'assistant' && e.message.stopReason === 'error').length, 3, 'Native retry evidence was deleted')
+        assert.equal(attempts, 4, 'Retry was disabled instead of fixing projection')
+        assert.deepEqual(reply(preview), ['断流片段 4'])
+        assert.equal(owner.manager.getBranch().filter(e => e.type === 'message' && e.message.role === 'assistant' && e.message.stopReason === 'error').length, 4, 'Native retry evidence was deleted')
         assert.ok(live.includes('Connection error.'))
         assert.equal((await owner.load()).messages.filter(m => m.role === 'error').length, 1)
         const recovered = await loadPiFixture(entry, 'chat-errors-reopen', overrides)

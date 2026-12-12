@@ -8,6 +8,7 @@ import type { AgentMessage, AgentToolResult } from '@earendil-works/pi-agent-cor
 import { installPiToolResultBoundary } from './pi-tool-result-boundary'
 import { addTokenUsage, stageUsage } from '../../../shared/token-usage'
 import type { AiChatParams, UsageReport } from '../../../shared/ai-contracts'
+import { modelRetryPolicy } from '../models/model-retry'
 import type { ProjectModel } from '../models/model-resolver'
 import { CHATGPT_PROVIDER_ID } from '../../../shared/chatgpt'
 import { chatGPTStreamIntent } from '../models/chatgpt-provider'
@@ -18,7 +19,6 @@ import { describeToolArgs, logInfo, logError } from '../../desktop/debug-log'
 import {
   COMPACTION_RESERVE_TOKENS, COMPACTION_RESERVE_WINDOW_RATIO,
   COMPACTION_KEEP_RECENT_TOKENS, COMPACTION_KEEP_RECENT_WINDOW_RATIO,
-  PI_MAX_RETRIES, PI_RETRY_BASE_DELAY_MS, PI_MAX_AGENT_DELAY_MS,
 } from './constants'
 
 interface PiSessionOptions {
@@ -71,7 +71,7 @@ export async function runPiSession(
       reserveTokens: Math.min(COMPACTION_RESERVE_TOKENS, Math.floor(window * COMPACTION_RESERVE_WINDOW_RATIO)),
       keepRecentTokens: Math.min(COMPACTION_KEEP_RECENT_TOKENS, Math.floor(window * COMPACTION_KEEP_RECENT_WINDOW_RATIO)),
     },
-    retry: { enabled: true, maxRetries: PI_MAX_RETRIES, baseDelayMs: PI_RETRY_BASE_DELAY_MS, maxAgentDelayMs: PI_MAX_AGENT_DELAY_MS },
+    retry: modelRetryPolicy(),
     cacheWarming: 'off',
   })
   const resources = options.promptSkills === undefined || content.startsWith('/skill:')
@@ -138,7 +138,7 @@ export async function runPiSession(
     const startedAt = Date.now()
     logInfo('agent.model.start', { sessionId: options.sessionId, model: requestModel.id, stage: root ? 'root' : 'compaction' })
     const response = await piStream(requestModel, context, {
-      ...chatModel.options, ...request, env: {},
+      ...chatModel.options, ...request, env: {}, maxRetries: 0,
       sessionId: root ? options.sessionId ?? manager.getSessionId() : request?.sessionId,
       cacheRetention: root ? 'short' : 'none',
       ...(root && options.onRootPayload ? { onPayload: async (payload, transportModel) => {

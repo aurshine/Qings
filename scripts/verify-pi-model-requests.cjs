@@ -13,24 +13,47 @@ let capturedConfig
 let capturedOptions
 let completeOverride
 let settings = {}
-const originalLoad = Module._load
-Module._load = function (name, ...args) {
-  if (name === '@earendil-works/pi-ai') return { getSupportedThinkingLevels: model => model.levels }
-  if (name === '../models/chatgpt-provider') return { chatGPTStreamIntent: () => ({}) }
-  if (name === '../../project/ai-settings-store') return { readAISettings: () => settings }
-  if (name === './model-resolver') return { resolveClientConfig: async (_root, config) => {
-    capturedConfig = config
-    return { model: { provider: config.provider, id: config.model, levels: config.provider === 'opencode' ? ['low', 'medium'] : ['off', 'high'] }, options: { maxTokens: config.max_tokens }, runtime: { completeSimple: async (model, context, options) => {
-      capturedContext = context; capturedOptions = options; return completeOverride ? completeOverride(options, model) : nextResponse
-    } } }
-  } }
-  if (name === '../prompt-loader') return { getPromptLoader: () => promptLoader }
-  return originalLoad.call(this, name, ...args)
+async function verifyCooldown() {
+  const { modelFetch } = require('../src/main/llm/models/model-retry.ts')
+  const url = 'https://fixture.invalid/model'
+  let sent = 0
+  const send = async () => { sent++; return new Response() }
+  const limit = (provider, value) => modelFetch('a', provider, async () =>
+    new Response(null, { status: 429, headers: { 'Retry-After': value } }))(url)
+  await limit('shared', new Date(Date.now() + 60_000).toUTCString())
+  await assert.rejects(modelFetch('a', 'shared', send)(url), /30 秒/)
+  assert.equal(sent, 0, 'A separate caller bypassed provider cooldown')
+  await modelFetch('b', 'shared', send)(url)
+  await modelFetch('a', 'other', send)(url)
+  assert.equal(sent, 2, 'Unrelated provider or project blocked')
+  await limit('cancel', '5')
+  const controller = new AbortController()
+  const pending = modelFetch('a', 'cancel', send)(url, { signal: controller.signal })
+  controller.abort()
+  await assert.rejects(pending, { name: 'AbortError' })
+  assert.equal(sent, 2, 'Cancelled cooldown sent a request')
 }
-let generateChatTitle
-try { ({ generateChatTitle } = require('../src/main/llm/conversation/model-requests.ts')) } finally { Module._load = originalLoad }
 
 async function main() {
+  await verifyCooldown()
+  const { retryDelayMs } = await import('@earendil-works/pi-ai')
+  const originalLoad = Module._load
+  Module._load = function (name, ...args) {
+    if (name === '@earendil-works/pi-ai') return { retryDelayMs, getSupportedThinkingLevels: model => model.levels }
+    if (name === '../models/chatgpt-provider') return { chatGPTStreamIntent: () => ({}) }
+    if (name === '../../project/ai-settings-store') return { readAISettings: () => settings }
+    if (name === './model-resolver') return { resolveClientConfig: async (_root, config) => {
+      capturedConfig = config
+      return { model: { provider: config.provider, id: config.model, levels: config.provider === 'opencode' ? ['low', 'medium'] : ['off', 'high'] }, options: { maxTokens: config.max_tokens }, runtime: { completeSimple: async (model, context, options) => {
+        capturedContext = context; capturedOptions = options; return completeOverride ? completeOverride(options, model) : nextResponse
+      } } }
+    } }
+    if (name === '../prompt-loader') return { getPromptLoader: () => promptLoader }
+    return originalLoad.call(this, name, ...args)
+  }
+  let generateChatTitle
+  try { ({ generateChatTitle } = require('../src/main/llm/conversation/model-requests.ts')) } finally { Module._load = originalLoad }
+
   nextResponse = { role: 'assistant', content: [], usage, stopReason: 'error', errorMessage: '403: Model access denied' }
   assert.deepEqual(await generateChatTitle(null, { provider: 'test', model: 'test', userPrompt: 'hello' }), {
     success: false, error: { type: 'auth', message: '标题生成失败，请查看日志' },

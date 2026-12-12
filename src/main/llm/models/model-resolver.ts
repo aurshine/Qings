@@ -1,3 +1,4 @@
+import { modelFetch } from './model-retry'
 import { getApiKey } from '../../desktop/secretStore'
 import { readAISettings } from '../../project/ai-settings-store'
 import { validateModelUrl } from '../../project/model-config-store'
@@ -27,7 +28,9 @@ export async function resolveClientConfig(root: string | null, params: Pick<AiCh
   const setting = params.reasoning_effort ?? getModelReasoningSetting(readAISettings(root), model.provider, model.id, supportedLevels)
   const reasoning = setting === 'auto' ? undefined : setting
   if (reasoning && !supportedLevels.includes(reasoning)) throw new AIError(AIErrorType.INVALID_REQUEST, '此模型不支持选择的思考强度')
-  return { runtime, model, options: { timeoutMs: params.timeout, maxTokens: params.max_tokens, reasoning: reasoning === 'off' ? undefined : reasoning,
+  // Pi's Google adapters reject custom fetch implementations.
+  const fetch = model.api === 'google-generative-ai' || model.api === 'google-vertex' ? undefined : modelFetch(root, model.provider)
+  return { runtime, model, options: { fetch, timeoutMs: params.timeout, maxTokens: params.max_tokens, reasoning: reasoning === 'off' ? undefined : reasoning,
     ...chatGPTStreamIntent(reasoning), env: {} }, reasoningEffort: reasoning, countPromptTokens }
 }
 export type ProjectModel = Awaited<ReturnType<typeof resolveClientConfig>>

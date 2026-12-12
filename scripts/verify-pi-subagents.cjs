@@ -37,10 +37,11 @@ async function main() {
   const server = createServer(async (request, response) => {
     let raw = ''
     for await (const bytes of request) raw += bytes
+    if (request.url !== '/v1/chat/completions') { response.writeHead(404); response.end(); return }
     const body = JSON.parse(raw)
     const main = body.messages.some(message => message.role === 'system' && String(message.content).includes('Qings'))
     const results = body.messages.filter(message => message.role === 'tool')
-    calls.push({ body, main, results })
+    calls.push({ body, main, results, time: Date.now() })
 
     let text = ''
     let tools = []
@@ -53,7 +54,15 @@ async function main() {
       text = '停止后返回的已开始任务报告'
     } else if (mode === 'isolated') {
       text = '新任务报告'
-    } else if (mode === 'fallback') {
+    } else if (mode === 'recover' && body.model === 'main') {
+      const attempt = calls.filter(call => !call.main && call.body.model === 'main').length
+      if (attempt < 3) {
+        response.writeHead(429, { 'Content-Type': 'application/json', 'Retry-After': '2' })
+        response.end(JSON.stringify({ error: { message: 'Rate limited' } }))
+        return
+      }
+      text = report
+    } else if (mode === 'fallback' || mode === 'recover') {
       if (body.model === 'main') text = report
       else {
         response.writeHead(403, { 'Content-Type': 'application/json' })
@@ -176,6 +185,14 @@ async function main() {
     assert.deepEqual(fallbackCard.subagentModel, { provider: 'main-fixture', model: 'main' })
     const fallbackOwner = await runtime.ConversationSession.open(root, 'fallback-review')
     assert.deepEqual((await fallbackOwner.load()).messages.find(message => message.role === 'tool').subagentModel, fallbackCard.subagentModel)
+
+    const recover = await start('recover', 'recover-review')
+    assert.equal((await recover.ended).status, 'completed')
+    const attempts = calls.filter(call => !call.main && call.body.model === 'main')
+    assert.equal(attempts.length, 3)
+    assert(attempts[1].time - attempts[0].time >= 1990, 'Ignored Retry-After')
+    assert(attempts[2].time - attempts[1].time >= 1990, 'Repeated rate limit ignored')
+    assert.equal(recover.live.find(message => message.role === 'tool').status, 'success')
 
     const failure = await start('failure', 'failed-review')
     assert.equal((await failure.ended).status, 'completed')
