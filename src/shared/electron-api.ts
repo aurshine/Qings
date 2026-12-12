@@ -75,7 +75,7 @@ export interface ElectronAPI {
   writeProjectBackground: (data: string, projectRef: ProjectRef) => Promise<OperationResult>
   clearProjectBackground: (projectRef: ProjectRef) => Promise<OperationResult>
   getAISettings: (rootPath: ProjectRef) => Promise<AISettingsState>
-  getModelCatalog: (rootPath: ProjectRef, mode: 'local' | 'refresh') => Promise<ProviderView[]>
+  getModelCatalog: (rootPath: ProjectRef, mode: 'local' | 'automatic' | 'refresh') => Promise<ProviderView[]>
   updateModelConfig: (rootPath: ProjectRef, provider: string, config: import('./model-configuration').ProviderConfiguration | null) => Promise<void>
   getModelConfig: (rootPath: ProjectRef, provider: string) => Promise<import('./model-configuration').ProviderConfiguration | null>
   saveAISettings: (rootPath: ProjectRef, settings: AISettingsState) => Promise<void>

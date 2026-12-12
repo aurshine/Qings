@@ -190,6 +190,12 @@ function ProviderDetails({ provider, rootPath, settings, onPatch, mutate, deleti
     <div className="aw-ai-provider-tabs"><SegmentedControl label="服务商设置" value={tab} onChange={setTab} options={[
       { value: 'models', label: '模型' }, { value: 'connection', label: isChatGPT ? '账号' : '连接' },
     ]} /></div>
+    {isChatGPT && provider.error && <p role="status" className="text-sm aw-text-muted">
+      模型列表刷新失败，{provider.error}{provider.models.length > 0 && '。当前显示缓存的模型列表'}
+    </p>}
+    {isChatGPT && provider.lastRefreshedAt && tab === 'connection' && <p className="text-sm aw-text-muted">
+      模型列表上次更新于 {new Date(provider.lastRefreshedAt).toLocaleString()}
+    </p>}
     <div hidden={tab !== 'models'}><ProviderModelsPanel {...{ provider, rootPath, settings, onPatch, mutate }} canEdit={!isChatGPT} /></div>
     {isChatGPT ? <div className="aw-ai-surface" role="region" aria-label="ChatGPT 账号设置" hidden={tab !== 'connection'}>
       <ChatGPTAccountPanel rootPath={rootPath} />

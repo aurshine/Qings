@@ -6,7 +6,7 @@ import { getApiKey } from '../../desktop/secretStore'
 import { logWarn, withProjectLogContext } from '../../desktop/debug-log'
 import type { ProviderView } from '../../../shared/model-catalog'
 import { CHATGPT_PROVIDER_ID } from '../../../shared/chatgpt'
-import { getChatGPTConnection, refreshChatGPTModels } from './chatgpt-auth'
+import { getChatGPTConnection, canDiscoverChatGPTModels, discoverChatGPTModels, discoveryStatus } from './chatgpt-auth'
 import { registerChatGPTProvider } from './chatgpt-provider'
 import type { ProviderConfiguration } from '../../../shared/model-configuration'
 
@@ -51,17 +51,21 @@ export async function readLocalModelCatalog(root: string): Promise<ProviderView[
   return projectCatalogView(runtime, root, providers)
 }
 
-export async function getModelCatalog(root: string): Promise<ProviderView[]> {
+export async function getModelCatalog(root: string, mode: 'automatic' | 'refresh' = 'refresh'): Promise<ProviderView[]> {
   const connection = getChatGPTConnection(root)
   // Switching accounts must not reuse an in-flight discovery for the previous registration.
-  const identity = `${llmConfigPath(root)}:${connection.accountId ?? ''}:${connection.sharing}`
-  const pending = catalogReads.get(identity)
+  const key = `${llmConfigPath(root)}:${connection.accountId ?? ''}:${connection.sharing}`
+  const accountId = connection.sharing ? connection.accountId : undefined
+  // A manual refresh may join a real discovery, never a cache-only read during cooldown.
+  const skip = accountId && mode === 'automatic' && !canDiscoverChatGPTModels(root, accountId)
+  const identity = skip ? `${key}:cached` : key
+  const pending = catalogReads.get(key) ?? catalogReads.get(identity)
   if (pending) return pending
-  const current = loadModelCatalog(root)
+  const current = loadModelCatalog(root, skip ? undefined : accountId, mode === 'automatic')
   catalogReads.set(identity, current)
   try { return await current } finally { if (catalogReads.get(identity) === current) catalogReads.delete(identity) }
 }
-async function loadModelCatalog(root: string): Promise<ProviderView[]> {
+async function loadModelCatalog(root: string, accountId: string | undefined, automatic: boolean): Promise<ProviderView[]> {
   const { runtime } = await restoreModelRuntime(root)
   const configuredProviders: string[] = []
   for (const provider of runtime.getProviders()) {
@@ -77,27 +81,30 @@ async function loadModelCatalog(root: string): Promise<ProviderView[]> {
   if (result.aborted || result.errors.size) withProjectLogContext(root, () => {
     logWarn('models.catalog.refresh', { aborted: result.aborted, providers: [...result.errors.keys()] })
   })
-  let chatGPTError: string | undefined
-  try { await refreshChatGPTModels(root) } catch (error) { chatGPTError = error instanceof Error ? error.message : 'ChatGPT 模型列表读取失败' }
+  if (accountId) {
+    try { await discoverChatGPTModels(root, accountId) } catch {
+      withProjectLogContext(root, () => logWarn('models.chatgpt.refresh', { automatic }))
+    }
+  }
   // A settings save can overlap either network request; publish the latest local configuration.
   const { providers } = await preparePiModelConfig(root)
   await runtime.refresh({ allowNetwork: false })
-  return projectCatalogView(runtime, root, providers, chatGPTError)
+  return projectCatalogView(runtime, root, providers)
 }
 
-function projectCatalogView(runtime: ModelRuntime, root: string, config: Record<string, ProviderConfiguration>, refreshError?: string): ProviderView[] {
+function projectCatalogView(runtime: ModelRuntime, root: string, config: Record<string, ProviderConfiguration>): ProviderView[] {
   registerChatGPTProvider(runtime, root)
   if (runtime.getError()) throw new Error(runtime.getError())
   applyLLMConfig(runtime, root, config)
   const selected = new Map(readLLMConfig(root).map(entry => [entry.provider, entry.models]))
   const chatGPT = getChatGPTConnection(root)
-  const chatGPTError = refreshError ?? chatGPT.error
+  const status = discoveryStatus(root, chatGPT.accountId)
   return runtime.getProviders().map(provider => ({
     id: provider.id, name: provider.name,
     ...(provider.id !== CHATGPT_PROVIDER_ID ? { selectedModels: selected.get(provider.id) ?? [] } : {}),
     baseUrl: provider.baseUrl, api: config[provider.id]?.api, isCustom: Object.hasOwn(config, provider.id),
     configured: provider.id === CHATGPT_PROVIDER_ID ? chatGPT.sharing : !!getApiKey(provider.id, root).key,
-    ...(provider.id === CHATGPT_PROVIDER_ID && chatGPTError ? { error: chatGPTError } : {}),
+    ...(provider.id === CHATGPT_PROVIDER_ID ? { ...status, error: chatGPT.error ?? status.error } : {}),
     models: runtime.getModels(provider.id).map(model => {
       return { id: model.id, name: model.name, api: model.api, baseUrl: model.baseUrl,
         contextWindow: provider.id === CHATGPT_PROVIDER_ID && !runtime.getModel('openai', model.id) ? 0 : model.contextWindow,

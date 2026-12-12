@@ -40,7 +40,7 @@ async function main() {
       assert.equal(body.get('client_id'), client)
       assert.equal(crypto.createHash('sha256').update(body.get('code_verifier')).digest('base64url'), verifierChallenge)
       assert.equal(body.get('resource'), 'https://api.openai.com/v1')
-      return json({ access_token: 'fixture-access', refresh_token: 'fixture-refresh', id_token: await signedIdentity(), expires_in: 3600,
+      return json({ access_token: 'fixture-access', refresh_token: 'fixture-refresh', id_token: await signedIdentity(), expires_in: 14400,
         scope: consent ? 'openid profile email offline_access resource.invoke chatgpt.tokens.use.direct' : 'openid profile email' })
     }
     if (url === 'https://api.openai.com/v1/models') {
@@ -127,6 +127,37 @@ async function main() {
     assert.equal(catalog.find(provider => provider.id === 'chatgpt').configured, true)
     assert.equal(catalog.find(provider => provider.id === 'chatgpt').models[0].contextWindow, 0, 'Unknown window capacity must not be presented as a verified capability')
     assert.deepEqual(catalog.find(provider => provider.id === 'chatgpt').models[0].thinkingLevels, defaultLevels)
+    const automatic = async () => (await api.getModelCatalog(root, 'automatic')).find(item => item.id === 'chatgpt')
+    const beforeAuto = modelListRequests
+    await automatic()
+    assert.equal(modelListRequests, beforeAuto, 'Focus must reuse a fresh model list')
+    const realNow = Date.now
+    let now = realNow()
+    Date.now = () => now
+    try {
+      modelFailure = 'network'
+      now += 30 * 60_000
+      for (const minutes of [1, 5, 15, 30]) {
+        const before = modelListRequests
+        const failed = await automatic()
+        assert.match(failed.error, /无法连接/)
+        assert.equal(failed.models[0].id, 'fixture-chatgpt')
+        now += minutes * 60_000 - 1
+        assert.equal((await automatic()).error, failed.error)
+        assert.equal(modelListRequests, before + 1)
+        now++
+      }
+      modelFailure = 401
+      assert.equal((await automatic()).authorizationRequired, true)
+      const blocked = modelListRequests
+      now += 60 * 60_000
+      await automatic()
+      assert.equal(modelListRequests, blocked)
+      modelFailure = undefined
+      await Promise.all([automatic(), api.getModelCatalog(root)])
+      assert.equal((await automatic()).error, undefined)
+      assert.equal(modelListRequests, blocked + 1)
+    } finally { Date.now = realNow }
     for (const [failure, reason] of [[401, /HTTP 401.*重新登录/], [403, /HTTP 403.*套餐用量授权/], [429, /限流.*HTTP 429/],
       [503, /服务暂时不可用.*HTTP 503/], ['network', /无法连接.*网络或代理/], ['timeout', /超时.*5 秒/],
       ['invalid', /无效的 JSON/], ['missing-models', /缺少有效的 models 字段/]]) {

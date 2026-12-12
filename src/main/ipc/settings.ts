@@ -28,7 +28,7 @@ export function registerSettingsHandlers(): void {
   })
   handleTrustedIpc('settings:getTokenUsage', (_event, root: string) => getTokenUsageRecords(requireOpenedProjectPath(root)))
   handleTrustedIpc('settings:getAISettings', (_event, root: string) => readAISettings(requireOpenedProjectPath(root)))
-  handleTrustedIpc('settings:getModelCatalog', (_event, root: string, mode: 'local' | 'refresh') => readProjectModelCatalog(requireOpenedProjectPath(root), mode))
+  handleTrustedIpc('settings:getModelCatalog', (_event, root: string, mode: 'local' | 'automatic' | 'refresh') => readProjectModelCatalog(requireOpenedProjectPath(root), mode))
   handleTrustedIpc('settings:getModelConfig', (_event, root: string, provider: string) => readProviderModelConfig(requireOpenedProjectPath(root), provider))
   handleTrustedIpc('settings:updateModelConfig', (_event, root: string, provider: string, config) => updateModelConfig(requireOpenedProjectPath(root), provider, config))
   handleTrustedIpc('settings:saveAISettings', (_event, root: string, settings) => saveAISettings(requireOpenedProjectPath(root), settings))

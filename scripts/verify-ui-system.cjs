@@ -118,11 +118,20 @@ app.whenReady().then(async () => {
     await click('.aw-toast-close'); await settle(); await settle()
     assert.equal(await evaluate("document.querySelector('.aw-toast-stack')"), null, 'Dismissed stack must be removed')
     await evaluate('window.showDiagnostic(); window.refreshTestCatalog()'); await settle()
+    await evaluate("window.dispatchEvent(new Event('focus'))"); await settle()
+    assert.equal(await evaluate("document.querySelectorAll('.aw-toast').length"), 1, 'Background failures must not add notifications')
+    await evaluate("window.dispatchEvent(new Event('qings:refresh-models'))"); await settle()
     const details = await evaluate("Array.from(document.querySelectorAll('.aw-toast-detail'), node => node.textContent)")
     assert(details.includes('ChatGPT：模型列表请求被限流（HTTP 429），请稍后重试'), 'Catalog toast must identify the provider and the actual failure')
     assert(details.includes('访问被拒绝，api_key=[REDACTED]\n请检查权限'), 'Error toast must show a redacted message without the IPC wrapper or stack')
     await click('.aw-toast-close'); await settle(); await settle()
     await click('.aw-toast-close'); await settle(); await settle()
+    await evaluate(`window.electronAPI.getModelCatalog = async () => [{ name: 'ChatGPT', authorizationRequired: true, error: '请重新登录' }]
+      window.dispatchEvent(new Event('focus'))`); await settle()
+    assert.equal(await evaluate("document.querySelector('.aw-toast-detail')?.textContent"), '请重新登录')
+    await click('.aw-toast-close'); await settle(); await settle()
+    await evaluate("window.dispatchEvent(new Event('focus'))"); await settle()
+    assert.equal(await evaluate("document.querySelectorAll('.aw-toast-detail').length"), 0, 'Dismissed authorization notice must not recur on focus')
     await evaluate('window.showLongDiagnostic()'); await settle()
     const preview = await evaluate(`Array.from(document.querySelectorAll('.aw-toast-title, .aw-toast-detail'), node => ({
       visibleLines: node.getBoundingClientRect().height / parseFloat(getComputedStyle(node).lineHeight),

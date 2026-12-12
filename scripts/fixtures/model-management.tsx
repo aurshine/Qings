@@ -140,7 +140,7 @@ export async function verifyModelCatalogPreload() {
   const content = () => document.getElementById('root')!.textContent ?? ''
   render('project-a', false)
   await tick()
-  assert(requests.join(',') === 'local,refresh', 'Catalog did not preload before opening settings')
+  assert(requests.join(',') === 'local,automatic', 'Catalog did not preload before opening settings')
   for (let i = 0; i < 2; i++) {
     render('project-a', true)
     assert(content().includes('project-a') && content().includes('已配置'), 'Opening settings did not immediately show the saved connection')
@@ -157,9 +157,12 @@ export async function verifyModelCatalogPreload() {
   remoteB.reject(new Error('远程目录不可用'))
   await tick()
   assert(content().includes('project-b') && !content().includes('project-a'), 'A stale or failed refresh replaced the current project configuration')
+  assert(!document.querySelector('.aw-toast') && diagnostics.length === 1, 'Background failure must be logged silently')
+  window.dispatchEvent(new Event('qings:refresh-models'))
+  await tick()
   const notification = document.querySelector('.aw-toast[role="alert"] .aw-toast-message')
   assert(notification?.firstElementChild?.textContent === '读取模型目录失败', 'Refresh failure did not identify the failed operation')
-  assert(notification.querySelector('.aw-toast-detail')?.textContent === '远程目录不可用' && diagnostics[0]?.includes('远程目录不可用'), 'Refresh reason must be visible and logged')
+  assert(notification.querySelector('.aw-toast-detail')?.textContent === '远程目录不可用' && diagnostics.at(-1)?.includes('远程目录不可用'), 'Refresh reason must be visible and logged')
   root.unmount()
   return 'Verified project catalog preloading, immediate settings reopening, project isolation and offline usability.'
 }

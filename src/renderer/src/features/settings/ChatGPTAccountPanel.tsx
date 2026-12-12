@@ -54,7 +54,7 @@ export function ChatGPTAccountPanel({ rootPath }: { rootPath: string | null }) {
         return result.state
       }) }}>退出登录</Button>}
       <Button type="button" variant="secondary" disabled={!rootPath} onClick={() => { void window.electronAPI.openChatGPTUsage(rootPath!).catch(cause => showError('打开 ChatGPT 用量页面失败', cause)) }}>管理 ChatGPT 用量</Button>
-      <Button type="button" variant="secondary" disabled={busy} onClick={() => window.dispatchEvent(new Event('qings:models-changed'))}>刷新模型</Button>
+      <Button type="button" variant="secondary" disabled={busy || !active?.sharing} onClick={() => window.dispatchEvent(new Event('qings:refresh-models'))}>刷新模型</Button>
     </div>
     {welcome && <div role="dialog" aria-label="已启用 ChatGPT 套餐" className="aw-settings-inset rounded-xl p-4">
       <p className="font-medium">正在使用你的 ChatGPT 套餐</p><p className="mt-1 text-sm aw-text-muted">本应用符合条件的 AI 请求将使用你的 ChatGPT 套餐或可用余额。可随时在 ChatGPT 设置中管理用量。</p>

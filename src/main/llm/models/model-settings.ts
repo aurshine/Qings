@@ -9,9 +9,9 @@ export { deleteApiKey, getApiKey, hasApiKey } from '../../desktop/secretStore'
 export { readAISettings, saveAISettings } from '../../project/ai-settings-store'
 export { updateModelConfig } from '../../project/model-config-store'
 
-export async function readProjectModelCatalog(root: string, mode: 'local' | 'refresh'): Promise<ProviderView[]> {
+export async function readProjectModelCatalog(root: string, mode: 'local' | 'automatic' | 'refresh'): Promise<ProviderView[]> {
   if (mode === 'local') return readLocalModelCatalog(root)
-  if (mode === 'refresh') return getModelCatalog(root)
+  if (mode === 'refresh' || mode === 'automatic') return getModelCatalog(root, mode)
   throw new Error('无效的模型目录读取模式')
 }
 

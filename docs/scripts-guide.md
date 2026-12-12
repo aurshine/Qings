@@ -38,7 +38,7 @@
 | 聊天消息展开、收起与滚动，全页及伴随栏的时间线和操作布局 | `verify:chat-message-ui`、`verify:chat-usage-ui`。后者也覆盖新会话布局、生成期间编辑草稿、输入框下方的统计和占用提醒、详情弹层的方向和焦点、流式用量和输出速度更新，以及重试卡片的进度。 |
 | 聊天虚拟路径补全、选区引用、添加上下文菜单与引用移除 | `verify:chat-mentions`、`verify:chat-mention-ui`、`verify:project-identity` |
 | 聊天图片上传、粘贴、`@/images`、预览、行内引用 | `verify:chat-images`、`verify:chat-mentions`、`verify:chat-mention-ui`、`verify:chat-branches`、`verify:current-protocols` |
-| 模型设置、辅助模型、ChatGPT、传输、缓存、用量、凭据 | `verify:llm-config`、`verify:model-catalog`、`verify:chatgpt`、`verify:pi-reasoning`、`verify:model-transports`、`verify:token-usage`、`verify:model-management-ui`、`verify:chat-usage-ui`、`verify:pi-caching`、`verify:api-keys`。传输检查通过回环服务覆盖自定义容量、输出上限、压缩阈值和思考请求。聊天用量检查覆盖切换模型后的窗口和档位菜单。 |
+| 模型设置、辅助模型、ChatGPT、传输、缓存、用量、凭据 | `verify:llm-config`、`verify:model-catalog`、`verify:chatgpt`、`verify:pi-reasoning`、`verify:model-transports`、`verify:token-usage`、`verify:model-management-ui`、`verify:chat-usage-ui`、`verify:pi-caching`、`verify:api-keys`。传输检查通过回环服务覆盖自定义容量、输出上限、压缩阈值和思考请求。聊天用量检查覆盖切换模型后的窗口和档位菜单。`verify:chatgpt` 检查模型列表刷新退避和授权暂停，`verify:ui-system` 与 `verify:model-management-ui` 区分后台静默失败和手动刷新通知。 |
 | 聊天上下文与提示词计数 | `verify:context-counting`、`verify:pi-sessions`、`verify:chat-usage-ui`。计数检查通过回环服务验证 OpenAI、Anthropic 和 Gemini 请求、缓存输入、提示变更、分支重开和失败回退。 |
 | 辅助模型路由、标题生成、委派、用量归属 | `verify:pi-model-requests`、`verify:model-transports`、`verify:pi-subagents`、`verify:pi-conversation`、`verify:token-usage` |
 | AI 设置页签、服务商工作区、模型表单 | `verify:model-management-ui`、`verify:ui-system`。覆盖宽窄布局、模型搜索、表单回填、保存失败后保留输入、思考档位的显式启用与关闭、下拉框键盘操作，以及账号和密钥操作。 |

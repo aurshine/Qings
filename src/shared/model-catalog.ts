@@ -28,5 +28,7 @@ export interface ProviderView {
   selectedModels?: string[]
   configured: boolean
   error?: string
+  authorizationRequired?: boolean
+  lastRefreshedAt?: number
   models: ProviderModelView[]
 }

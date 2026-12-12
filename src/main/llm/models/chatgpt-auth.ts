@@ -13,6 +13,16 @@ const DIRECT_SCOPE = 'chatgpt.tokens.use.direct'
 const SCOPES = `openid profile email offline_access resource.invoke ${DIRECT_SCOPE}`
 const LOGIN_TIMEOUT_MS = 5 * 60_000
 const MODEL_LIST_TIMEOUT_MS = 5_000
+const RETRY_MINUTES = [1, 5, 15, 30]
+class AuthorizationRequired extends Error {}
+interface Discovery {
+  failures: number
+  nextAttempt: number
+  lastRefreshedAt?: number
+  error?: string
+  authorizationRequired?: boolean
+}
+const discoveries = new Map<string, Discovery>()
 const jwks = createRemoteJWKSet(new URL(`${ISSUER}/.well-known/jwks.json`))
 interface ChatGPTModelEntry { slug: string; display_name: string; reasoningEfforts?: string[] }
 interface Tokens { access: string; refresh?: string; idToken?: string; expires: number; scopes: string[] }
@@ -54,7 +64,8 @@ async function tokenRequest(body: URLSearchParams, signal?: AbortSignal): Promis
     redirect: 'error', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' } })
   const data = await response.json() as Record<string, unknown>
   // Do not include token endpoint bodies, URLs or credentials in diagnostics.
-  if (!response.ok) throw new Error(`ChatGPT 授权失败 (${response.status})${data.error === 'invalid_grant' ? '：授权已失效，请重新登录 [invalid_grant]' : ''}`)
+  if (!response.ok && data.error === 'invalid_grant') throw new AuthorizationRequired(`ChatGPT 授权失败 (${response.status})：授权已失效，请重新登录 [invalid_grant]`)
+  if (!response.ok) throw new Error(`ChatGPT 授权失败 (${response.status})`)
   return data
 }
 function tokensFrom(data: Record<string, unknown>, previous?: Tokens): Tokens {
@@ -149,6 +160,7 @@ export async function signInChatGPT(root: string, profileId: string | undefined,
         if (firstPlanUse) account.planNoticeShown = true
         saved.activeAccountId = accountId
         writeChatGPTSecret(root, saved)
+        discoveries.delete(`${identity(root)}:${accountId}`)
         return { ...view(saved), firstPlanUse }
       })
     } finally { signal.removeEventListener('abort', abort) }
@@ -163,7 +175,7 @@ export async function getChatGPTAccess(root: string, accountId: string): Promise
     if (!account.tokens) throw new Error('请重新登录 ChatGPT')
     if (!account.tokens.scopes.includes(DIRECT_SCOPE)) throw new Error('请在设置中启用 ChatGPT 套餐用量授权')
     if (account.tokens.expires - Date.now() < 60_000) {
-      if (!account.tokens.refresh) throw new Error('ChatGPT 授权已到期，请重新登录')
+      if (!account.tokens.refresh) throw new AuthorizationRequired('ChatGPT 授权已到期，请重新登录')
       try {
         const data = await tokenRequest(new URLSearchParams({ grant_type: 'refresh_token', client_id: account.clientId, refresh_token: account.tokens.refresh, resource: CHATGPT_API_URL }))
         if (typeof data.id_token === 'string') {
@@ -173,11 +185,11 @@ export async function getChatGPTAccess(root: string, accountId: string): Promise
         account.tokens = tokensFrom(data, account.tokens)
         writeChatGPTSecret(root, state)
       } catch (error) {
-        if (error instanceof Error && error.message.includes('[invalid_grant]')) { account.tokens = undefined; account.models = undefined; writeChatGPTSecret(root, state) }
+        if (error instanceof AuthorizationRequired) { account.tokens = undefined; account.models = undefined; writeChatGPTSecret(root, state) }
         throw error
       }
     }
-    if (!account.tokens.scopes.includes(DIRECT_SCOPE)) throw new Error('ChatGPT 套餐用量授权已关闭，请重新授权')
+    if (!account.tokens.scopes.includes(DIRECT_SCOPE)) throw new AuthorizationRequired('ChatGPT 套餐用量授权已关闭，请重新授权')
     return account.tokens.access
   })
 }
@@ -189,6 +201,40 @@ export function getChatGPTConnection(root: string) {
     return { accountId: undefined, sharing: false, models: [] as ChatGPTModelEntry[], error: '无法读取 ChatGPT 凭据，请检查 .llm.yaml 后重新登录' }
   }
 }
+export function discoveryStatus(root: string, accountId?: string) {
+  const entry = accountId ? discoveries.get(`${identity(root)}:${accountId}`) : undefined
+  if (!entry) return {}
+  const { lastRefreshedAt, error, authorizationRequired } = entry
+  return { lastRefreshedAt, error, authorizationRequired }
+}
+
+export function canDiscoverChatGPTModels(root: string, accountId: string) {
+  const entry = discoveries.get(`${identity(root)}:${accountId}`)
+  return !entry || Date.now() >= entry.nextAttempt
+}
+
+export async function discoverChatGPTModels(root: string, accountId: string) {
+  const key = `${identity(root)}:${accountId}`
+  const entry: Discovery = discoveries.get(key) ?? { failures: 0, nextAttempt: 0 }
+  const connection = getChatGPTConnection(root)
+  if (!connection.sharing || connection.accountId !== accountId || process.env.PI_OFFLINE !== undefined) return
+  discoveries.set(key, entry)
+  try {
+    await refreshChatGPTModels(root)
+    entry.lastRefreshedAt = Date.now()
+    entry.nextAttempt = entry.lastRefreshedAt + 30 * 60_000
+    entry.failures = 0
+    entry.error = undefined
+    entry.authorizationRequired = false
+  } catch (cause) {
+    entry.error = cause instanceof Error ? cause.message : 'ChatGPT 模型列表读取失败'
+    entry.authorizationRequired = cause instanceof AuthorizationRequired
+    const delay = RETRY_MINUTES[Math.min(entry.failures++, RETRY_MINUTES.length - 1)]
+    entry.nextAttempt = entry.authorizationRequired ? Infinity : Date.now() + delay * 60_000
+    throw cause
+  }
+}
+
 export async function refreshChatGPTModels(root: string): Promise<void> {
   const { accountId, sharing } = getChatGPTConnection(root)
   if (!accountId || !sharing || process.env.PI_OFFLINE !== undefined) return
@@ -200,8 +246,8 @@ export async function refreshChatGPTModels(root: string): Promise<void> {
   })
   if (!response.ok) {
     const { status } = response
-    if (status === 401) throw new Error('模型列表服务拒绝账号授权（HTTP 401），请重新登录')
-    if (status === 403) throw new Error('模型列表访问被拒绝（HTTP 403），请检查当前账号的套餐用量授权')
+    if (status === 401) throw new AuthorizationRequired('模型列表服务拒绝账号授权（HTTP 401），请重新登录')
+    if (status === 403) throw new AuthorizationRequired('模型列表访问被拒绝（HTTP 403），请检查当前账号的套餐用量授权')
     if (status === 429) throw new Error('模型列表请求被限流（HTTP 429），请稍后重试')
     if (status >= 500) throw new Error(`模型列表服务暂时不可用（HTTP ${status}），请稍后重试`)
     throw new Error(`模型列表请求失败（HTTP ${status}）`)
@@ -243,6 +289,7 @@ export async function signOutChatGPT(root: string, id: string): Promise<{ state:
     } catch { revoked = false }
     account.tokens = undefined; account.models = undefined
     writeChatGPTSecret(root, state)
+    discoveries.delete(`${identity(root)}:${id}`)
     return { state: view(state), revoked }
   })
 }

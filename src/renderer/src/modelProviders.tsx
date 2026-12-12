@@ -44,15 +44,26 @@ export function ModelCatalogProvider({ root, children }: { root: string | null; 
 
     let active = true
     let revision = 0
-    const refresh = async () => {
+    let refreshing = false
+    let authorizationNotice = ''
+    const refresh = async (event?: Event) => {
+      if (event?.type === 'focus' && refreshing) return
+      const manual = event?.type === 'qings:refresh-models'
+      refreshing = true
       const current = ++revision
       const isCurrent = () => active && revision === current
       const publish = (providers: ProviderView[], currentMode: 'local' | 'refresh') => {
         if (!isCurrent()) return
         setSnapshot({ root, catalog: { providers, loading: false, error: '' } })
         if (currentMode === 'refresh') {
-          const failures = providers.flatMap(provider => provider.error ? [`${provider.name}：${provider.error}`] : [])
-          if (failures.length) showError('部分模型列表刷新失败', failures.join('\n'))
+          const failures = providers.filter(provider => provider.error)
+          const authorization = failures.find(provider => provider.authorizationRequired)?.error ?? ''
+          if (manual && failures.length) {
+            showError('部分模型列表刷新失败', failures.map(provider => `${provider.name}：${provider.error}`).join('\n'))
+          } else if (authorization && authorization !== authorizationNotice) {
+            showError('ChatGPT 套餐需要重新授权', authorization)
+          }
+          authorizationNotice = authorization
         }
       }
       const reportError = (cause: unknown) => {
@@ -72,20 +83,27 @@ export function ModelCatalogProvider({ root, children }: { root: string | null; 
       }
       if (!isCurrent()) return
       try {
-        publish(await window.electronAPI.getModelCatalog(root, 'refresh'), 'refresh')
+        publish(await window.electronAPI.getModelCatalog(root, manual ? 'refresh' : 'automatic'), 'refresh')
       } catch (error) {
-        reportError(error)
+        if (manual) reportError(error)
+        else if (isCurrent()) {
+          void window.electronAPI.reportError('models.catalog', '后台刷新模型目录失败').catch(() => {})
+        }
+      } finally {
+        if (isCurrent()) refreshing = false
       }
     }
 
     void refresh()
     window.addEventListener(API_KEY_CHANGED_EVENT, refresh)
     window.addEventListener('qings:models-changed', refresh)
+    window.addEventListener('qings:refresh-models', refresh)
     window.addEventListener('focus', refresh)
     return () => {
       active = false
       window.removeEventListener(API_KEY_CHANGED_EVENT, refresh)
       window.removeEventListener('qings:models-changed', refresh)
+      window.removeEventListener('qings:refresh-models', refresh)
       window.removeEventListener('focus', refresh)
     }
   }, [root])
