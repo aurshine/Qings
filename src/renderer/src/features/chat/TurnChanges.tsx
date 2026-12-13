@@ -1,4 +1,4 @@
-import type { Comparison, OpenComparison } from '../editor/comparison'
+import type { Comparison, OpenComparison } from '../../workbench/comparison'
 import { showError } from '../../utils/toastManager'
 import { Button } from '../../components/ui/controls'
 import { lazy, Suspense, useEffect, useState } from 'react'

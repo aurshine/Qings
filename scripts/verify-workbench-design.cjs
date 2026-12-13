@@ -17,7 +17,7 @@ import { createRoot } from 'react-dom/client'
 import { Files, GitBranch, BookOpen, Brain, MessageSquare } from 'lucide-react'
 import FileExplorer from './src/renderer/src/features/editor/FileExplorer'
 import { ChatExplorer } from './src/renderer/src/features/chat/ChatExplorer'
-import { WritingPreferencesPanel } from './src/renderer/src/features/editor/WritingPreferencesPanel'
+import TypographySection from './src/renderer/src/features/settings/TypographySection'
 import { ChatTurnNavigator } from './src/renderer/src/features/chat/ChatTurnNavigator'
 import { MarkdownEditor } from './src/renderer/src/components/markdown-editor/MarkdownEditor'
 import { useWritingPreferences } from './src/renderer/src/hooks/useWritingPreferences'
@@ -41,7 +41,7 @@ window.currentPreferences = () => projectUIStateSnapshot(project)?.writingPrefer
 window.changeTheme = id => applyAppTheme(id)
 function Fixture() {
   const [resource, setResource] = useState('backstage')
-  const [active, setActive] = useState('turn-1'), [empty, setEmpty] = useState(false), [tool, setTool] = useState('layout')
+  const [active, setActive] = useState('turn-1'), [empty, setEmpty] = useState(false), [tool, setTool] = useState('navigator')
   const [session, setSession] = useState('session-a'), [content, setContent] = useState('# 雨夜来信\\n\\n雨在黄昏落了下来。林远推开旧书店的门，铃声轻轻响起。\\n\\n柜台上的信封还带着潮湿的水痕。\\n\\n他认得信封上的字，却不记得上一次见到写信的人是什么时候。')
   const { preferences } = useWritingPreferences(project)
   window.showResources = setResource; window.showTool = setTool; window.emptyNavigation = setEmpty
@@ -52,8 +52,10 @@ function Fixture() {
     <aside className="workbench-sidebar flex flex-col shrink-0 overflow-hidden" style={{ width:256 }}>
       {resource !== 'chat' ? <FileExplorer key={resource} area={resource} rootPath={project} activeFilePath={'/'+resource+'/雨夜来信'} onFileSelect={() => {}} /> : <ChatExplorer rootPath={project} activeSessionId={session} onActiveSessionChange={setSession} />}
     </aside>
-    <main className="workbench-main flex min-w-0 flex-1 flex-col overflow-hidden"><header className="writing-header"><div className="writing-document-title"><BookOpen size={16} />雨夜来信</div></header><div className="writing-body"><div className="writing-page"><MarkdownEditor sessionId="design-draft" content={content} onChange={setContent} preferences={preferences} editorLabel="文稿 Markdown 原文" /></div></div><footer className="writing-footer">写作，让灵感有迹可循</footer></main>
-    <aside className="workbench-companion is-side" style={{width:360}}><div className="companion-tabs"><span>写作助手</span><span>幕后企划</span><span className="aw-badge">{tool === 'layout' ? '排版' : '对话导航'}</span></div><div className="companion-content">{tool === 'layout' ? <WritingPreferencesPanel rootPath={project} /> : <div className="relative flex h-full justify-end"><ChatTurnNavigator turns={empty ? [] : [{id:'turn-1',content:'帮我设计一段雨夜来信的开场',reply:'雨夜中，一封没有署名的信送到了旧书店。',imageCount:0},{id:'turn-2',content:'把角色动机藏进这封未寄出的信里',reply:'通过信纸的折痕与未写出的称呼暗示角色动机。',imageCount:0},{id:'turn-3',content:'调整节奏，让结尾留一点悬念',reply:'让落款停在最后一个尚未写完的字上。',imageCount:0}]} activeId={active} onJump={setActive} /></div>}</div></aside>
+    <main className="workbench-main flex min-w-0 flex-1 flex-col overflow-hidden" style={{display:tool === 'layout' ? 'none' : 'flex'}}><header className="writing-header"><div className="writing-document-title"><BookOpen size={16} />雨夜来信</div></header><div className="writing-body"><div className="writing-page"><MarkdownEditor sessionId="design-draft" content={content} onChange={setContent} preferences={preferences} editorLabel="文稿 Markdown 原文" /></div></div><footer className="writing-footer">写作，让灵感有迹可循</footer></main>
+    {tool === 'layout' ? <main className="workbench-main flex min-w-0 flex-1 flex-col overflow-hidden">
+      <div className="aw-settings-content h-full overflow-y-auto"><TypographySection rootPath={project} /></div>
+    </main> : <aside className="workbench-companion is-side" style={{width:360}}><div className="companion-tabs"><span>写作助手</span><span>幕后企划</span><span className="aw-badge">对话导航</span></div><div className="companion-content"><div className="relative flex h-full justify-end"><ChatTurnNavigator turns={empty ? [] : [{id:'turn-1',content:'帮我设计一段雨夜来信的开场',reply:'雨夜中，一封没有署名的信送到了旧书店。',imageCount:0},{id:'turn-2',content:'把角色动机藏进这封未寄出的信里',reply:'通过信纸的折痕与未写出的称呼暗示角色动机。',imageCount:0},{id:'turn-3',content:'调整节奏，让结尾留一点悬念',reply:'让落款停在最后一个尚未写完的字上。',imageCount:0}]} activeId={active} onJump={setActive} /></div></div></aside>}
   </div>
 }
 window.changeTheme('ia-dark')
@@ -96,6 +98,7 @@ app.whenReady().then(async () => {
     await key('Escape')
     await run("window.showResources('backstage')"); await settle()
     await run("window.originalView = document.querySelector('.cm-content').cmTile.root.view; window.originalView.dispatch({selection:{anchor:5}})")
+    await run("window.showTool('layout')"); await settle()
     await range('字距', 1.5); await range('内容宽度', 800)
     assert.equal(await run("window.originalView === document.querySelector('.cm-content').cmTile.root.view && window.originalView.state.selection.main.anchor === 5"), true, 'Typography must preserve the editor instance and selection')
     await run('window.flushPreferences()')
@@ -118,6 +121,7 @@ app.whenReady().then(async () => {
     await context('[data-tree-path="/backstage/雨夜来信"]'); await shot('workbench-design-context.png'); await key('Escape')
     window.setSize(760, 700); await settle()
     assert.equal(await run('document.documentElement.scrollWidth > innerWidth'), false)
+    assert.equal(await run("document.querySelector('.aw-settings-content').scrollWidth <= document.querySelector('.aw-settings-content').clientWidth"), true)
     await shot('workbench-design-compact.png')
     console.log('Verified resource context actions, keyboard/focus/viewport behavior, retained delete confirmation, typography shared with editor/preview and persistence, rail spacing and navigator states; screenshots: out/verification/workbench-design-*.png.')
     window.destroy(); app.exit(0)

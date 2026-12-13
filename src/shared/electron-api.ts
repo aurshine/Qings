@@ -1,3 +1,4 @@
+import type { AnnotationSnapshot } from './manuscript-annotations'
 import type { ProjectRef, ProjectResourceSnapshot } from './project-ref'
 import type { ManuscriptSnapshot, ManuscriptDraft, ManuscriptRefresh, ManuscriptSearchResponse } from './manuscript'
 import type { TokenUsageRecord } from './usage-statistics'
@@ -45,6 +46,8 @@ export interface ElectronAPI {
   readManuscript(path: string, rootPath: ProjectRef): Promise<ProjectResourceSnapshot<ManuscriptSnapshot>>
   readManuscript(path: string, rootPath: ProjectRef, knownDigest: string): Promise<ProjectResourceSnapshot<ManuscriptRefresh>>
   saveManuscript: (path: string, content: string, digest: string, rootPath: ProjectRef) => Promise<ProjectResourceSnapshot<ManuscriptSnapshot>>
+  readAnnotations: (root: ProjectRef) => Promise<AnnotationSnapshot>
+  saveAnnotations: (root: ProjectRef, snapshot: AnnotationSnapshot) => Promise<string>
   readManuscriptDraft: (path: string, rootPath: ProjectRef | null) => Promise<ManuscriptDraft | null>
   saveManuscriptDraft: (path: string, draft: ManuscriptDraft | null, rootPath: ProjectRef | null) => Promise<string | null>
   searchManuscripts: (query: string, projectRef: ProjectRef, area?: import('./workspace-area').WorkspaceArea) => Promise<ManuscriptSearchResponse>

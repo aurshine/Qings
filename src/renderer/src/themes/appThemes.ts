@@ -142,6 +142,16 @@ export function themeVariables(theme: AppTheme) {
   }
 }
 
+export function backgroundStyle(image: string, mode: 'cover' | 'contain' | 'tile', opacity: number) {
+  return {
+    backgroundImage: 'url(' + image + ')',
+    backgroundSize: mode === 'tile' ? 'auto' : mode,
+    backgroundRepeat: mode === 'tile' ? 'repeat' : 'no-repeat',
+    backgroundPosition: 'center',
+    opacity,
+  }
+}
+
 let themeSwitchFrame = 0
 
 export function applyAppTheme(id: string) {

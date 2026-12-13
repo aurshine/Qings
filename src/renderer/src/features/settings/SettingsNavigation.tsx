@@ -1,8 +1,9 @@
-import { Palette, Bot, ChartNoAxesCombined, Info } from 'lucide-react'
+import { Palette, SlidersHorizontal, Bot, ChartNoAxesCombined, Info } from 'lucide-react'
 import { Button } from '../../components/ui/controls'
 
 const sections = [
   { id: 'appearance', label: '外观', icon: Palette },
+  { id: 'typography', label: '排版', icon: SlidersHorizontal },
   { id: 'ai', label: 'AI', icon: Bot },
   { id: 'usage', label: 'Token 用量', icon: ChartNoAxesCombined },
   { id: 'about', label: '关于', icon: Info },

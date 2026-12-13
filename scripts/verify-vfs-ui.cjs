@@ -73,9 +73,12 @@ async function main() {
   const button = label => "Array.from(document.querySelectorAll('button')).find(node => node.getAttribute('aria-label') === " + JSON.stringify(label) + " || node.textContent.trim() === " + JSON.stringify(label) + ')'
   fs.mkdirSync(output, { recursive: true })
   const screenshot = async name => {
+    // Let the offscreen compositor finish the previous resize and surface transitions.
+    await run('new Promise(resolve => setTimeout(resolve, 220))')
     await run("document.fonts.ready.then(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))")
     fs.writeFileSync(path.join(output, name), (await window.webContents.capturePage(undefined, { stayHidden: true, stayAwake: true })).toPNG())
   }
+  const sendKey = key => run(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(key)}, bubbles: true, cancelable: true }))`)
   const editor = "document.querySelector('.writing-page .cm-content')?.cmTile?.root?.view"
   const fileRow = name => `document.querySelector('[role=treeitem][aria-label="${name}"]')`
   const activeExplorer = 'document.querySelector(".workbench-sidebar > div:not([hidden]) .file-explorer")'
@@ -99,7 +102,8 @@ async function main() {
       const hover = async selector => {
         const { nodeId } = await client.sendCommand('DOM.querySelector', { nodeId: documentId, selector })
         await client.sendCommand('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: ['hover'] })
-        await run('new Promise(resolve => setTimeout(resolve, 220))')
+        await run(`Promise.all(document.querySelector(${JSON.stringify(selector)}).getAnimations({ subtree: true })
+          .filter(animation => animation instanceof CSSTransition).map(animation => animation.finished)).then(() => true)`)
         const appearance = await style(selector)
         await client.sendCommand('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: [] })
         return appearance
@@ -131,9 +135,10 @@ async function main() {
   }
   const explorerSearch = `${activeExplorer}.querySelector('.explorer-search')`
   const searchField = `${explorerSearch}.querySelector('input')`
-  const searchHit = address => `${activeExplorer}.querySelector('.explorer-search-source[aria-label=${JSON.stringify(address)}] .explorer-search-hit')`
+  const searchHit = address => `${activeExplorer}.querySelector('.explorer-search-hit[data-source=${JSON.stringify(address)}]')`
   const openSearch = async () => {
-    await run(`${activeExplorer}.querySelectorAll('[role=tab]')[1].click()`)
+    assert.equal(await run(`${activeExplorer}.querySelector('[role=tab]') === null`), true)
+    await run(`${searchField}.focus()`)
     await until(`Boolean(${searchField})`)
     assert.equal(await run(`${explorerSearch}.querySelector('input[type=checkbox]') === null`), true, 'Content search must have no checkbox')
   }
@@ -142,7 +147,7 @@ async function main() {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, ${JSON.stringify(query)})
     field.dispatchEvent(new Event('input', { bubbles: true }))
   })()`)
-  const noSearchMatches = `${activeExplorer}.querySelector('.explorer-search-results')?.textContent.includes('没有匹配的正文')`
+  const noSearchMatches = `${activeExplorer}.querySelector('.file-tree-scroll').textContent.includes('没有匹配结果')`
   const projectActions = `Array.from(${activeExplorer}.querySelectorAll('.explorer-project-row button'), node => node.getAttribute('aria-label'))`
   const openFileMenu = name => run(`${fileRow(name)}.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))`)
   const saveAs = "Array.from(document.querySelectorAll('[role=menu] button')).find(node => node.textContent.trim() === '另存为…')"
@@ -158,6 +163,11 @@ async function main() {
     assert.equal(await run(`Boolean(${expandCompanion}) && document.activeElement !== ${expandCompanion}`), true, 'Mounting with the sidebar collapsed must not focus its expand button')
   }
   await assertCompanionUnfocused()
+  await screenshot('writing-start.png')
+  await run(`${button('新建正文')}.click()`)
+  await until("document.activeElement.getAttribute('aria-label') === '新建文件'")
+  await sendKey('Escape')
+  await until(`!${button('取消')}`)
   await run(`${button('设置')}.click()`)
   await until(`!${expandCompanion}`)
   await run(`${button('外观')}?.click()`)
@@ -173,6 +183,11 @@ async function main() {
     return preview.textContent.trim() === '' && preview.querySelectorAll('.aw-theme-preview-page i').length === 3
   })`), true, 'Each theme preview must show sample lines without text')
   const themeCard = label => `[...document.querySelectorAll('.aw-theme-card')].find(card => card.querySelector('.aw-theme-name').textContent.trim() === ${JSON.stringify(label)})`
+  await run(`${button('深色')}.click()`)
+  await until("document.querySelectorAll('.aw-theme-card').length === 13")
+  assert.equal(await run("Boolean(document.querySelector('.aw-theme-preview[data-aw-theme=light]'))"), false)
+  await run(`${button('全部')}.click()`)
+  await until("document.querySelectorAll('.aw-theme-card').length === 26")
   const darkCard = themeCard('静夜墨影')
   const paperCard = themeCard('麦穗暖纸')
   await run(`${paperCard}.click()`)
@@ -300,6 +315,27 @@ async function main() {
   await until(`window.backgroundMatches[4].done && ${activeTheme('warm-parchment')} && !${button('上传图片')}.disabled`)
 
   await run('window.holdBackgroundMatch = false')
+  await run(`${button('重新匹配')}.click()`)
+  await until(activeTheme('cobalt-hour'))
+  await run(`${button('包含')}.click()`)
+  await until("document.querySelector('.aw-background-image').style.backgroundSize === 'contain'")
+  await run(`${button('铺满')}.click()`)
+  await run(`(() => {
+    const slider = document.querySelector('input[aria-label="背景强度"]')
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(slider, '0.83')
+    slider.dispatchEvent(new Event('input', { bubbles: true }))
+  })()`)
+  await until("document.querySelector('.aw-background-image').style.opacity === '0.83' && document.querySelector('.app-shell > [style*=background-image]').style.opacity === '0.83'")
+  await run(`(async () => {
+    const canvas = new OffscreenCanvas(100, 60)
+    const context = canvas.getContext('2d')
+    context.fillStyle = '#631e37'
+    context.fillRect(0, 0, 100, 60)
+    const dataTransfer = new DataTransfer()
+    dataTransfer.items.add(new File([await canvas.convertToBlob()], 'drop.png', {type:'image/png'}))
+    document.querySelector('.aw-background-section').dispatchEvent(new DragEvent('drop', {dataTransfer, bubbles:true}))
+  })()`)
+  await until(activeTheme('mulberry-ember'))
   for (const [image, theme] of [
     [[['#dd8e6c', 0.6], ['#2474db', 0.4]], 'terracotta-dawn'],
     [[['#abb763', 0.6], ['#a05abf', 0.4]], 'olive-leaf'],
@@ -317,6 +353,7 @@ async function main() {
   await until(storedTheme('cobalt-hour'))
   await window.loadURL('qings://app/index.html')
   await until(`${activeTheme('cobalt-hour')} && !(${noBackground})`)
+  await until("document.querySelector('.app-shell > [style*=background-image]').style.opacity === '0.83'")
   const createFolder = button('根目录新建文件夹')
   await until(`Boolean(${createFolder})`)
   assert.equal(await run(`getComputedStyle(${activeExplorer}.querySelector('.explorer-header')).backgroundColor`), 'rgba(0, 0, 0, 0)',
@@ -325,21 +362,17 @@ async function main() {
   await until("document.querySelector('.workbench-sidebar').offsetWidth === 180")
   const narrowLayout = await run(`(() => {
     const row = document.querySelector('.explorer-navigation-row')
-    return [row, ...row.querySelectorAll('[role="tab"]'), row.querySelector('.explorer-actions')]
+    return [row, row.querySelector('.explorer-search'), row.querySelector('.explorer-actions')]
       .map(element => element.getBoundingClientRect().toJSON())
   })()`)
-  const [row, firstTab, lastTab, actions] = narrowLayout
-  assert.ok(lastTab.right < actions.left && actions.right <= row.right + 0.5 &&
-    Math.abs(firstTab.top + firstTab.height / 2 - actions.top - actions.height / 2) <= 1,
-    'Project tabs and file actions must share a row at narrow sidebar width: ' + JSON.stringify(narrowLayout))
-  const sendKey = key => run(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(key)}, bubbles: true, cancelable: true }))`)
-  await run(`${button('文件')}.focus()`)
-  await sendKey('End')
-  await until(`document.activeElement === ${button('搜索')} && !${createFolder}`)
-  await sendKey('ArrowLeft')
-  await until(`document.activeElement === ${button('文件')}`)
-  await sendKey('Home')
-  await until(`document.activeElement === ${button('文件')} && Boolean(${createFolder})`)
+  const [row, field, actions] = narrowLayout
+  assert.ok(field.width > 80 && field.right < actions.left && actions.right <= row.right + 0.5 &&
+    Math.abs(field.top + field.height / 2 - actions.top - actions.height / 2) <= 1,
+    'Persistent search and file actions must share a row at narrow sidebar width: ' + JSON.stringify(narrowLayout))
+  await openSearch()
+  await setSearch('测试')
+  await sendKey('Escape')
+  await until(`document.activeElement === ${searchField} && !${searchField}.value && Boolean(${createFolder})`)
   assert.deepEqual(await run(`Array.from(document.querySelectorAll('.explorer-actions button'), button => button.getAttribute('aria-label'))`),
     ['根目录新建文件', '根目录新建文件夹'])
   await screenshot('file-explorer-sidebar-narrow.png')
@@ -390,6 +423,42 @@ async function main() {
   await run("document.querySelector('[role=treeitem][aria-label=\"第一章.md\"]').click()")
   await until(`(${editor})?.state.sliceDoc() === ${JSON.stringify(layoutText)}`)
 
+  await run(`${button('设置')}.click()`)
+  await until(`Boolean(${button('排版')})`)
+  await run(`${button('排版')}.click()`)
+  const spacingField = "document.querySelector('.typography-page input[aria-label=字距]')"
+  await until(`Boolean(${spacingField})`)
+  await run(`(() => {
+    const field = ${spacingField}
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, '1.5')
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+  })()`)
+  await until("document.querySelector('.writing-preferences-preview p')?.style.letterSpacing === '1.5px'")
+  await screenshot('typography-settings.png')
+  await run(`${button('文稿')}.click()`)
+  await until(`Boolean(${editor}) && getComputedStyle(document.querySelector('.writing-page .cm-content')).letterSpacing === '1.5px'`)
+  await until(`window.electronAPI.getProjectUIState(${input}).then(state => state.writingPreferences?.letterSpacing === 1.5)`)
+  await run(`${button('设置')}.click()`)
+  await until(`${spacingField}?.value === '1.5'`)
+  await run(`${button('恢复默认排版')}.click()`)
+  await until(`${spacingField}.value === '0'`)
+  await run(`${button('外观')}.click()`)
+  await until("document.querySelectorAll('.aw-theme-card').length === 26")
+  await run(`${button('文稿')}.click()`)
+  await until(`(${editor})?.state.sliceDoc() === ${JSON.stringify(layoutText)}`)
+
+  assert.equal(await run(`Boolean(${button('打开排版')})`), false)
+  assert.equal(await run("document.querySelectorAll('.writing-tools button').length"), 1)
+  await run(`${expandCompanion}.click()`)
+  await until("!document.querySelector('#workbench-companion').inert")
+  assert.deepEqual(await run("Array.from(document.querySelectorAll('.companion-tab'), item => item.textContent.trim())"), ['写作助手', '批注', '幕后企划'])
+  await run("document.querySelector('#companion-tab-backstage').click()")
+  await until("document.querySelector('#companion-tab-backstage').getAttribute('aria-selected') === 'true'")
+  assert.equal(await run(`Boolean(${button('专注')} || ${button('退出专注')})`), false)
+  assert.equal(await run("document.querySelector('.companion-backstage').offsetWidth > 0 && document.querySelector('.workbench-sidebar').offsetWidth > 0"), true)
+  await run("document.querySelector('#companion-tab-chat').click()")
+  await run(`${collapseCompanion}.click()`)
+  await until(`Boolean(${expandCompanion})`)
   const sidebarLayout = () => run(`(() => {
     const sidebar = document.querySelector('.workbench-sidebar')
     const main = document.querySelector('.workbench-main')
@@ -462,6 +531,110 @@ async function main() {
   window.setContentSize(1300, 900)
 
   await screenshot('file-explorer-sidebar.png')
+  const readNotes = 'window.electronAPI.readAnnotations(' + input + ')'
+  const cards = 'document.querySelectorAll(".annotation-item")'
+  const marks = 'document.querySelectorAll(".writing-page .cm-annotation")'
+  const inlineInput = "document.querySelector('#companion-panel-annotations .annotation-item textarea[aria-label=批注内容]')"
+  const writeComment = async text => {
+    await until(`document.activeElement === ${inlineInput} && !document.querySelector('[aria-modal=true]')`)
+    await run(`document.execCommand('insertText', false, ${JSON.stringify(text)})`)
+    await until(`!${button('保存批注')}.disabled`)
+    await run(`${button('保存批注')}.click()`)
+    await until("!document.querySelector('[aria-label=批注内容]')")
+  }
+  const startAnnotation = async pos => {
+    await run(`(${editor}).dispatch({selection:{anchor:${pos},head:${pos + 1}}})`)
+    await until("document.querySelector('.writing-footer').textContent.includes('选中 1 字符')")
+    assert.equal(await run(`Boolean(${button('添加批注')})`), false, 'Selecting text must leave the toolbar unchanged')
+    await run("document.querySelector('.writing-page .cm-content').dispatchEvent(new MouseEvent('contextmenu', {bubbles:true, cancelable:true}))")
+    await until(`${button('添加批注')}?.closest('[role=menu]') && !${button('添加批注')}.disabled`)
+    assert.equal(await run(`Boolean(${button('交给写作助手')} || ${button('取消引用')})`), false)
+    await run(`${button('添加批注')}.click()`)
+    await until(`document.activeElement === ${inlineInput} && ${inlineInput}.offsetWidth > 0`)
+    assert.equal(await run(`${inlineInput}.closest('.annotation-item').querySelector('.annotation-quote').textContent`), original[pos])
+    assert.equal(await run(`${button('保存批注')}.disabled && !document.querySelector('[aria-modal=true]')`), true)
+  }
+  await startAnnotation(1)
+  await run("document.execCommand('insertText', false, '尚未定稿')")
+  await run("document.querySelector('#companion-tab-chat').click()")
+  await until(`!${inlineInput}`)
+  await run("document.querySelector('#companion-tab-annotations').click()")
+  await until(`${inlineInput}?.value === '尚未定稿'`)
+  await run(`${inlineInput}.focus()`)
+  await sendKey('Escape')
+  await until(`!${inlineInput} && !${marks}.length && !${cards}.length`)
+  assert.deepEqual((await run(readNotes)).value, [])
+  await run(`${button('已处理')}.click()`)
+  for (const [index, pos] of [0, 4].entries()) {
+    await startAnnotation(pos)
+    if (index === 1) await screenshot('annotation-inline.png')
+    await writeComment(index ? '已经决定' : '犹豫')
+    await until(`${cards}.length === ${index + 1} && ${marks}.length === ${index + 1}`)
+  }
+  await until(`${readNotes}.then(s => s.value.length === 2)`)
+  const snapshot = await run(readNotes)
+  assert.deepEqual(snapshot.value.map(item => [item.from, item.quote, item.comment]), [[0, '第', '犹豫'], [4, '第', '已经决定']])
+  assert.equal((await run('window.electronAPI.readManuscript(' + JSON.stringify(address) + ',' + input + ')')).content, original)
+  await screenshot('manuscript-annotations.png')
+  await run(`${button('标为已处理')}.click()`)
+  await until(`${readNotes}.then(s => s.value[0]?.resolved)`)
+  await assert.rejects(run(`window.electronAPI.saveAnnotations(${input}, ${JSON.stringify(snapshot)})`))
+  await window.loadURL('qings://app/index.html')
+  await until(`(${editor})?.state.sliceDoc() === ${JSON.stringify(original)} && ${marks}.length === 1`)
+  await run(`${marks}[0].click()`)
+  await until(`${cards}[0]?.offsetWidth > 0 && ${cards}[0].innerText.includes('已经决定')`)
+  await run(`${button('已处理')}.click()`)
+  await until(`Boolean(${button('重新打开')})`)
+  await run(`${button('重新打开')}.click()`)
+  await run(`${button('待处理')}.click()`)
+  await until(`${cards}.length === 2`)
+  await run(`${cards}[1].querySelector('[aria-label=编辑批注]').click()`)
+  await until("document.activeElement.getAttribute('aria-label') === '批注内容'")
+  await run("document.activeElement.select()")
+  await writeComment('下定决心')
+  await until(`${readNotes}.then(s => s.value[1]?.comment === '下定决心' && s.value[0]?.comment === '犹豫')`)
+  assert.equal((await run(`window.electronAPI.createFile('/fiction', '批注跳转.md', ${input})`)).success, true)
+  await until(`Boolean(${fileRow('批注跳转.md')})`)
+  await run(`${fileRow('批注跳转.md')}.click()`)
+  await until(`(${editor})?.state.sliceDoc() === ''`)
+  assert.equal((await run(`window.electronAPI.rename(${JSON.stringify(address)}, '改名.md', ${input})`)).success, true)
+  await until(`${readNotes}.then(s => s.value.every(n => n.path === '/fiction/改名.md'))`)
+  assert.equal((await run(`window.electronAPI.rename('/fiction/改名.md', '第一章.md', ${input})`)).success, true)
+  await until(`${readNotes}.then(s => s.value.every(n => n.path === ${JSON.stringify(address)}))`)
+  await run(`${cards}[1].querySelector('.annotation-quote').click()`)
+  await until(`(${editor})?.state.selection.main.anchor === 4`)
+  assert.equal((await run(`window.electronAPI.delete('/fiction/批注跳转.md', ${input})`)).success, true)
+  await run("document.querySelector('[aria-label=全选批注]').click()")
+  await until(`Boolean(${button('交给助手 (2)')})`)
+  await run(`${button('交给助手 (2)')}.click()`)
+  await until("document.querySelectorAll('.chat-annotation').length === 2")
+  await run(`${button('设置')}.click()`)
+  await until(`!(${editor})`)
+  const writeWhileHidden = async body => {
+    const saved = await run(`window.electronAPI.readManuscript(${JSON.stringify(address)}, ${input})`)
+    await run(`window.electronAPI.saveManuscript(${JSON.stringify(address)}, ${JSON.stringify(body)}, ${JSON.stringify(saved.digest)}, ${input})`)
+  }
+  await writeWhileHidden('序\n' + original)
+  await until(`${readNotes}.then(s => s.value[1]?.line === 3 && s.value[1].from === 6)`)
+  await writeWhileHidden(original)
+  await until(`${readNotes}.then(s => s.value[1]?.line === 2 && s.value[1].from === 4)`)
+  await run(`${button('文稿')}.click()`)
+  await until(`${marks}.length === 2`)
+  await run(`(${editor}).dispatch({changes:[{from:0,insert:'前'},{from:4,to:5,insert:'其'}]})`)
+  await until(`${readNotes}.then(s => s.value[0].from === 1 && s.value[1].quote === '其' && s.value[1].original === '第')`)
+  await run(`(${editor}).dispatch({changes:{from:1,to:2,insert:''}})`)
+  await until(`${readNotes}.then(s => s.value[0].detached && s.value[0].comment === '犹豫')`)
+  await run("document.querySelector('#companion-tab-annotations').click()")
+  for (const remaining of [1, 0]) {
+    await run(`${button('删除批注')}.click()`)
+    await until(`Boolean(${button('确认删除')})`)
+    await run(`${button('确认删除')}.click()`)
+    await until(`${cards}.length === ${remaining}`)
+  }
+  await run(`(${editor}).dispatch({changes:{from:0,to:(${editor}).state.doc.length,insert:${JSON.stringify(original)}}})`)
+  await run(`${collapseCompanion}.click()`)
+  await until(`${readNotes}.then(s => !s.value.length)`)
+  await until(`window.electronAPI.readManuscript(${JSON.stringify(address)}, ${input}).then(s => s.content === ${JSON.stringify(original)})`)
   await assertRendererSecurity(window)
   const sibling = JSON.stringify('/fiction/第二章.md')
   assert.equal((await run('window.electronAPI.createFile("/fiction", "第二章.md", ' + input + ')')).success, true)
@@ -502,7 +675,7 @@ async function main() {
   await until(`${searchHit(address)}?.querySelector('mark')?.textContent === '第二行保留' && !${searchHit(address)}.disabled`)
   await run(`${searchHit(address)}.click()`)
   await until(`(${editor})?.state.doc.lineAt((${editor}).state.selection.main.head).number === 2`)
-  await run(button('文件') + '.click()')
+  await setSearch('')
   await until(`Boolean(${fileRow('附录.md')})`)
   await run(`${fileRow('附录.md')}.click()`)
   await until(`(${editor})?.state.sliceDoc() === ${JSON.stringify(appendixBody)}`)
@@ -515,15 +688,19 @@ async function main() {
   const explorerScroll = `${activeExplorer}.querySelector('.file-tree-scroll')`
   assert.equal(await run(`(${explorerScroll}.scrollTop = 420, ${explorerScroll}.scrollTop)`), 420)
   const searchesBeforeSwitch = sidebarSearches
-  await run(button('文件') + '.click()')
-  await openSearch()
+  const toggleSidebar = async () => {
+    await run(button('收起侧边栏') + '.click()')
+    await until("document.querySelector('.workbench-sidebar').hidden")
+    await run(button('展开侧边栏') + '.click()')
+    await until("!document.querySelector('.workbench-sidebar').hidden")
+  }
+  await toggleSidebar()
   await until(`${explorerScroll}.scrollTop === 420`)
-  const appendixGroup = `${appendixHit}?.closest('section').querySelector('.explorer-search-source-title')`
-  await run(`${appendixGroup}.click()`)
-  await run(button('文件') + '.click()')
-  await openSearch()
-  await until(`${appendixGroup}?.getAttribute('aria-expanded') === 'false'`)
-  assert.equal(sidebarSearches, searchesBeforeSwitch, 'A tab switch must reuse settled search results')
+  const appendixGroup = fileRow('附录.md')
+  await run(`${appendixGroup}.querySelector('button').click()`)
+  await toggleSidebar()
+  await until(`${appendixGroup}?.getAttribute('aria-expanded') === 'false' && !${appendixHit}`)
+  assert.equal(sidebarSearches, searchesBeforeSwitch, 'Toggling the sidebar must reuse settled search results')
   rejectSidebarSearch = true
   await setSearch('失败后重试')
   await until(`${activeExplorer}.querySelector('.explorer-search-error [role="alert"]')?.textContent.includes('模拟检索失败')`)
@@ -546,11 +723,10 @@ async function main() {
   await run(button('展开侧边栏') + '.click()')
   await until(`${searchField}?.value === '第二行保留'`)
   await setSearch('第一章')
-  await until(noSearchMatches)
+  await until(`${fileRow('第一章.md')}?.querySelector('mark')?.textContent === '第一章' && !${fileRow('附录.md')}`)
+  assert.equal(await run(`${fileRow('第一章.md')}.draggable`), false)
   await run(`${explorerSearch}.querySelector('[aria-label="清空搜索"]').click()`)
-  await until(`${searchField}.value === '' && !${activeExplorer}.querySelector('.explorer-search-results')`)
-
-  await run(button('文件') + '.click()')
+  await until(`${searchField}.value === '' && !${activeExplorer}.querySelector('.explorer-search-hit')`)
   await until(`Boolean(${fileRow('附录.md')}) && ${fileRow('第二章.md')}.draggable`)
   await run('window.__fileTreeDrag = new DataTransfer()')
   const drag = (name, type, ratio = 0.03) => run(`(() => {
@@ -580,8 +756,14 @@ async function main() {
   await until(`Boolean(${fileRow('验证子章25.md')})`)
   assert.equal(await run(`(${explorerScroll}.scrollTop = 240, ${explorerScroll}.scrollTop)`), 240)
   await openSearch()
-  await run(button('文件') + '.click()')
-  await until(`${explorerScroll}.scrollTop === 240`)
+  await setSearch('验证子章25')
+  await until(`${fileRow('验证子章25.md')} && !${fileRow('验证子章24.md')} && !${fileRow('附录.md')}`)
+  await sendKey('ArrowDown')
+  await until(`document.activeElement === ${fileRow('拖放验证卷')}`)
+  await sendKey('ArrowLeft')
+  await until(`!${fileRow('验证子章25.md')}`)
+  await setSearch('')
+  await until(`${explorerScroll}.scrollTop === 240 && Boolean(${fileRow('验证子章24.md')})`)
   await run(`${explorerScroll}.scrollTop = 0; window.__fileTreeDrag = new DataTransfer()`)
   await drag('附录.md', 'dragstart')
   await drag('拖放验证卷', 'dragover', 0.98)
@@ -657,9 +839,16 @@ async function main() {
   await run('document.querySelector(\'[aria-label="展开第一卷"]\').click()')
   await until('Boolean(document.querySelector(\'[data-tree-path="/backstage/主线/第一卷/雨夜来信.md"]\'))')
   await screenshot('backstage-workspace.png')
+  await run(folderRow + '.querySelector("button").click()')
+  await until(`!${fileRow('雨夜来信.md')}`)
   await openSearch()
+  await setSearch('雨夜来信')
+  await until(`Boolean(${fileRow('雨夜来信.md')}) && !${fileRow('人物动机.md')} && !${fileRow('伏笔清单.md')}`)
+  await sendKey('Escape')
+  await until(`!${fileRow('雨夜来信.md')} && !${searchField}.value`)
   await setSearch('邮戳')
   await until(`${searchHit('/backstage/主线')}?.textContent.includes('邮戳')`)
+  await screenshot('file-tree-search.png')
   await run(`${searchHit('/backstage/主线')}.click()`)
   await until('(' + editor + ')?.state.doc.lineAt((' + editor + ').state.selection.main.head).number === 3')
   await run(button('作品长期记忆') + '.click()')

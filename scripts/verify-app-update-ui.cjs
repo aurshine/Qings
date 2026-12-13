@@ -79,8 +79,8 @@ app.whenReady().then(async () => {
     await window.loadFile(path.join(directory, 'index.html'))
     await settle()
     assert.deepEqual(await evaluate('[...document.querySelectorAll("[role=group]")].map(group => ({ title: document.getElementById(group.getAttribute("aria-labelledby")).textContent, labels: [...group.querySelectorAll("h4")].map(node => node.textContent), icons: group.querySelectorAll("svg[aria-hidden=true]").length }))'), [
-      { title: '创作页面', labels: ['文稿', '写作助手', '幕后企划', 'Skill 管理', '作品长期记忆', '排版'], icons: 6 },
-      { title: '设置页面', labels: ['外观', 'AI', 'Token 用量'], icons: 3 },
+      { title: '创作页面', labels: ['文稿', '写作助手', '幕后企划', 'Skill 管理', '作品长期记忆'], icons: 5 },
+      { title: '设置页面', labels: ['外观', '排版', 'AI', 'Token 用量'], icons: 4 },
     ])
     assert.equal(await evaluate('document.querySelector("[data-testid=app-version]").textContent'), require('../package.json').appVersion)
     assert.equal(await evaluate('[...document.querySelectorAll("button")].some(button => button.textContent.includes("更新应用 Skill"))'), false)

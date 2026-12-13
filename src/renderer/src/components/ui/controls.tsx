@@ -14,6 +14,10 @@ export const IconButton = React.forwardRef<HTMLButtonElement, ButtonProps & { la
 })
 
 export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement>>(function Input({ className = '', ...props }, ref) {
+  if (props.type === 'range' && props.value !== undefined && Number(props.max) > Number(props.min)) {
+    const fraction = (Number(props.value) - Number(props.min)) / (Number(props.max) - Number(props.min))
+    props.style = { ...props.style, '--aw-range-fill': fraction * 100 + '%' } as React.CSSProperties
+  }
   return <input ref={ref} className={`aw-input ${className}`} aria-label={props['aria-label'] ?? props.placeholder} {...props} />
 })
 

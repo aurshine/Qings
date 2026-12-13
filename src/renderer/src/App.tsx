@@ -1,21 +1,22 @@
-import type { Comparison, OpenComparison } from './features/editor/comparison';
+import type { Comparison, OpenComparison } from './workbench/comparison';
 import qingsLogo from './assets/qings-mark.png';
 import React, { Suspense, useState, useEffect, useLayoutEffect, useRef } from 'react';
-import { MessageSquare, Settings, Files, ChevronLeft, ChevronRight, BookOpen, NotebookPen, Brain, SlidersHorizontal } from 'lucide-react';
+import { MessageSquareText, MessageSquare, Settings, LibraryBig, PanelLeftClose, PanelLeftOpen, BookOpen, NotebookPen, Brain } from 'lucide-react';
 import { Button, IconButton } from './components/ui/controls';
+import { Landscape } from './components/Landscape';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { WorkbenchCompanion } from './components/WorkbenchCompanion';
 import { ToastContainer } from './components/ToastNotification';
 import { AppSettings, AppUpdateNotice, SettingsNavigation, type SettingsSectionId } from './features/settings';
-import { BackstageReader, FileExplorer, WritingPreferencesPanel, WritingWorkspace, useManuscript, type DocumentJump } from './features/editor';
+import { AnnotationPanel, useAnnotations, BackstageReader, type ExplorerActions, FileExplorer, WritingWorkspace, useManuscript, type DocumentJump } from './features/editor';
 import { ChatDialog, ChatExplorer, useChatNavigation } from './features/chat';
 import { SkillExplorer, SkillWorkspace, useSkillManagement } from './features/skills';
 import { workspaceAreas, type WorkspaceArea } from '../../shared/workspace-area';
 import { useStartupWindow } from './hooks/useStartupWindow';
 import { useProjectAppearance } from './hooks/useProjectAppearance';
+import { backgroundStyle } from './themes/appThemes';
 import { useAppTheme } from './hooks/useAppTheme';
 import { ToastProvider, useToast } from './utils/toastManager';
-import { useSelectedText } from './workbench/useSelectedText';
 import { activateProject } from './workbench/project-lifecycle';
 import { useWorkspaceClose } from './workbench/useWorkspaceClose';
 import { WorkspaceCloseDialog } from './workbench/WorkspaceCloseDialog';
@@ -23,7 +24,7 @@ import { ModelCatalogProvider } from './modelProviders';
 import './workbench.css';
 
 type SidebarTab = 'project' | 'backstage' | 'skills' | 'memory' | 'chat';
-type CompanionView = 'chat' | 'backstage' | 'type';
+type CompanionView = 'annotations' | 'chat' | 'backstage';
 
 function ToastPortal() {
   const { toasts, dismissToast } = useToast();
@@ -35,8 +36,10 @@ function App() {
   const activeRoot = useRef(rootPath);
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>('project');
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  const explorer = useRef<ExplorerActions>(null);
   const [visited, setVisited] = useState<WorkspaceArea[]>(['fiction']);
   const [jumpLine, setJumpLine] = useState<DocumentJump | null>(null);
+  const [annotationBatch, setAnnotationBatch] = useState<string[]>([]);
   const [companion, setCompanion] = useState<CompanionView>('chat');
   const [isCompanionOpen, setIsCompanionOpen] = useState(false);
   useEffect(() => {
@@ -50,9 +53,8 @@ function App() {
   const isCurrentProject = () => activeRoot.current === rootPath;
   const chat = useChatNavigation(rootPath);
   const skills = useSkillManagement(rootPath, sidebarTab === 'skills' && !showAppSettings, isCurrentProject);
-  const { selectedTextContext, updateSelectedText, clearSelectedText } = useSelectedText();
 
-  const { projectName, appSettings, settingsReadyRoot, bgImage, setBgImage, bgOpacity, bgMode, backgroundSaving, handleBackgroundChange, handleSettingsPatch, handleBgOpacityChange, handleBgModeChange, handleProjectNameChange } = useProjectAppearance(rootPath);
+  const { projectName, appSettings, settingsReadyRoot, bgImage, setBgImage, bgOpacity, bgMode, backgroundSaving, rematchBackground, handleBackgroundChange, handleSettingsPatch, handleBgOpacityChange, handleBgModeChange, handleProjectNameChange } = useProjectAppearance(rootPath);
   useAppTheme(appSettings.themeId);
   useEffect(() => { activateProject(rootPath); }, [rootPath]);
 
@@ -65,11 +67,11 @@ function App() {
     if (area === 'fiction' || area === 'memory' || area === 'backstage') setVisited(previous => previous.includes(area) ? previous : [...previous, area]);
   };
   const railTabs = [
-    { id: 'project', label: '文稿', icon: Files },
-    { id: 'backstage', label: '幕后企划', icon: NotebookPen },
-    { id: 'memory', label: '作品长期记忆', icon: Brain },
-    { id: 'skills', label: 'Skill 管理', icon: BookOpen },
-    { id: 'chat', label: '写作助手', icon: MessageSquare },
+    { id: 'project', label: '文稿', short: '文稿', icon: LibraryBig },
+    { id: 'backstage', label: '幕后企划', short: '企划', icon: NotebookPen },
+    { id: 'memory', label: '作品长期记忆', short: '记忆', icon: Brain },
+    { id: 'skills', label: 'Skill 管理', short: '技能', icon: BookOpen },
+    { id: 'chat', label: '写作助手', short: '助手', icon: MessageSquare },
   ] as const;
   const isRailActive = (tab: SidebarTab) => !showAppSettings && sidebarTab === tab;
 
@@ -77,13 +79,21 @@ function App() {
     if (activeRoot.current === path) return;
     activeRoot.current = path;
     setBgImage(null);
-    clearSelectedText();
     setJumpLine(null);
+    setAnnotationBatch([]);
     setRootPath(path);
     setCompanion('chat');
     chat.reset();
   };
   const manuscript = useManuscript(rootPath, updateRoot);
+  const notes = useAnnotations(rootPath, manuscript.activeFilePath, manuscript.content, () => {
+    setCompanion('annotations');
+    setIsCompanionOpen(true);
+  });
+  const attachedNotes = React.useMemo(() => {
+    const byId = new Map(notes.items.map(item => [item.id, item]));
+    return annotationBatch.flatMap(id => byId.get(id) ?? []);
+  }, [notes.items, annotationBatch]);
   const backstage = useManuscript(rootPath, updateRoot, 'backstage');
   const memory = useManuscript(rootPath, updateRoot, 'memory');
   const documents = { fiction: manuscript, backstage, memory };
@@ -116,11 +126,9 @@ function App() {
   useStartupWindow(manuscript.startupReady, rootPath, settingsReadyRoot);
   const { activeFilePath } = currentDocument;
   const titleContext = activeFilePath?.split(/[\\/]/).pop()?.replace(/\.md$/i, '') || projectName || '未打开作品';
-  useEffect(() => { clearSelectedText(); }, [activeFilePath]);
   const handleFileSelect = async (path: string, area: WorkspaceArea, line?: number) => {
     if (!await documents[area].open(path) || activeRoot.current !== rootPath || visibleArea.current !== area) return;
     setJumpLine(line === undefined ? null : { action: 'jump', path, line, request: Date.now() });
-    clearSelectedText();
     if (window.matchMedia('(max-width: 950px)').matches) setIsSidebarOpen(false);
   };
   const fullPageView = !showAppSettings && sidebarTab === 'chat';
@@ -136,34 +144,18 @@ function App() {
       data-background={bgImage ? 'true' : undefined}
       style={{ visibility: rootPath && settingsReadyRoot !== rootPath ? 'hidden' : 'visible' }}
     >
-      {bgImage && (
-        <>
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 z-0"
-            style={{
-              backgroundImage: `url(${bgImage})`,
-              backgroundSize: bgMode === 'tile' ? 'auto' : bgMode,
-              backgroundRepeat: bgMode === 'tile' ? 'repeat' : 'no-repeat',
-              backgroundPosition: 'center',
-            }}
-          />
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 z-[1]"
-            style={{ backgroundColor: 'var(--aw-bg)', opacity: 1 - bgOpacity }}
-          />
-        </>
-      )}
+      {bgImage && <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0"
+        style={backgroundStyle(bgImage, bgMode, bgOpacity)} />}
       <div className="app-titlebar">
         <div className="app-titlebar-inner">
-          <span className="app-titlebar-context" data-empty={activeFilePath || projectName ? undefined : 'true'}>{projectName && activeFilePath ? `${projectName} · ${titleContext}` : titleContext}</span>
+          <img src={qingsLogo} alt="" width={20} height={20} />
+          <strong>Qings</strong>
+          <span className="app-titlebar-context">{projectName && activeFilePath ? `${projectName} · ${titleContext}` : titleContext}</span>
         </div>
       </div>
       {/* 侧边导航 (最左侧窄条) */}
-      <aside className="app-rail relative z-[2] flex w-12 flex-shrink-0 flex-col items-center justify-between" aria-label="工作区导航">
+      <aside className="app-rail relative z-[2] flex flex-shrink-0 flex-col items-center justify-between" aria-label="工作区导航">
         <div className="app-rail-group">
-          <div className="app-rail-brand" aria-hidden="true"><img src={qingsLogo} alt="" width={32} height={32} /></div>
           {railTabs.map(item => (
             <IconButton
               key={item.id}
@@ -172,7 +164,7 @@ function App() {
               aria-current={isRailActive(item.id) ? 'page' : undefined}
               className="app-rail-button aw-navigation-item"
             >
-              <item.icon size={19} />
+              <item.icon size={19} /><span>{item.short}</span>
             </IconButton>
           ))}
         </div>
@@ -183,7 +175,7 @@ function App() {
             className="app-rail-button aw-navigation-item"
             aria-label={isSidebarOpen ? '收起侧边栏' : '展开侧边栏'}
           >
-            {isSidebarOpen ? <ChevronLeft size={19} /> : <ChevronRight size={19} />}
+            {isSidebarOpen ? <PanelLeftClose /> : <PanelLeftOpen />}
           </Button>
           <IconButton
             label="设置"
@@ -191,24 +183,29 @@ function App() {
             aria-current={showAppSettings ? 'page' : undefined}
             className="app-rail-button aw-navigation-item"
           >
-            <Settings size={19} />
+            <Settings size={19} /><span>设置</span>
           </IconButton>
         </div>
       </aside>
 
+      {isSidebarOpen && <button className="workbench-sidebar-scrim" aria-label="关闭导航浮层" onClick={() => setIsSidebarOpen(false)} />}
       {/* 左栏收起时保留文件树状态。workbench.css 通过 hidden 将腾出的空间分配给右栏。 */}
       <aside
           hidden={!isSidebarOpen}
-          className={`workbench-sidebar z-[2] border-r overflow-hidden flex flex-col flex-shrink-0 relative animate-in slide-in-from-left duration-200 ${showAppSettings ? 'aw-settings-nav' : ''}`}
+          className={`workbench-sidebar z-[2] overflow-hidden flex flex-col flex-shrink-0 relative ${showAppSettings ? 'aw-settings-nav' : ''}`}
         >
+          {!bgImage && !showAppSettings && activeArea && activeFilePath && <Landscape />}
           {visited.map(area => <div key={area + (rootPath ?? '')} className="min-h-0 h-full" hidden={showAppSettings || area !== activeArea}>
-            <FileExplorer area={area} rootPath={rootPath} activeFilePath={documents[area].activeFilePath ?? undefined}
+            <FileExplorer ref={area === activeArea ? explorer : undefined} area={area} rootPath={rootPath} activeFilePath={documents[area].activeFilePath ?? undefined}
               onFileSelect={(path, line) => void handleFileSelect(path, area, line)} onSaveAs={documents[area].saveAs}
               projectName={projectName} onProjectNameChange={area === 'fiction' ? handleProjectNameChange : undefined}
               onRootPathChange={area === 'fiction' ? manuscript.changeProject : undefined}
               performMutation={documents[area].performMutation} onRelocate={documents[area].relocate} />
           </div>)}
-          {showAppSettings ? <SettingsNavigation activeSectionId={settingsSectionId} onSelect={setSettingsSectionId} />
+          {showAppSettings ? <SettingsNavigation activeSectionId={settingsSectionId} onSelect={id => {
+            setSettingsSectionId(id);
+            if (window.matchMedia('(max-width: 950px)').matches) setIsSidebarOpen(false);
+          }} />
             : sidebarTab === 'skills' ? <SkillExplorer key={rootPath} {...skills.explorer} /> : sidebarTab === 'chat' && (
             <ChatExplorer {...chat.explorer} />
           )}
@@ -227,6 +224,7 @@ function App() {
             bgOpacity={bgOpacity}
             bgMode={bgMode}
             backgroundSaving={backgroundSaving}
+            onRematch={rematchBackground}
             onBackgroundChange={handleBackgroundChange}
             onBgOpacityChange={handleBgOpacityChange}
             onBgModeChange={handleBgModeChange}
@@ -235,19 +233,12 @@ function App() {
           <SkillWorkspace key={skills.workspaceKey} {...skills.workspace} />
         ) : activeArea ? (
           <div className="workbench-writing"><ErrorBoundary><WritingWorkspace
+            notes={activeArea === 'fiction' ? notes : undefined}
             comparison={comparison} onCloseComparison={() => setComparison(null)} key={activeArea} area={activeArea} manuscript={currentDocument}
             rootPath={rootPath}
             bgImage={bgImage}
-            selectedTextContext={selectedTextContext}
-            onSelectedTextChange={context => {
-              if (activeArea !== 'fiction') return;
-              if (context) {
-                updateSelectedText(context);
-                if (!selectedTextContext || context.sequence !== selectedTextContext.sequence || context.sourcePath !== selectedTextContext.sourcePath) { setCompanion('chat'); setIsCompanionOpen(true); }
-              }
-              else clearSelectedText();
-            }}
             jumpLine={jumpLine}
+            onStartWriting={() => rootPath ? explorer.current?.createFile() : void explorer.current?.openProject()}
             companionOpen={manuscriptView && isCompanionOpen}
             onCompanionToggle={() => setIsCompanionOpen(open => !open)}
           /></ErrorBoundary></div>
@@ -255,9 +246,18 @@ function App() {
         </Suspense>
       </main>
       <WorkbenchCompanion value={visibleView} onChange={setCompanion} visible={companionVisible} fullPage={fullPageView} collapsed={manuscriptView && !isCompanionOpen} onCollapse={() => setIsCompanionOpen(false)} panels={[
-        { id: 'chat', label: '写作助手', icon: <MessageSquare size={15} />, content: <Suspense fallback={<div role="status" className="p-4">正在加载助手…</div>}><ChatDialog onCompare={openComparison} key={rootPath} variant={fullPageView ? 'full' : 'sidebar'} rootPath={rootPath} appSettings={appSettings} onSettingsPatch={handleSettingsPatch} selectedTextContext={selectedTextContext} {...chat.dialog} /></Suspense> },
+        { id: 'chat', label: '写作助手', icon: <MessageSquare size={15} />, content: <Suspense fallback={<div role="status" className="p-4">正在加载助手…</div>}><ChatDialog annotationBatch={attachedNotes} onAnnotationBatchChange={setAnnotationBatch} onCompare={openComparison} key={rootPath} variant={fullPageView ? 'full' : 'sidebar'} rootPath={rootPath} appSettings={appSettings} onSettingsPatch={handleSettingsPatch} {...chat.dialog} /></Suspense> },
+        { id: 'annotations', label: '批注', icon: <MessageSquareText size={15} />, content: rootPath && <AnnotationPanel open={manuscriptView && isCompanionOpen && visibleView === 'annotations'} key={rootPath} notes={notes} path={manuscript.activeFilePath}
+          onJump={async item => {
+            if (!await manuscript.open(item.path) || !isCurrentProject()) return;
+            setComparison(null);
+            setJumpLine({ action: 'jump', path: item.path, line: item.line, annotationId: item.id, request: Date.now() });
+          }}
+          onAttach={items => {
+            setAnnotationBatch(previous => Array.from(new Set([...previous, ...items.map(item => item.id)])));
+            setCompanion('chat');
+          }} /> },
         { id: 'backstage', label: '幕后企划', icon: <NotebookPen size={15} />, content: rootPath && manuscriptView && isCompanionOpen && visibleView === 'backstage' ? <BackstageReader key={rootPath} rootPath={rootPath} /> : null },
-        { id: 'type', label: '排版', icon: <SlidersHorizontal size={15} />, content: <WritingPreferencesPanel rootPath={rootPath} /> },
       ]} />
       <WorkspaceCloseDialog {...closeConfirmation} />
       <ToastPortal />

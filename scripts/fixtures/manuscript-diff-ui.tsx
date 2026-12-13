@@ -7,7 +7,7 @@ import '../../src/renderer/src/styles/index.css'
 import type { ElectronAPI } from '../../src/shared/electron-api'
 
 import { ManuscriptComparison } from '../../src/renderer/src/features/editor/ManuscriptComparison'
-import type { Comparison } from '../../src/renderer/src/features/editor/comparison'
+import type { Comparison } from '../../src/renderer/src/workbench/comparison'
 import { MarkdownEditor } from '../../src/renderer/src/components/markdown-editor/MarkdownEditor'
 import { DEFAULT_WRITING_PREFERENCES } from '../../src/shared/manuscript'
 import type { EditorView } from '@codemirror/view'

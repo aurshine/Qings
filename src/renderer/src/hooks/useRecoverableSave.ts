@@ -145,7 +145,7 @@ export function useRecoverableSave<T>(root: string | null, key: string, initial:
     const detach = attachRecoverableEditor(document, () => redraw(value => value + 1))
     return () => { void detach() }
   }, [document])
-  const incoming = JSON.stringify(initial)
+  const incoming = useMemo(() => JSON.stringify(initial), [initial])
   useEffect(() => { if (initial && document) document.reconcile(initial) }, [document, incoming])
   useEffect(() => { document?.configure(delay, paused) }, [document, delay, paused])
   return document

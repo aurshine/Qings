@@ -1,4 +1,5 @@
 import fs from 'fs'
+import { ANNOTATIONS_KEY } from '../../shared/manuscript-annotations'
 import path from 'node:path'
 import { sha256Hex } from '../desktop/content-hash'
 import { resolveProjectPath } from './project-path-guard'
@@ -18,7 +19,7 @@ function draftLimit(key: string) {
 }
 
 function draftPath(root: string, key: string): string {
-  if (key !== 'skill:create' && !isDocumentAddress(key)) throw new Error('编辑草稿地址无效')
+  if (key !== ANNOTATIONS_KEY && key !== 'skill:create' && !isDocumentAddress(key)) throw new Error('编辑草稿地址无效')
   const name = sha256Hex(key)
   return resolveProjectPath(root, `editor-drafts/${name}.json`, { mustExist: false, allowMissingParents: true, expect: 'file' })
 }

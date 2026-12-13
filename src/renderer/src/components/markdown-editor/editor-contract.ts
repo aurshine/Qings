@@ -1,7 +1,9 @@
+import type { ChangeDesc, Text } from '@codemirror/state'
+import type { ManuscriptAnnotation } from '../../../../shared/manuscript-annotations'
 import type { WritingPreferences } from '../../../../shared/manuscript'
 import type { SelectedTextContext } from '../../global'
 
-export interface EditorCommand { action: 'find' | 'replace' | 'jump'; line?: number; request: number }
+export interface EditorCommand { action: 'find' | 'replace' | 'jump'; line?: number; annotationId?: string; request: number }
 export interface EditorViewState { format: 'body-lines-v1'; headLine: number; headColumn: number; scrollTop: number }
 export interface MarkdownEditorProps {
   viewRef?: { current: import('@codemirror/view').EditorView | null }
@@ -19,6 +21,10 @@ export interface MarkdownEditorProps {
   onBlur?: () => void
   selectedTextContext?: SelectedTextContext | null
   onSelectedTextChange?: (context: SelectedTextContext | null) => void
+  annotations?: ManuscriptAnnotation[]
+  onTrackAnnotations?: (doc: Text, changes: ChangeDesc, content: string) => void
+  onAddAnnotation?: () => void
+  onShowAnnotation?: (id: string) => void
   onSelectionCount?: (count: number) => void
   command?: EditorCommand | null
 }

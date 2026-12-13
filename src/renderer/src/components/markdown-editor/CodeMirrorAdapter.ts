@@ -12,6 +12,7 @@ import { sourceLineRange, validSourceSelection } from './editor-contract'
 import { previewInteractions } from './preview-interactions'
 import { EditorSearchPanel, openEditorSearch } from './search-panel'
 import { externalDocumentChanges } from './external-changes'
+import { annotationMarks, setAnnotations } from './annotation-state'
 import { mapReference, references, setReference } from './reference-state'
 import { editorSource, sourceLineEndings } from './source-text'
 
@@ -103,6 +104,7 @@ export class CodeMirrorAdapter {
     this.view.dom.addEventListener('blur', this.tableBlur, true)
     this.setReference(props.selectedTextContext ?? null)
     this.referenceProp = props.selectedTextContext
+    if (props.annotations?.length) this.view.dispatch({ effects: setAnnotations.of(props.annotations) })
   }
 
   private options(props: MarkdownEditorProps): Extension[] {
@@ -128,12 +130,13 @@ export class CodeMirrorAdapter {
       editorTheme, tableEditorPlugin(), linkPlugin({ openInNewTab: false }), codeBlockField({ copyButton: true }), previewInteractions,
       history(), drawSelection(), highlightActiveLine(), EditorView.lineWrapping,
       search({ top: true, createPanel: view => new EditorSearchPanel(view) }), keymap.of([{ key: 'Mod-h', scope: 'editor search-panel', run: view => openEditorSearch(view, true) }, ...searchKeymap, ...historyKeymap, ...defaultKeymap]),
-      guard, references, this.configuration.of(this.options(props)),
+      guard, references, annotationMarks, this.configuration.of(this.options(props)),
       EditorView.updateListener.of(update => {
         if (update.docChanged && update.startState.field(references).context !== update.state.field(references).context) this.props.onSelectedTextChange?.(update.state.field(references).context)
         if (update.docChanged && !update.transactions.some(transaction => transaction.annotation(externalChange))) {
           const content = editorSource(update.state)
           this.props.onChange(content)
+          this.props.onTrackAnnotations?.(update.state.doc, update.changes, content)
           if (this.props.preferences.typewriterScroll && !this.composing && this.view.dom.contains(document.activeElement)) requestAnimationFrame(() => {
             if (!this.destroyed && this.view.dom.contains(document.activeElement)) this.view.dispatch({ effects: EditorView.scrollIntoView(this.view.state.selection.main.head, { y: 'center' }) })
           })
@@ -161,6 +164,7 @@ export class CodeMirrorAdapter {
     this.props.onChange(editorSource(this.view.state))
     this.composing = false
     this.props.onComposingChange?.(false)
+    if (this.props.annotations) this.view.dispatch({ effects: setAnnotations.of(this.props.annotations) })
     this.view.dispatch({ effects: this.configuration.reconfigure(this.options(this.props)) })
   }
 
@@ -175,6 +179,7 @@ export class CodeMirrorAdapter {
   }
 
   update(props: MarkdownEditorProps) {
+    const annotationsChanged = this.props.annotations !== props.annotations
     const referenceChanged = this.referenceProp !== props.selectedTextContext
     this.props = props
     if (referenceChanged && this.composing) {
@@ -187,6 +192,7 @@ export class CodeMirrorAdapter {
       const next = this.createState(props, this.changeGuard())
       const oldState = this.view.state
       const changes = externalDocumentChanges(oldState, next.doc)
+      this.props.onTrackAnnotations?.(next.doc, changes, props.content)
       const context = mapReference(this.reference, oldState, next, changes)
       // Pixel offsets refer to the old measured height map. Rebuilding it can
       // change wrapping estimates dramatically, so restore CM's source anchor
@@ -198,6 +204,7 @@ export class CodeMirrorAdapter {
       if (oldState.field(references).context !== context) this.props.onSelectedTextChange?.(context)
       if (snapshot) this.view.dispatch({ effects: snapshot })
     }
+    if (annotationsChanged || (changed && props.annotations?.length)) this.view.dispatch({ effects: setAnnotations.of(props.annotations ?? []) })
     const optionsKey = JSON.stringify([props.readOnly, props.editorLabel, props.preferences])
     if (!changed && optionsKey !== this.optionsKey) this.view.dispatch({ effects: this.configuration.reconfigure(this.options(props)) })
     this.optionsKey = optionsKey
@@ -228,6 +235,12 @@ export class CodeMirrorAdapter {
     if (command.action === 'jump') {
       closeSearchPanel(this.view)
 
+      if (command.annotationId) {
+        const item = this.props.annotations?.find(note => note.id === command.annotationId)
+        if (!item || item.detached || this.view.state.doc.sliceString(item.from, item.from + item.quote.length) !== item.quote) return
+        this.view.dispatch({ selection: { anchor: item.from }, effects: EditorView.scrollIntoView(item.from, { y: 'center' }) })
+        return
+      }
       const line = this.view.state.doc.line(Math.max(1, Math.min(this.view.state.doc.lines, command.line ?? 1)))
       this.view.dispatch({ selection: { anchor: line.from }, effects: EditorView.scrollIntoView(line.from, { y: 'center' }) })
     } else {

@@ -1,5 +1,7 @@
 import React, { useRef, useState } from 'react'
-import { File, ChevronDown, ChevronRight } from 'lucide-react'
+import { File, Folder, ChevronDown, ChevronRight } from 'lucide-react'
+import type { ManuscriptSearchResult } from '../../../../shared/manuscript'
+import { Button } from '../../components/ui/controls'
 import type { FileNode } from '../../global'
 import type { useContextMenu } from '../../components/ui/ContextMenu'
 import { canMoveTreeEntry, type TreePosition } from './file-tree-navigation'
@@ -7,7 +9,17 @@ import { canMoveTreeEntry, type TreePosition } from './file-tree-navigation'
 type DropKind = 'into' | TreePosition
 type DropTarget = { path: string; kind: DropKind }
 
+function searchExcerpt(text: string, query: string) {
+  const offset = text.indexOf(query);
+  if (offset < 0) return text;
+  const end = offset + query.length;
+  const before = text.slice(Math.max(0, offset - 6), offset).replace(/^[\uDC00-\uDFFF]/u, '');
+  const after = text.slice(end, end + 80).replace(/[\uD800-\uDBFF]$/u, '');
+  return <>{offset > before.length && '…'}{before}<mark>{text.slice(offset, end)}</mark>{after}{end + after.length < text.length && '…'}</>;
+}
+
 interface FileTreeProps {
+  search?: { query: string; groups: Map<string, ManuscriptSearchResult[]>; pending: boolean }
   fileTree: FileNode[]
   activeFilePath?: string
   revealedPath?: string
@@ -16,13 +28,13 @@ interface FileTreeProps {
   toggleFolder: (path: string) => void
   focusedPath: string
   setFocusedPath: (path: string) => void
-  onFileSelect: (path: string) => void
+  onFileSelect: (path: string, line?: number) => void
   onMove: (source: FileNode, destination: string) => void
   onReorder: (nodes: FileNode[], source: FileNode, target: FileNode, position: TreePosition) => void
   bindContextMenu: ReturnType<typeof useContextMenu<FileNode>>['bind']
 }
 
-export function FileTree({ fileTree, activeFilePath, revealedPath, arranging, expandedFolders, toggleFolder, focusedPath, setFocusedPath, onFileSelect, onMove, onReorder, bindContextMenu }: FileTreeProps) {
+export function FileTree({ fileTree, search, activeFilePath, revealedPath, arranging, expandedFolders, toggleFolder, focusedPath, setFocusedPath, onFileSelect, onMove, onReorder, bindContextMenu }: FileTreeProps) {
   const visiblePaths = (nodes: FileNode[]): string[] => nodes.flatMap(node => [node.path,
     ...(node.isDirectory && expandedFolders.has(node.path) ? visiblePaths(node.children ?? []) : [])])
   const treePaths = visiblePaths(fileTree)
@@ -31,9 +43,10 @@ export function FileTree({ fileTree, activeFilePath, revealedPath, arranging, ex
   const [dragPath, setDragPath] = useState<string | null>(null)
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null)
 
-  const handleTreeKey = (event: React.KeyboardEvent<HTMLDivElement>, node: FileNode, level: number, isExpanded: boolean) => {
+  const handleTreeKey = (event: React.KeyboardEvent<HTMLElement>, level: number, node?: FileNode, expandable = false, isExpanded = false) => {
     if (event.target !== event.currentTarget || event.nativeEvent.isComposing) return;
-    bindContextMenu(node).onKeyDown(event);
+    if (node) bindContextMenu(node).onKeyDown(event);
+    else if (event.key === 'Enter' || event.key === ' ') return;
     const tree = event.currentTarget.closest('[role="tree"]')!;
     const rows = Array.from(tree.querySelectorAll<HTMLElement>('[role="treeitem"]'));
     const index = rows.indexOf(event.currentTarget);
@@ -43,13 +56,13 @@ export function FileTree({ fileTree, activeFilePath, revealedPath, arranging, ex
     else if (event.key === 'ArrowUp') focus(rows[index - 1]);
     else if (event.key === 'Home') focus(rows[0]);
     else if (event.key === 'End') focus(rows.at(-1));
-    else if (event.key === 'ArrowRight' && node.isDirectory) {
+    else if (event.key === 'ArrowRight' && node && expandable) {
       if (!isExpanded) toggleFolder(node.path);
       else if (Number(rows[index + 1]?.getAttribute('aria-level')) > level + 1) focus(rows[index + 1]);
     } else if (event.key === 'ArrowLeft') {
-      if (node.isDirectory && isExpanded) toggleFolder(node.path);
+      if (node && isExpanded) toggleFolder(node.path);
       else focus(rows.slice(0, index).reverse().find(row => Number(row.getAttribute('aria-level')) < level + 1));
-    } else if (event.key === 'Enter' || event.key === ' ') onFileSelect(node.path);
+    } else if (node && (event.key === 'Enter' || event.key === ' ')) onFileSelect(node.path);
   };
 
   const rowDropKind = (event: React.DragEvent<HTMLDivElement>, node: FileNode): DropKind | null => {
@@ -101,10 +114,26 @@ export function FileTree({ fileTree, activeFilePath, revealedPath, arranging, ex
     else onReorder(siblings, source, node, kind)
   }
 
-  const renderTree = (nodes: FileNode[], level: number = 0, groupId?: string) => {
+  const renderTree = (nodes: FileNode[], level: number = 0, parent?: FileNode) => {
     return (
-      <ul id={groupId} className="space-y-1" role={level === 0 ? 'tree' : 'group'} aria-label={level === 0 ? '项目文件树' : undefined}>
+      <ul id={parent ? `tree-group-${parent.id}` : undefined} className="space-y-1" role={level === 0 ? 'tree' : 'group'} aria-label={level === 0 ? '项目文件树' : undefined}>
+        {parent && search?.groups.get(parent.path)?.map(result => (
+          <li key={result.line} role="none">
+            <Button className="explorer-search-hit" data-source={parent.path} role="treeitem" tabIndex={-1}
+              aria-level={level + 1} disabled={search.pending} onKeyDown={event => handleTreeKey(event, level)}
+              onClick={() => onFileSelect(result.path, result.line)}>
+              <span className="explorer-search-hit-line">第 {result.line} 行</span>
+              <span className="explorer-search-hit-preview">{searchExcerpt(result.text, search.query)}</span>
+            </Button>
+          </li>
+        ))}
         {nodes.map((node) => {
+          const hits = search?.groups.get(node.path)?.length ?? 0;
+          const expandable = search ? Boolean(hits || node.children?.length) : node.isDirectory;
+          const index = search ? node.name.toLowerCase().indexOf(search.query.toLowerCase()) : -1;
+          const title = node.name.replace(/\.md$/i, '');
+          const showExtension = search && index >= 0 && index + search.query.length > title.length;
+          const name = node.isDirectory || showExtension ? node.name : title;
           const isExpanded = expandedFolders.has(node.path);
           const isActive = activeFilePath === node.path;
           const kind = dropTarget?.path === node.path ? dropTarget.kind : undefined;
@@ -116,14 +145,14 @@ export function FileTree({ fileTree, activeFilePath, revealedPath, arranging, ex
                 role="treeitem"
                 aria-label={node.name}
                 aria-level={level + 1}
-                aria-expanded={node.isDirectory ? isExpanded : undefined}
-                aria-owns={node.isDirectory && isExpanded ? `tree-group-${node.id}` : undefined}
+                aria-expanded={expandable ? isExpanded : undefined}
+                aria-owns={expandable && isExpanded ? `tree-group-${node.id}` : undefined}
                 aria-selected={isActive}
                 aria-haspopup="menu"
                 data-tree-path={node.path}
                 tabIndex={node.path === treeFocusPath ? 0 : -1}
                 onFocus={event => { if (event.target === event.currentTarget) setFocusedPath(node.path); }}
-                onKeyDown={event => handleTreeKey(event, node, level, isExpanded)}
+                onKeyDown={event => handleTreeKey(event, level, node, expandable, isExpanded)}
                 className={`file-tree-row aw-navigation-item ${node.isDirectory ? 'is-folder' : 'is-file'} ${isActive ? 'is-active' : ''} ${kind === 'into' ? 'is-drop-target' : ''} ${dragPath === node.path ? 'is-dragging' : ''}`}
                 data-revealed={revealedPath === node.path || undefined}
                 draggable={!arranging}
@@ -141,17 +170,18 @@ export function FileTree({ fileTree, activeFilePath, revealedPath, arranging, ex
                 onClick={() => onFileSelect(node.path)}
                 onContextMenu={bindContextMenu(node).onContextMenu}
               >
-                {node.isDirectory ? (
+                {expandable ? (
                   <button type="button" tabIndex={-1} aria-label={isExpanded ? `折叠${node.name}` : `展开${node.name}`} aria-expanded={isExpanded} onClick={event => { event.stopPropagation(); toggleFolder(node.path); }} className="file-tree-row-icon file-tree-row-icon--folder">{isExpanded ? <ChevronDown size={15} /> : <ChevronRight size={15} />}</button>
                 ) : (
-                  <span className="file-tree-row-icon" aria-hidden="true"><File size={15} /></span>
+                  <span className="file-tree-row-icon" aria-hidden="true">{node.isDirectory ? <Folder size={15} /> : <File size={15} />}</span>
                 )}
-                <span className="file-tree-row-label">{node.isDirectory ? node.name : node.name.replace(/\.md$/i, '')}</span>
+                <span className="file-tree-row-label">{search && index >= 0
+                  ? <>{name.slice(0, index)}<mark>{name.slice(index, index + search.query.length)}</mark>{name.slice(index + search.query.length)}</>
+                  : name}</span>
+                {hits > 0 && <span className="file-tree-count">{hits}</span>}
               </div>
 
-              {node.isDirectory && isExpanded && node.children && (
-                <div>{renderTree(node.children, level + 1, `tree-group-${node.id}`)}</div>
-              )}
+              {isExpanded && expandable && renderTree(node.children ?? [], level + 1, node)}
               {dragPath && isExpanded && Boolean(node.children?.length) && branchEndDropKind(node) && <div className="file-tree-branch-end" aria-hidden="true"
                 onDragOver={event => previewDrop(event, node, branchEndDropKind(node))}
                 onDragLeave={event => leaveDrop(event, node)}

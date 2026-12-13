@@ -8,24 +8,31 @@
 | `src/renderer/src/themes/appThemes.ts`、`src/renderer/src/hooks/useAppTheme.ts` | 派生语义色并在绘制前将令牌应用到文档根元素。外观预览对各自的预览区域应用同一份令牌 |
 | `src/renderer/src/themes/monacoTheme.ts` | 文件对比使用的 Monaco 适配器，映射正文、行号、选区和增删标记 |
 | `src/renderer/src/styles/ui.css` | 圆角、字体和浮层阴影令牌，公共控件、通知及 Tailwind 映射 |
+| `src/renderer/src/features/settings/AppearanceSection.tsx`、`appearance.css` | 背景选择和拖放、工作台缩略预览、主题筛选及手动配色 |
 | `src/renderer/src/styles/glass.css` | 工作台的纯色与背景图两种表面 |
 | `src/renderer/src/workbench.css` | 导航、侧栏、正文和伴随面板的空间分配及窄窗定位 |
 | `src/renderer/src/styles/documents.css`、`src/renderer/src/styles/writing-fonts.css` | 文稿布局、排版和离线字体 |
 | `src/renderer/src/styles/index.css` | 全局样式入口，声明 Tailwind 的扫描范围和默认字体栈 |
 
-`src/renderer/src/App.tsx` 组合工作台表面。纯色主题下，导航、侧栏、正文和右栏共享连续背景，使用分界线和表面色差区分。设置背景图时，App 提供图像、铺放方式和遮罩透明度，样式由 `data-background` 切换到带间隔和圆角的背景表面。外观配置和编辑视图位置持久化到各自项目。[项目名称、界面状态和资源资产](project-structure.md#主进程模块与公开入口)
+`src/renderer/src/App.tsx` 组合工作台表面。未设置图片时，工作区使用不透明的主题表面，宽窗的正文与右栏组成一张连续的阅读面。设置图片时，工作台与外观预览通过 `backgroundStyle` 共用居中铺放和强度，`data-background` 开启模糊、半透明分栏及边缘高光。正文底色比两翼更实，导航和文件树透出更多背景。空白页和无图预览使用 `components/Landscape.tsx` 随主题着色的山水图案。外观配置和编辑视图位置持久化到各自项目。[项目名称、界面状态和资源资产](project-structure.md#主进程模块与公开入口)
 
-`src/renderer/src/components/WorkbenchCompanion.tsx` 维护助手、企划及排版页签与挂载状态。宽窗中，左侧资源栏收起时保留挂载并设置 `hidden`。右栏若已展开，会接收左栏腾出的全部宽度，包括背景图主题下的左栏外边距，正文区域宽度和换行保持一致。右栏收起时，文稿可使用释放的空间。窄窗中，左栏以浮层显示，右栏与正文上下排列。从文件树或搜索命中成功打开文稿后收起窄窗左栏，保留当前页签及其位置。全页会话与侧栏共用聊天状态。
+工作区导航在宽窗中显示图标和简短名称，在窄窗或低高度窗口中保留图标与可访问名称。窄窗可以点击侧栏外的遮罩关闭导航浮层，选择设置分类后也会收起侧栏。文稿空白页可直接打开项目或新建文件。正文工具栏提供展开右栏的按钮。
+
+「设置 → 排版」按文字、版面和显示分组，使用示例正文实时预览排版。调整和恢复默认值仅作用于当前作品，沿用项目界面状态中的 `writingPreferences`。未打开作品时提示先打开作品。
+
+右键添加批注或点击正文中标出的摘录会打开右侧[批注面板](live-markdown-editor-design.md#正文批注)。作者可在面板中勾选多条意见交给助手。
+
+`src/renderer/src/components/WorkbenchCompanion.tsx` 维护写作助手、批注和幕后企划三个页签与挂载状态。宽窗中，左侧资源栏收起时保留挂载并设置 `hidden`。右栏若已展开，会接收左栏腾出的全部宽度，包括背景图主题下的左栏外边距，正文区域宽度和换行保持一致。右栏收起时，文稿可使用释放的空间。窄窗中，左栏以浮层显示，右栏与正文上下排列。从文件树或搜索命中成功打开文稿后收起窄窗左栏，保留查询和滚动位置。全页会话与侧栏共用聊天状态。
 
 宽窗右栏展开时，滚动条贴着正文面板内侧右缘。背景图主题的正文与右栏之间保留 8 像素间距，纯色主题沿用连续表面和细分界线。`documents.css` 在 CodeMirror 滚动容器内部保留文稿设定的行宽和对齐方式。[CodeMirror 滚动容器样式](https://codemirror.net/examples/styling/#overflow-and-scrolling)
 
-`src/renderer/src/features/editor/FileExplorer.tsx` 的标题、导航和文件树共用侧栏表面。标题与文件树根级图标对齐，导航行以细线连接到文件树，「文件」和「搜索」用主题色下划线表示选中态。文件页在导航同一行提供分区根目录的新建文稿和新建文件夹按钮。正文显示项目名称和项目操作，幕后企划与记忆显示分区名称。文件列表随资源变更更新。
+`src/renderer/src/features/editor/FileExplorer.tsx` 的标题、导航和文件树共用侧栏表面。标题与文件树根级图标对齐，常驻搜索框与分区根目录的新建文稿、新建文件夹按钮共用一行。命中摘录在原文件树内缩进显示。[文件树过滤](resource-search-design.md)正文显示项目名称和项目操作，幕后企划与记忆显示分区名称。文件列表随资源变更更新。
 
 文件树的目录、文件和左侧导航按钮共用 `ui.css` 的悬停样式。悬停底色与文字、图标的强调色随当前主题更新。选中的文件保留选中底色和字重，当前工作区保留左侧标记。拖到目录正文所在行的内部时，以整行描边表示移入。排序插入线标在同级条目之间，展开目录的尾部边界位于整组子项之后。移动成功后展开目标路径，滚动并短暂标出新位置。目录箭头有独立的点击区，悬停时沿用整行高亮。右键或按 Shift+F10 打开文件操作菜单，可用「移动到…」「上移」和「下移」调整位置，也可将资源移回分区根目录。
 
 ## 主题切换
 
-「设置 → 外观」先展示「背景自定义」，再展示「界面主题」。
+「设置 → 外观」顶部显示当前主题名。可点击背景预览、点击「上传图片」或将图片拖入「背景自定义」区域。图片强度在 30% 到 100% 之间以 1% 为步长调整，默认 70%，值越高图片越明显。铺满、包含、平铺和强度同时作用于预览与工作台。预览区域的长宽比和尺寸与窗口不同，裁切和重复次数会有差异。「界面主题」可按全部、浅色或深色筛选，筛选不更改已选主题。
 
 在「设置 → 外观」中，内置主题按「浅色」与「深色」各 13 套分组展示，面向长时阅读与写作降低刺眼高对比与纯黑白眩光，并在色温、色相、明暗与风格上保持明确区分度。选择主题后，工作台与菜单、对话框、通知、Markdown 编辑器和用量图表通过文档根元素同步更新。切换期间暂停颜色过渡，避免同一帧混用两套配色。主题 ID 随项目保存，在重新打开项目时恢复。设置卡片用色块和示意线预览对应主题的表面、侧栏、选区、强调色和圆角。
 
@@ -33,7 +40,7 @@
 
 上传自定义背景时，`useProjectAppearance` 先通过项目桥校验并保存图片，再并行准备显示用的图片和匹配主题。准备期间继续显示原背景与主题，完成后在同一次渲染中应用两项变更。`background-theme.worker.ts` 在本地解码，以最长边 64 像素为上限采样完整图片。`selectBackgroundTheme.ts` 以透明度加权的 [Oklab](https://www.w3.org/TR/css-color-4/#ok-lab) 平均明度选择明暗组，以相邻色相区间累计的有效像素权重选择代表色，再与组内主题的背景色及强调色比较。图片以中性色为主或缺乏足够集中的色相时，按明暗选择云灰白瓷或石墨暗房。色相聚合借鉴 [Material Color Utilities 的色彩排序](https://github.com/material-foundation/material-color-utilities/blob/main/typescript/score/score.ts)，沿用 Qings 的内置调色板与 Worker。
 
-分析失败或图片全透明时沿用当前主题。匹配结果复用手动主题的项目保存路径，加载已有背景时直接恢复项目主题。准备过程中可手动选主题，取消自动匹配后仍会应用新背景。背景上传与清除操作依次完成，切换项目会取消未完成的匹配，离开外观页后仍可完成当前项目的匹配。
+分析失败或图片全透明时沿用当前主题。匹配结果复用手动主题的项目保存路径，加载已有背景时直接恢复项目主题。「重新匹配」把当前项目已加载的背景数据交给同一个 Worker 解码和分析，无需重传或重写图片。无法提取配色时保留当前主题并反馈失败。准备过程中可手动选主题，取消自动匹配后仍会应用新背景。背景上传与清除操作依次完成，切换项目会取消未完成的匹配，离开外观页后仍可完成当前项目的匹配。
 
 主题映射借鉴 [VS Code 的工作台主题服务](https://github.com/microsoft/vscode/blob/main/src/vs/workbench/services/themes/browser/workbenchThemeService.ts) 和 [Radix Themes 的圆角尺度](https://github.com/radix-ui/themes/blob/main/packages/radix-ui-themes/src/styles/tokens/radius.css)。Qings 保留自己的样式和项目存储。
 

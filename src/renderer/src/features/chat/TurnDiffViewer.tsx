@@ -1,4 +1,4 @@
-import type { Comparison, OpenComparison } from '../editor/comparison'
+import type { Comparison, OpenComparison } from '../../workbench/comparison'
 import { workspaceAreas } from '../../../../shared/workspace-area'
 import { showError } from '../../utils/toastManager'
 import { useModalFocus } from '../../components/ui/Dialog'

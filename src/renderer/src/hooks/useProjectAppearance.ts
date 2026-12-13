@@ -189,6 +189,18 @@ export function useProjectAppearance(rootPath: string | null) {
     }
   };
 
+  const rematchBackground = async () => {
+    if (!rootPath || settingsReadyRoot !== rootPath || !bgImage || backgroundWrite.current) return;
+    themeMatch.current?.abort();
+    const match = new AbortController();
+    themeMatch.current = match;
+    const themeId = await matchBackgroundTheme(bgImage, match.signal);
+    if (themeMatch.current !== match || match.signal.aborted || activeRoot.current !== rootPath) return;
+    themeMatch.current = null;
+    if (themeId) handleSettingsPatch({ themeId });
+    else showToast('warning', '无法从背景图片提取配色');
+  };
+
   const handleBgOpacityChange = (opacity: number) => {
     setBgOpacity(opacity);
     if (rootPath && settingsReadyRoot === rootPath) queueProjectUIState(rootPath, { appearance: { bgOpacity: opacity } });
@@ -213,5 +225,5 @@ export function useProjectAppearance(rootPath: string | null) {
   };
 
   const backgroundSaving = rootPath !== null && backgroundSavingRoot === rootPath;
-  return { projectName, appSettings, settingsReadyRoot, bgImage, setBgImage, bgOpacity, bgMode, backgroundSaving, handleBackgroundChange, handleSettingsPatch, handleBgOpacityChange, handleBgModeChange, handleProjectNameChange };
+  return { projectName, appSettings, settingsReadyRoot, bgImage, setBgImage, bgOpacity, bgMode, backgroundSaving, rematchBackground, handleBackgroundChange, handleSettingsPatch, handleBgOpacityChange, handleBgModeChange, handleProjectNameChange };
 }

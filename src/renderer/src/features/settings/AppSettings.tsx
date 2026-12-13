@@ -1,5 +1,6 @@
 import type { AppSettingsState } from '../../global'
 import AppearanceSection from './AppearanceSection'
+import TypographySection from './TypographySection'
 import AISection from './AISection'
 import AboutSection from './AboutSection'
 import UsageSection from './UsageSection'
@@ -16,6 +17,7 @@ export interface AppearanceSectionProps extends SectionProps {
   bgOpacity: number
   bgMode: 'cover' | 'contain' | 'tile'
   backgroundSaving: boolean
+  onRematch: () => Promise<void>
   onBackgroundChange: (file: File | null) => Promise<void>
   onBgOpacityChange: (opacity: number) => void
   onBgModeChange: (mode: 'cover' | 'contain' | 'tile') => void
@@ -28,9 +30,11 @@ interface AppSettingsProps extends AppearanceSectionProps {
 function AppSettings({ activeSectionId, ...props }: AppSettingsProps) {
   const { settings, onPatch, rootPath } = props
   return (
-    <div className="aw-settings-content h-full overflow-y-auto">
+    <div key={activeSectionId} className="aw-settings-content h-full overflow-y-auto">
       {activeSectionId === 'appearance' ? (
         <AppearanceSection {...props} />
+      ) : activeSectionId === 'typography' ? (
+        <TypographySection rootPath={rootPath} />
       ) : activeSectionId === 'ai' ? (
         <AISection
           settings={settings}

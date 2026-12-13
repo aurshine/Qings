@@ -15,13 +15,15 @@
 | 调用方 | 项目服务与结果 |
 | --- | --- |
 | Agent `search` | 工具在 `src/main/llm/tools/search.ts` 校验参数及绑定分区授权，经 `searchProject` 执行 |
-| 正文、幕后企划和记忆侧栏 | `FileExplorer` 的搜索页签直接搜索当前分区内可打开的文件和子目录正文。可信 `manuscript:search` 转给 `manuscript-service.searchManuscripts`，调用 `searchLiteralResourceText` 转义字面量并返回 `results` 与 `complete` |
+| 正文、幕后企划和记忆侧栏 | `FileExplorer` 的常驻搜索框过滤当前分区的文件和子目录。可信 `manuscript:search` 转给 `manuscript-service.searchManuscripts`，调用 `searchLiteralResourceText` 转义字面量并返回 `results` 与 `complete` |
 
 每次搜索在项目队列内按声明顺序采集已保存的正文。采集完成后释放队列，再将正文逐份发给独立 Worker 执行匹配及分页。匹配期间可以提交保存，本次结果仍使用采集时取得的文本。取消请求、项目释放、Worker 出错或一轮通信 30 秒未完成都会终止本次任务。项目释放等待后台搜索收尾。使用 Node Worker 使执行正则的线程可终止，保留 JavaScript 的正则语法。 [Node Worker 线程](https://github.com/nodejs/node/blob/main/doc/api/worker_threads.md)
 
 ## 侧栏搜索
 
-`FileExplorer` 分别记住文件树与搜索结果的滚动位置。`useManuscriptSearch.ts` 按项目、分区和查询词保留当前查询及结果，页签往返保留分组折叠状态，分区资源变更后重新检索。命中预览从关键词附近截取并高亮匹配，点击结果跳到对应正文行。查询失败提供就地重试，部分结果显示覆盖提示，完整查询结果为空时显示零命中。
+文件树即时匹配文件名和目录名，忽略英文字母大小写。`useManuscriptSearch.ts` 在输入停顿 300 毫秒后检索当前分区已保存的正文，按项目、分区、查询词和资源变更代次校验返回结果。分区资源变化触发重新检索。名称匹配在正文搜索失败时仍然可用。
+
+`filterFileTree` 保留匹配项及其祖先的原始顺序，默认展开命中路径。`FileTree` 在节点下方列出本节点的正文命中，目录本身的命中和下级节点可以同时显示。搜索期间的折叠操作独立于原树，暂停拖放和同级排序，避免用过滤后的子集提交排序。清空输入或在搜索框按 Esc 恢复原树及滚动位置。命中预览从关键词附近截取并高亮匹配，点击结果跳到对应正文行。查询失败提供就地重试，部分结果显示覆盖提示，完整查询结果为空时显示零命中。
 
 ## 字数统计
 

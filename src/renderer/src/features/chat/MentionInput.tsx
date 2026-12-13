@@ -1,3 +1,4 @@
+import type { ManuscriptAnnotation } from '../../../../shared/manuscript-annotations'
 import { Button, Input } from '../../components/ui/controls'
 import { MenuSurface } from '../../components/ui/Menu'
 import ViewportPortal from '../../components/ViewportPortal'
@@ -32,7 +33,22 @@ interface MentionItem {
   imageUrl?: string;
 }
 
-interface MentionInputProps {
+export interface AnnotationAttachments {
+  annotationBatch?: ManuscriptAnnotation[]
+  onAnnotationBatchChange?: (ids: string[]) => void
+}
+
+function formatAnnotation(item: ManuscriptAnnotation, index: number) {
+  const location = item.detached ? '原文已失联' : '第 ' + item.line + ' 行，第 ' + item.column + ' 列'
+  return [
+    '批注 ' + (index + 1) + ' · ' + item.path + ' · ' + location,
+    (item.detached ? '最后摘录：' : '选区：') + JSON.stringify(item.quote),
+    item.original !== item.quote && '批注时原文：' + JSON.stringify(item.original),
+    '作者意见：' + item.comment,
+  ].filter(Boolean).join('\n')
+}
+
+interface MentionInputProps extends AnnotationAttachments {
   projectRef: string | null;
   selectedTextContext: SelectedTextContext | null;
   previousImages: ChatImageAttachment[];
@@ -49,7 +65,7 @@ interface MentionInputProps {
   onAbort?: () => void;
 }
 
-export interface ChatComposerSubmission { text: string; mentions: string[]; images: ChatImageAttachment[]; bodyParts?: ChatBodyPart[] }
+export interface ChatComposerSubmission { annotations?: string; text: string; mentions: string[]; images: ChatImageAttachment[]; bodyParts?: ChatBodyPart[] }
 
 import { MAX_TURN_IMAGES as MAX_IMAGE_COUNT, MAX_IMAGE_BYTES, MAX_TURN_IMAGE_BYTES as MAX_TOTAL_IMAGE_BYTES } from '../../../../shared/image-limits';
 const ALLOWED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'] as const;
@@ -172,6 +188,7 @@ function mentionAtCursor(editor: Editor) {
 export const MentionInput: React.FC<MentionInputProps> = ({
   projectRef,
   selectedTextContext,
+  annotationBatch = [], onAnnotationBatchChange,
   previousImages,
   nextImageNumber = 1,
   disabled,
@@ -363,6 +380,7 @@ export const MentionInput: React.FC<MentionInputProps> = ({
 
   useLayoutEffect(() => {
     setReferences([]);
+    onAnnotationBatchChange?.([]);
     setAddMenu(null);
     setIsReadingImages(false);
     setPreview(undefined);
@@ -498,14 +516,16 @@ export const MentionInput: React.FC<MentionInputProps> = ({
     const inline = parseMentions(draft);
     const attached = references.filter(id => !inline.includes(id)).map(id => formatMention(id)).join(' ');
     const text = [draft, attached].filter(Boolean).join('\n');
-    if (!text && pendingImages.length === 0) return;
+    if (!text && pendingImages.length === 0 && !annotationBatch.length) return;
     const doc = editor.getJSON();
     const tokens = collectMentionTokens(doc);
     const bodyParts = collectBodyParts(doc);
     if (bodyParts && attached) bodyParts.push({ type: 'text', text: '\n' + attached });
     const mentionText = bodyParts?.map(part => part.type === 'text' ? part.text : '\n').join('') ?? text;
     const mentions = Array.from(new Set([...tokens.ids.filter(id => !id.startsWith('image:')), ...parseMentions(mentionText).filter(name => !tokens.labels.includes(name))]));
-    onSend({ text, mentions, images: pendingImages, bodyParts });
+    // Snapshot after resolving explicit mentions so @ in quoted fiction never attaches a resource.
+    const annotations = annotationBatch.map(formatAnnotation).join('\n\n');
+    onSend({ text, mentions, images: pendingImages, bodyParts, annotations });
     setQuery(null);
   };
 
@@ -555,7 +575,15 @@ export const MentionInput: React.FC<MentionInputProps> = ({
       )}
 
         <div className="chat-composer-surface">
-          {references.length > 0 && <div className="chat-reference-list">
+          {(references.length > 0 || annotationBatch.length > 0) && <div className="chat-reference-list">
+            {annotationBatch.map((item, index) => <div key={item.id} className="chat-reference chat-annotation">
+              <details>
+                <summary><TextSelect size={14} /><span>批注 {index + 1} · {item.comment.slice(0, 16)}</span></summary>
+                <div>{formatAnnotation(item, index)}</div>
+              </details>
+              <Button aria-label={`移除批注 ${index + 1}`} disabled={disabled}
+                onClick={() => onAnnotationBatchChange?.(annotationBatch.filter(note => note.id !== item.id).map(note => note.id))}><X size={13} /></Button>
+            </div>)}
             {references.map(id => {
               const selection = id === 'selectedText';
               const path = selection ? selectedTextContext?.sourcePath : id;
@@ -623,8 +651,8 @@ export const MentionInput: React.FC<MentionInputProps> = ({
                   <Button disabled={isReadingImages || pendingImages.length >= MAX_IMAGE_COUNT}
                     onClick={() => { setAddMenu(null); imageInputRef.current?.click(); }}><ImagePlus size={15} />添加图片</Button>
                   <Button onClick={() => setAddMenu('/')}><File size={15} />引用文件</Button>
-                  <Button disabled={!selectedTextContext?.text || !selectedTextContext.sourcePath}
-                    onClick={() => addReference('selectedText')}><TextSelect size={15} />引用当前选区</Button>
+                  {selectedTextContext?.text && selectedTextContext.sourcePath && <Button
+                    onClick={() => addReference('selectedText')}><TextSelect size={15} />引用当前选区</Button>}
                 </> : <>
                   <Button onClick={() => setAddMenu(addMenu === '/' ? 'add' : addMenu.slice(0, addMenu.lastIndexOf('/')) || '/')}>
                     <ArrowLeft size={15} /><span>{addMenu}</span>
@@ -640,7 +668,7 @@ export const MentionInput: React.FC<MentionInputProps> = ({
               <Button variant="primary"
                 type="button"
                 onClick={isStreaming ? onAbort : send}
-                disabled={!isStreaming && (disabled || isReadingImages || (!hasText && !pendingImages.length && !references.length))}
+                disabled={!isStreaming && (disabled || isReadingImages || (!hasText && !pendingImages.length && !references.length && !annotationBatch.length))}
                 className="chat-composer-submit"
                 data-streaming={isStreaming || undefined}
                 aria-label={isStreaming ? '停止生成' : '发送消息'}

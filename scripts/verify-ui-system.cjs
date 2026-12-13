@@ -13,6 +13,7 @@ app.commandLine.appendSwitch('disable-gpu')
 
 // Exercise the actual shared components with real Chromium focus and keyboard input.
 const source = `
+import './src/renderer/src/features/chat/chat-workspace.css'
 import React, { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Button, IconButton, Input, Select, SaveStatus, SegmentedControl } from './src/renderer/src/components/ui/controls'
@@ -72,7 +73,7 @@ function Fixture() {
     <div style={{ display:'flex',width:360,height:180,marginTop:24,'--workbench-sidebar-width':'0px' }}><WorkbenchCompanion value={companion} onChange={setCompanion} visible fullPage={false} collapsed={false} onCollapse={() => {}} panels={[
       {id:'assistant',label:'写作助手',icon:null,content:<Input aria-label="保留工具草稿" />},
       {id:'backstage',label:'幕后企划',icon:null,content:<p>幕后企划页面</p>},
-      {id:'layout',label:'排版',icon:null,content:<p>排版页面</p>},
+      {id:'annotations',label:'批注',icon:null,content:<p>批注页面</p>},
       {id:'notes',label:'写作笔记',icon:null,content:<p>写作笔记页面</p>}
     ]} /></div>
     <PromptDialog visible={prompt} title="输入标题" maxLength={20} defaultValue="默认标题" onCancel={() => setPrompt(false)} onConfirm={() => { window.submissions++; setPrompt(false) }} />
@@ -86,7 +87,7 @@ createRoot(document.getElementById('root')).render(<ToastProvider><Fixture /></T
 buildSync({ stdin: { contents: source, resolveDir: root, loader: 'tsx' }, bundle: true, platform: 'browser', format: 'iife', jsx: 'automatic', outfile: path.join(temporary, 'fixture.js'), define: { 'process.env.NODE_ENV': '"production"' } })
 const styleFile = fs.readdirSync(path.join(root, 'out/renderer/assets')).find(name => /^index-.*\.css$/.test(name))
 assert.ok(styleFile, 'Run build before verifying UI')
-fs.writeFileSync(path.join(temporary, 'index.html'), `<html><head><meta charset="utf-8"><link rel="stylesheet" href="${pathToFileURL(path.join(root, 'out/renderer/assets', styleFile))}"></head><body><div id="root"></div><script src="fixture.js"></script></body></html>`)
+fs.writeFileSync(path.join(temporary, 'index.html'), `<html><head><meta charset="utf-8"><link rel="stylesheet" href="${pathToFileURL(path.join(root, 'out/renderer/assets', styleFile))}"><link rel="stylesheet" href="fixture.css"></head><body><div id="root"></div><script src="fixture.js"></script></body></html>`)
 
 app.whenReady().then(async () => {
   const window = new BrowserWindow({ show: false, width: 1000, height: 800, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, offscreen: true } })
@@ -194,7 +195,7 @@ app.whenReady().then(async () => {
       await debuggerClient.sendCommand('DOM.enable')
       await debuggerClient.sendCommand('CSS.enable')
       const { root: { nodeId: documentId } } = await debuggerClient.sendCommand('DOM.getDocument')
-      for (const id of ['assistant', 'backstage', 'layout']) {
+      for (const id of ['assistant', 'backstage', 'annotations']) {
         const selector = `#companion-tab-${id}`
         const { nodeId } = await debuggerClient.sendCommand('DOM.querySelector', { nodeId: documentId, selector })
         await debuggerClient.sendCommand('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: ['hover'] })

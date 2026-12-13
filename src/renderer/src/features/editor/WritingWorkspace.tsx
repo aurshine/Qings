@@ -1,36 +1,46 @@
 import { workspaceLabels, type WorkspaceArea } from '../../../../shared/workspace-area'
 import { Button, IconButton, SaveStatus } from '../../components/ui/controls'
 import React, { useEffect, useRef, useState } from 'react'
-import { FileText, PanelRightOpen } from 'lucide-react'
+import { FileText, FilePlus2, FolderOpen, PanelRightOpen } from 'lucide-react'
+import { Landscape } from '../../components/Landscape'
 import type { EditorView } from '@codemirror/view'
-import type { Comparison } from './comparison'
+import type { Comparison } from '../../workbench/comparison'
 import { ManuscriptComparison } from './ManuscriptComparison'
+import type { Annotations } from './useAnnotations'
+import { annotationRange } from '../../components/markdown-editor/annotation-state'
 import { MarkdownEditor } from '../../components/markdown-editor/MarkdownEditor'
 import { useWritingPreferences } from '../../hooks/useWritingPreferences'
 import { useWorkspaceResources } from '../../hooks/workspace-resources'
 import { useManuscript } from './useManuscript'
-import type { SelectedTextContext } from '../../global'
 import type { EditorCommand } from '../../components/markdown-editor/editor-contract'
 import { showError } from '../../utils/toastManager'
 
 export type DocumentJump = EditorCommand & { action: 'jump'; path: string; line: number }
 
 interface Props {
+  notes?: Annotations
   comparison?: Comparison | null
   onCloseComparison?: () => void
   area?: WorkspaceArea
   manuscript: ReturnType<typeof useManuscript>
   rootPath: string | null
   bgImage: string | null
-  selectedTextContext: SelectedTextContext | null
-  onSelectedTextChange: (context: SelectedTextContext | null) => void
   jumpLine: DocumentJump | null
+  onStartWriting: () => void
   companionOpen: boolean
   onCompanionToggle: () => void
 }
 
-export function WritingWorkspace({ comparison, onCloseComparison, area = 'fiction', manuscript: doc, rootPath, bgImage, selectedTextContext, onSelectedTextChange, jumpLine, companionOpen, onCompanionToggle }: Props) {
+export function WritingWorkspace({ notes, comparison, onCloseComparison, area = 'fiction', manuscript: doc, rootPath, bgImage, jumpLine, onStartWriting, companionOpen, onCompanionToggle }: Props) {
   const currentView = useRef<EditorView | null>(null)
+  const addAnnotation = () => {
+    const state = currentView.current?.state
+    if (!state || !notes?.session?.loaded || !doc.activeFilePath) return
+    const { from, to } = state.selection.main
+    const range = annotationRange(state.doc, from, to)
+    if (!range.quote.trim()) return
+    notes.add({ ...range, id: crypto.randomUUID(), original: range.quote, comment: '', path: doc.activeFilePath, resolved: false, detached: false })
+  }
   const companionToggle = useRef<HTMLButtonElement>(null)
   const wasCompanionOpen = useRef(companionOpen)
   const command = jumpLine?.path === doc.activeFilePath ? jumpLine : null
@@ -83,8 +93,17 @@ export function WritingWorkspace({ comparison, onCloseComparison, area = 'fictio
           current={currentView} content={doc.content} preferences={preferences} blocked={doc.busy || !!doc.conflict}
           onClose={onCloseComparison} />}
       <div className="writing-page" data-full-width={!companionOpen}>
-        {!doc.activeFilePath && <div className="grid h-full place-items-center text-sm aw-text-muted">{rootPath ? '选择或新建' + workspaceLabels[area] + '文件' : '打开项目后开始写作'}</div>}
-        {doc.activeFilePath && preferencesReady && <MarkdownEditor viewRef={currentView} key={doc.sessionId} editRevision={doc.editRevision} onComposingChange={doc.setComposing} content={doc.content} onChange={doc.change} preferences={preferences} rootPath={rootPath} filePath={doc.activeFilePath} bgImage={bgImage} readOnly={doc.busy} selectedTextContext={selectedTextContext} onSelectedTextChange={area === 'fiction' ? onSelectedTextChange : undefined} command={command} onSelectionCount={setSelectionCount} editorLabel={area === 'fiction' ? '文稿 Markdown 原文' : workspaceLabels[area] + ' Markdown 原文'} />}
+        {!doc.activeFilePath && <div className="writing-empty">
+          <Landscape />
+          <h2>{rootPath ? '选择或新建' + workspaceLabels[area] + '文件' : '打开项目后开始写作'}</h2>
+          {(rootPath || area === 'fiction') && <Button variant="primary" onClick={onStartWriting}>
+            {rootPath ? <><FilePlus2 size={16} />新建{workspaceLabels[area]}</> : <><FolderOpen size={16} />打开项目</>}
+          </Button>}
+        </div>}
+        {doc.activeFilePath && preferencesReady && <MarkdownEditor viewRef={currentView}
+          annotations={notes?.current} onTrackAnnotations={notes?.track} onShowAnnotation={notes?.reveal}
+          onAddAnnotation={notes?.session?.loaded && !doc.busy ? addAnnotation : undefined}
+          key={doc.sessionId} editRevision={doc.editRevision} onComposingChange={doc.setComposing} content={doc.content} onChange={doc.change} preferences={preferences} rootPath={rootPath} filePath={doc.activeFilePath} bgImage={bgImage} readOnly={doc.busy} command={command} onSelectionCount={setSelectionCount} editorLabel={area === 'fiction' ? '文稿 Markdown 原文' : workspaceLabels[area] + ' Markdown 原文'} />}
       </div>
     </div>
     <footer className="writing-footer">

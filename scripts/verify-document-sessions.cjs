@@ -125,6 +125,30 @@ async function main() {
   await assert.rejects(broken.persist())
   assert.equal(corruptWrites, 0, 'A failed draft read must never delete the original')
 
+  const { readAnnotations, saveAnnotations } = require('../src/main/project/annotation-store.ts')
+  const { saveEditorDraft, readEditorDraft } = require('../src/main/project/editor-draft-store.ts')
+  const { ANNOTATIONS_KEY } = require('../src/shared/manuscript-annotations.ts')
+  const note = { id: 'a', path: '/fiction/第一章.md', from: 1, line: 1, column: 2, comment: '克制', original: '我', quote: '我', resolved: false, detached: false }
+  const initial = readAnnotations(root)
+  assert.deepEqual(initial.value, [])
+  const version = saveAnnotations(root, { version: initial.version, value: [note] })
+  const other = fs.mkdtempSync(path.join(root, 'other-'))
+  assert.deepEqual(readAnnotations(other).value, [])
+  assert.throws(() => saveAnnotations(root, initial), /已在外部更改/)
+  for (const value of [[note, note], [{ ...note, path: '/fiction/../private' }], [{ ...note, from: -1 }]]) {
+    assert.throws(() => saveAnnotations(root, { version, value }), /格式无效/)
+  }
+  assert.deepEqual(readAnnotations(root), { version, value: [note] })
+  const draft = JSON.stringify({ value: [note], baseline: initial })
+  saveEditorDraft(root, ANNOTATIONS_KEY, draft)
+  assert.equal(readEditorDraft(root, ANNOTATIONS_KEY), draft)
+  saveEditorDraft(root, ANNOTATIONS_KEY, null)
+  assert.equal(readEditorDraft(root, ANNOTATIONS_KEY), null)
+  const notesFile = path.join(root, 'annotations.json')
+  fs.writeFileSync(notesFile, 'corrupt')
+  assert.throws(() => saveAnnotations(root, { version, value: [] }))
+  assert.equal(fs.readFileSync(notesFile, 'utf8'), 'corrupt')
+
   // Worst JSON escaping at the full formal manuscript limit must remain recoverable.
   const content = '\u0001'.repeat(MAX_MANUSCRIPT_BYTES)
   const baseline = '基线😀'

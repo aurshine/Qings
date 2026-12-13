@@ -60,16 +60,10 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
   useLayoutEffect(() => { editor.current?.update(props) })
   useEffect(() => { if (props.command) editor.current?.run(props.command) }, [props.command, identity])
 
-  const referenceSelection = () => {
-    const current = editor.current?.selectSourceLines()
-    if (current) {
-      props.onSelectedTextChange?.(current)
-      editor.current?.setReference(current)
-    }
-    setMenu(null)
-  }
-
-  return <div className={`markdown-editor${props.bgImage ? ' has-bg' : ''}`} data-editor-identity={identity} style={writingLayoutStyle(props.content, props.preferences)} onContextMenu={event => {
+  return <div className={`markdown-editor${props.bgImage ? ' has-bg' : ''}`} data-editor-identity={identity} style={writingLayoutStyle(props.content, props.preferences)} onClick={event => {
+    const id = (event.target as Element).closest<HTMLElement>('[data-annotation]')?.dataset.annotation
+    if (id && editor.current?.view.state.selection.main.empty) props.onShowAnnotation?.(id)
+  }} onContextMenu={event => {
     if (!(event.target as HTMLElement).closest('.cm-content, .cm-gutters')) return
     event.preventDefault(); setMenu({ x: event.clientX, y: event.clientY })
   }}>
@@ -78,7 +72,7 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
       <Button onClick={() => { editor.current?.view.focus(); document.execCommand('copy'); setMenu(null) }}>复制</Button>
       {!props.readOnly && <><Button onClick={() => { editor.current?.view.focus(); document.execCommand('cut'); setMenu(null) }}>剪切</Button><Button onClick={() => { editor.current?.view.focus(); document.execCommand('paste'); setMenu(null) }}>粘贴</Button></>}
       <Button onClick={() => { editor.current?.run({ action: 'find', request: Date.now() }); setMenu(null) }}>查找与替换</Button>
-      {props.onSelectedTextChange && <><Button onClick={referenceSelection}>交给写作助手</Button><Button disabled={!props.selectedTextContext} onClick={() => { props.onSelectedTextChange?.(null); setMenu(null) }}>取消引用</Button></>}
+      {props.onAddAnnotation && <Button disabled={editor.current?.view.state.selection.main.empty} onClick={() => { setMenu(null); props.onAddAnnotation?.() }}>添加批注</Button>}
     </MenuSurface></ViewportPortal>}
   </div>
 }

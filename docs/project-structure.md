@@ -32,8 +32,9 @@ flowchart LR
 | 幕后企划 | 文件树、搜索和文档服务共同管理 /backstage 分区 | 与正文和记忆共用编辑工作区。[幕后企划](plot-design.md) |
 | 长期记忆 | `src/main/project/memory-service.ts` 提供主题列表、读写、批量变更和本轮简报读取 | 记忆工作区读写主题，`conversation-turn.ts` 在每个用户轮次读取已提交的简报。[作品长期记忆](memory-design.md) |
 | Skill 管理 | `src/main/project/skill-service.ts` 提供定义、参考资料、结构版本、调用开关和内置更新 | `src/main/ipc/skills.ts` 对接 UI，`src/main/llm/registry/skill-registry.ts` 对接本轮 Agent。[Agent、Skills 与子任务](agent-architecture.md) |
+| 正文批注 | `src/main/project/annotation-store.ts` 读写项目批注，`src/shared/manuscript-annotations.ts` 定义快照 | `src/main/ipc/manuscripts.ts` 通过可信桥提供 `readAnnotations` 和 `saveAnnotations`，编辑器负责定位，助手在发送时取得快照。[正文批注](live-markdown-editor-design.md#正文批注) |
 | 搜索和计数 | `src/main/project/search/project-search-service.ts` 提供有范围约束的正则搜索及字面量入口。`src/main/project/vfs-statistics.ts` 提供正文统计 | 侧栏、幕后企划和工具复用查询，搜索与统计从 VFS 正文快照读取。[资源检索与统计](resource-search-design.md) |
-| 对话文件对比 | `src/main/project/turn-change-store.ts` 保存首尾快照，提供含虚拟资源显示路径的摘要、原文读取和历史清理 | `src/main/ipc/chat.ts` 审核项目授权，`TurnChanges.tsx` 打开 `TurnDiffViewer.tsx`，由后者展示路径和左右对比。工作台将跨轮对照请求交给文稿工作区，历史稿按需读取正文，局部恢复走当前编辑会话。[资源提交与对话改动](resource-changes-design.md) |
+| 对话文件对比 | `src/main/project/turn-change-store.ts` 保存首尾快照，提供含虚拟资源显示路径的摘要、原文读取和历史清理 | `src/main/ipc/chat.ts` 审核项目授权，`TurnChanges.tsx` 打开 `TurnDiffViewer.tsx`，由后者展示路径和左右对比。工作台通过 `src/renderer/src/workbench/comparison.ts` 定义的回调契约将跨轮对照请求交给文稿工作区，历史稿按需读取正文，局部恢复走当前编辑会话。[资源提交与对话改动](resource-changes-design.md) |
 | 项目缓存 | `src/main/project/project-cache-service.ts` 协调历史 Diff、恢复基线和未声明 VFS 资源的清理 | 项目 IPC 解析授权，提供活跃任务检查并发布历史清理事件。[清理未声明资源](vfs-module-design.md#清理未声明资源) |
 | 项目名称、界面状态和资源资产 | `src/main/project/project-ui-state-store.ts` 提供项目名读写、UI 快照和字段更新。`src/main/project/project-background-store.ts` 与 `src/main/sessions/chat-image-assets.ts` 分别拥有背景和会话附件 | 工作台和聊天提示词读取同一项目名。界面通过项目和设置桥访问。图像校验共用 `src/main/project/image-asset.ts`。[主题与公共界面](qings-theme-design.md) · [桌面安全](desktop-security-design.md) |
 | 对话服务 | `src/main/llm/conversation/index.ts` 提供生成、停止、任务查询、标题、会话列表、历史与工具详情、分支、删除和附件入口 | `src/main/ipc/chat.ts` 和 `src/main/ipc/sessions.ts` 对接助手。`conversation-turn.ts` 装配每轮请求与初始提示词，`conversation-session.ts` 管理原生会话、提示词快照与分支。[AI 会话](ai-runtime.md) |
@@ -46,14 +47,14 @@ flowchart LR
 
 | 功能入口 | 工作台使用的接口和功能边界 |
 | --- | --- |
-| `src/renderer/src/features/editor/index.ts` | FileExplorer、WritingWorkspace、WritingPreferencesPanel 和 useManuscript 提供文件导航、正文和排版。共享 DocumentSession 持有工作副本。[Markdown 编辑器](live-markdown-editor-design.md) |
-| `src/renderer/src/features/editor/FileExplorer.tsx` | 正文、幕后企划和记忆共用文件树、当前分区的正文搜索和分区内的新建操作。工作台只在文稿页提供项目切换和项目更名。 |
+| `src/renderer/src/features/editor/index.ts` | FileExplorer、WritingWorkspace 和 useManuscript 提供文件导航和正文编辑。useAnnotations 和 AnnotationPanel 管理正文批注。共享 DocumentSession 持有工作副本。[Markdown 编辑器](live-markdown-editor-design.md) |
+| `src/renderer/src/features/editor/FileExplorer.tsx` | 正文、幕后企划和记忆共用文件树、[名称和正文过滤](resource-search-design.md)与分区内的新建操作。空白页通过当前分区的 `ExplorerActions` 复用文件栏的新建和打开项目操作。工作台只在文稿页提供项目切换和项目更名。 |
 | `src/renderer/src/features/editor/BackstageReader.tsx` | 正文伴随面板中的企划导航，按选中项读取单篇企划或目录正文 |
 | `src/renderer/src/features/skills/index.ts` | SkillExplorer、SkillWorkspace 和 useSkillManagement 提供 Skill 列表、创建、默认正文阅读、资料切换、编辑及保存刷新。列表刷新按钮负责确认并触发内置 Skill 更新，资源变更事件驱动列表与文件重读 |
-| `src/renderer/src/features/chat/index.ts` | ChatExplorer、ChatDialog 和 useChatNavigation 提供会话选择与写作助手。聊天输入通过 `ElectronAPI.listResourceDirectory(path, projectRef)` 补全 VFS 路径。`mentionResolver.ts` 将工作台交接的选区及来源路径嵌入本轮输入。`MentionInput.tsx` 将系统粘贴事件中的图片加入附件，从会话与草稿投影聊天专用目录 `@/images`，并插入带资产 ID 的图片引用。待发图片和历史消息共用 `ChatImagePreview.tsx`。`chat-turn-context.ts` 准备本轮图片和选区。`src/renderer/src/features/chat/lifecycle.ts` 提供等待或停止该项目聊天的生命周期入口 |
-| `src/renderer/src/features/settings/index.ts` | SettingsNavigation、AppSettings 和 AppUpdateNotice 提供设置导航、项目外观、模型、用量与更新入口。`AISection.tsx` 管理模型服务和辅助模型两个页签。服务商详情通过 `ProviderModelsPanel.tsx` 管理模型列表与参数编辑。模型目录由 `src/renderer/src/modelProviders.tsx` 向设置与聊天共享 |
+| `src/renderer/src/features/chat/index.ts` | ChatExplorer、ChatDialog 和 useChatNavigation 提供会话选择与写作助手。聊天输入通过 `ElectronAPI.listResourceDirectory(path, projectRef)` 补全 VFS 路径。`chat-state.ts` 将从批注面板勾选的摘录和意见写入本轮用户消息。`MentionInput.tsx` 将系统粘贴事件中的图片加入附件，从会话与草稿投影聊天专用目录 `@/images`，并插入带资产 ID 的图片引用。待发图片和历史消息共用 `ChatImagePreview.tsx`。`chat-turn-context.ts` 准备本轮图片和选区。`src/renderer/src/features/chat/lifecycle.ts` 提供等待或停止该项目聊天的生命周期入口 |
+| `src/renderer/src/features/settings/index.ts` | SettingsNavigation、AppSettings 和 AppUpdateNotice 提供设置导航、项目外观、排版、模型、用量与更新入口。`TypographySection.tsx` 与编辑器通过 `useWritingPreferences` 共享项目排版偏好。`AISection.tsx` 管理模型服务和辅助模型两个页签。服务商详情通过 `ProviderModelsPanel.tsx` 管理模型列表与参数编辑。模型目录由 `src/renderer/src/modelProviders.tsx` 向设置与聊天共享 |
 
-`src/renderer/src/App.tsx` 组合页面与侧栏。`src/renderer/src/workbench/` 协调项目退休、窗口关闭和选区交给助手。功能间协作使用工作台回调或明确的只读入口。主题 ID 和定义以 `src/shared/app-themes.ts` 为准，项目存储用它校验外观偏好。设置页将背景上传与清除交给 `useProjectAppearance`，保存新背景后由渲染进程的 Worker 返回匹配的内置主题 ID。工作台用 `useAppTheme` 将主题应用到文档根元素，公共控件、Markdown 和弹层继承同一组变量。文件对比通过 Monaco 适配器读取同一主题。[主题与公共界面](qings-theme-design.md)
+`src/renderer/src/App.tsx` 组合页面与侧栏，按批注标识将作者勾选的条目交给助手。`src/renderer/src/workbench/` 协调项目退休和窗口关闭。功能间协作使用工作台回调或明确的只读入口。主题 ID 和定义以 `src/shared/app-themes.ts` 为准，项目存储用它校验外观偏好。设置页将背景上传、重新匹配与清除交给 `useProjectAppearance`，保存新背景后由渲染进程的 Worker 返回匹配的内置主题 ID。工作台用 `useAppTheme` 将主题应用到文档根元素，公共控件、Markdown 和弹层继承同一组变量。文件对比通过 Monaco 适配器读取同一主题。[主题与公共界面](qings-theme-design.md)
 
 界面操作失败通过 ToastProvider 显示。功能通过 showError 提交操作名称和可选诊断。DocumentSession 的观察入口负责报告编辑与自动保存故障，编辑器保留恢复操作。主窗口创建前的启动失败通过原生对话框简短提示。[主题与公共界面](qings-theme-design.md)
 

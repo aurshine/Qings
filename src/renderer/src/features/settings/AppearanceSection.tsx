@@ -1,21 +1,28 @@
-import { Button, Input, Select } from '../../components/ui/controls'
+import { Button, Input, SegmentedControl } from '../../components/ui/controls'
 import React from 'react'
-import { Check, Moon, Palette, Sun } from 'lucide-react'
+import { Check, ImageUp, Moon, Palette, Sun, WandSparkles } from 'lucide-react'
+import { Landscape } from '../../components/Landscape'
+import './appearance.css'
 import type { AppearanceSectionProps } from './AppSettings'
 
-import { appThemes, getAppTheme, themeAttributes, themeVariables } from '../../themes/appThemes'
+import { appThemes, backgroundStyle, getAppTheme, themeAttributes, themeVariables } from '../../themes/appThemes'
 import { showToast } from '../../utils/toastManager'
 import { IMAGE_MIME_EXTENSIONS, MAX_IMAGE_BYTES } from '../../../../shared/image-limits'
 
 
 const AppearanceSection: React.FC<AppearanceSectionProps> = ({
   settings, onPatch, rootPath,
-  bgImage, bgOpacity, bgMode, backgroundSaving,
+  bgImage, bgOpacity, bgMode, backgroundSaving, onRematch,
   onBackgroundChange, onBgOpacityChange, onBgModeChange
 }) => {
   const activeTheme = getAppTheme(settings.themeId)
-  const lightThemes = React.useMemo(() => appThemes.filter((theme) => theme.scheme === 'light'), [])
-  const darkThemes = React.useMemo(() => appThemes.filter((theme) => theme.scheme === 'dark'), [])
+  const [filter, setFilter] = React.useState<'all' | 'light' | 'dark'>('all')
+  const [dragging, setDragging] = React.useState(false)
+  const [matching, setMatching] = React.useState(false)
+  const rematch = async () => {
+    setMatching(true)
+    try { await onRematch() } finally { setMatching(false) }
+  }
   const renderThemeCard = (theme: (typeof appThemes)[number]) => {
     const isActive = activeTheme.id === theme.id
     return (
@@ -26,6 +33,7 @@ const AppearanceSection: React.FC<AppearanceSectionProps> = ({
         className="aw-theme-card"
       >
         <div className="aw-theme-preview" aria-hidden="true" {...themeAttributes(theme)} style={themeVariables(theme) as React.CSSProperties}>
+          <span className="aw-theme-swatch" />
           <div className="aw-theme-preview-sidebar"><i /><i /><i /></div>
           <div className="aw-theme-preview-page"><i /><i /><i /></div>
         </div>
@@ -35,10 +43,8 @@ const AppearanceSection: React.FC<AppearanceSectionProps> = ({
   }
   const fileInputRef = React.useRef<HTMLInputElement>(null)
 
-  const handleUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    if (!file) return
-    e.target.value = ''
+  const upload = (file?: File) => {
+    if (!file || backgroundSaving) return
     if (!Object.hasOwn(IMAGE_MIME_EXTENSIONS, file.type) || file.size < 1 || file.size > MAX_IMAGE_BYTES) {
       showToast('warning', '请选择 10 MiB 以内的 PNG/JPEG/WebP/GIF 图片')
       return
@@ -52,110 +58,82 @@ const AppearanceSection: React.FC<AppearanceSectionProps> = ({
   }
 
   return (
-    <div className="aw-settings-page">
-      <header className="aw-page-heading"><h2>外观设置</h2></header>
-
-      {/* 背景图片区域 */}
-      <section className="aw-background-section" aria-labelledby="appearance-background-heading">
-        <div className="aw-settings-card-head">
-          <div className="min-w-0">
-            <h3 id="appearance-background-heading" className="aw-settings-card-title">背景自定义</h3>
-            <p className="aw-settings-card-description">为当前作品铺一层画面；界面表面会随主题与透明度自动适配。</p>
-          </div>
-        </div>
-        <div className="aw-background-row">
-          <div className="aw-background-preview">
-            {bgImage ? (
-              <img src={bgImage} alt="当前背景" />
-            ) : (
-              <span>无背景图片</span>
-            )}
-          </div>
-          <div className="flex min-w-0 flex-col gap-2.5">
-            <div className="aw-background-actions">
-              <Button variant="primary"
-                onClick={() => fileInputRef.current?.click()}
-                disabled={backgroundSaving}
-                className="px-4"
-              >
-                上传图片
+    <div className="aw-settings-page aw-appearance">
+      <header className="aw-page-heading">
+        <h2>外观设置</h2>
+        <span className="aw-current-theme"><i />{activeTheme.name}</span>
+      </header>
+      <section className="aw-background-section" aria-labelledby="appearance-background-heading"
+        data-dragging={dragging || undefined} aria-busy={backgroundSaving}
+        onDragOver={event => {
+          event.preventDefault()
+          if (event.dataTransfer.types.includes('Files') && !backgroundSaving) {
+            event.dataTransfer.dropEffect = 'copy'
+            setDragging(true)
+          }
+        }}
+        onDragLeave={event => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false)
+        }}
+        onDrop={event => {
+          event.preventDefault()
+          setDragging(false)
+          upload(event.dataTransfer.files[0])
+        }}>
+        <Button className="aw-background-preview" aria-label="选择背景图片" disabled={backgroundSaving} onClick={() => fileInputRef.current?.click()}>
+          {bgImage ? <>
+            <span className="aw-background-image" style={backgroundStyle(bgImage, bgMode, bgOpacity)} />
+            <span className="aw-background-sample" aria-hidden="true">
+              <span><i /><i /><i /></span>
+              <span><b>文稿</b><i /><i /><i /></span>
+            </span>
+          </> : <Landscape />}
+        </Button>
+        <div className="aw-background-options">
+          <h3 id="appearance-background-heading">背景自定义</h3>
+          <div className="aw-background-actions">
+            <Button variant="primary" onClick={() => fileInputRef.current?.click()} disabled={backgroundSaving}>
+              <ImageUp size={15} />上传图片
+            </Button>
+            {bgImage && <>
+              <Button variant="secondary" disabled={backgroundSaving || matching} onClick={() => void rematch()}>
+                <WandSparkles size={15} />{matching ? '匹配中…' : '重新匹配'}
               </Button>
-              {bgImage && (
-                <Button variant="danger" disabled={backgroundSaving} onClick={() => void onBackgroundChange(null)}>
-                  清除
-                </Button>
-              )}
-            </div>
-            <p className="aw-background-meta">PNG/JPEG/WebP/GIF，最多 10 MiB；边长最多 8192，总像素最多 32 Mi</p>
-            <Input
-              type="file"
-              ref={fileInputRef}
-              onChange={handleUpload}
-              accept="image/png,image/jpeg,image/webp,image/gif"
-              className="hidden"
-            />
+              <Button disabled={backgroundSaving} onClick={() => void onBackgroundChange(null)}>清除</Button>
+            </>}
           </div>
+          <Input type="file" ref={fileInputRef} accept={Object.keys(IMAGE_MIME_EXTENSIONS).join(',')} className="hidden"
+            onChange={event => { upload(event.target.files?.[0]); event.target.value = '' }} />
+          {bgImage && <>
+            <div className="aw-fill-mode">
+              <span>填充模式</span>
+              <SegmentedControl<AppearanceSectionProps['bgMode']> label="填充模式" value={bgMode} onChange={onBgModeChange}
+                options={[{ value: 'cover', label: '铺满' }, { value: 'contain', label: '包含' }, { value: 'tile', label: '平铺' }]} />
+            </div>
+            <label className="aw-opacity">
+              背景强度
+              <Input type="range" aria-label="背景强度" min="0.3" max="1" step="0.01" value={bgOpacity}
+                onChange={event => onBgOpacityChange(Number(event.target.value))} />
+              <span>{Math.round(bgOpacity * 100)}%</span>
+            </label>
+          </>}
         </div>
-
-        {bgImage && (
-          <div className="aw-background-controls">
-            <div className="aw-background-control">
-              <label>背景透明度 ({Math.round(bgOpacity * 100)}%)</label>
-              <Input
-                type="range"
-                min="0.3"
-                max="1"
-                step="0.1"
-                value={bgOpacity}
-                onChange={(e) => onBgOpacityChange(parseFloat(e.target.value))}
-                className="w-full"
-              />
-              <div className="aw-background-scale"><span>低 · 界面更实</span><span>高 · 画面更清晰</span></div>
-            </div>
-
-            <div className="aw-background-control">
-              <label>填充模式</label>
-              <Select
-                value={bgMode}
-                onChange={(e) => onBgModeChange(e.target.value as AppearanceSectionProps['bgMode'])}
-                className="block w-full"
-              >
-                <option value="cover">铺满 (Cover)</option>
-                <option value="contain">包含 (Contain)</option>
-                <option value="tile">平铺 (Tile)</option>
-              </Select>
-              <div className="aw-background-scale"><span>铺满会裁切边缘</span><span>平铺保留原始尺寸</span></div>
-            </div>
-          </div>
-        )}
       </section>
-
-      {/* 主题选择区域 */}
       <section className="aw-theme-section" aria-labelledby="appearance-theme-heading">
-        <h3 id="appearance-theme-heading" className="aw-appearance-section-heading">
-          <Palette size={15} aria-hidden="true" />
-          <span>界面主题</span>
-        </h3>
-        <div className="aw-theme-groups">
-          <div className="aw-theme-group" role="group" aria-labelledby="appearance-theme-light-heading">
-            <h4 id="appearance-theme-light-heading" className="aw-theme-group-heading">
-              <Sun size={14} aria-hidden="true" />
-              <span>浅色</span>
-            </h4>
-            <div className="aw-theme-grid">
-              {lightThemes.map(renderThemeCard)}
-            </div>
-          </div>
-          <div className="aw-theme-group" role="group" aria-labelledby="appearance-theme-dark-heading">
-            <h4 id="appearance-theme-dark-heading" className="aw-theme-group-heading">
-              <Moon size={14} aria-hidden="true" />
-              <span>深色</span>
-            </h4>
-            <div className="aw-theme-grid">
-              {darkThemes.map(renderThemeCard)}
-            </div>
-          </div>
+        <div className="aw-theme-toolbar">
+          <h3 id="appearance-theme-heading"><Palette size={17} />界面主题</h3>
+          <SegmentedControl<typeof filter> label="筛选主题" value={filter} onChange={setFilter} options={[
+            { value: 'all', label: '全部' }, { value: 'light', label: '浅色', icon: <Sun size={14} /> },
+            { value: 'dark', label: '深色', icon: <Moon size={14} /> },
+          ]} />
         </div>
+        {(['light', 'dark'] as const).map(scheme => (filter === 'all' || scheme === filter) && (
+          <div className="aw-theme-group" role="group" key={scheme} aria-label={scheme === 'light' ? '浅色主题' : '深色主题'}>
+            <div className="aw-theme-grid">
+              {appThemes.filter(theme => theme.scheme === scheme).map(renderThemeCard)}
+            </div>
+          </div>
+        ))}
       </section>
     </div>
   )

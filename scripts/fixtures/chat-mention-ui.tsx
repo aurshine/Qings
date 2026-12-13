@@ -311,6 +311,26 @@ export async function verifyChatMentionUi() {
   render(null, payload?.text, 6, payload?.bodyParts)
   await tick()
   assert([...editor.querySelectorAll('[data-id]')].map(node => node.getAttribute('data-id')).join(',') === 'image:picture-b,image:picture-a', 'Editing did not restore both image references')
+  const annotation = {
+    id: 'first', path: '/fiction/第一章.md', quote: '我知道了 @selectedText', original: '我知道了',
+    comment: '犹豫', line: 3, column: 2, from: 8, resolved: false, detached: false,
+  }
+  const batch = [annotation, { ...annotation, id: 'second', line: 8, from: 120, comment: '已经决定' }]
+  flushSync(() => root.render(<MentionInput projectRef="project" selectedTextContext={null} previousImages={[]}
+    draftText="保留对白" draftResetKey={7} annotationBatch={batch} onSend={value => { payload = value }} />))
+  await tick()
+  sendButton.click()
+  assert(payload?.text === '保留对白' && !payload.mentions.length, 'Quoted manuscript generated a mention')
+  const turn = prepareUserTurn({
+    session: createEmptySession(), text: payload!.text + ' @selectedText', images: [], annotations: payload!.annotations,
+    context: '<SelectedText path="/fiction/第一章.md" offset="1" limit="1">普通引用</SelectedText>',
+  })
+  annotation.comment = '后来改动'
+  const content = buildUserAiContent(turn.session.messages.at(-1)!)
+  assert(typeof content === 'string' && content.startsWith('保留对白 <SelectedText') &&
+    content.includes('第 3 行，第 2 列') && content.includes('第 8 行，第 2 列') && content.includes('犹豫') &&
+    content.indexOf('犹豫') < content.indexOf('已经决定') && content.split('我知道了 @selectedText').length === 3,
+    'Sent batch lost the instruction, positions or original excerpt when combined with a selection')
   root.unmount()
   return 'Verified path navigation, clipboard attachments and preview, chat image folder navigation and same-name references, and draft restoration.'
 }

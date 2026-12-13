@@ -22,9 +22,10 @@ export function turnReviewAnchors(messages: ChatMessageType[]): Map<string, stri
   return anchors
 }
 
-export function prepareUserTurn({ session, text, images, context, bodyParts, attachedImageIds }: {
+export function prepareUserTurn({ session, text, annotations, images, context, bodyParts, attachedImageIds }: {
   session: ChatSession
   text: string
+  annotations?: string
   images: ChatImageAttachment[]
   context: string
   bodyParts?: ChatBodyPart[]
@@ -49,6 +50,12 @@ export function prepareUserTurn({ session, text, images, context, bodyParts, att
       ?? [{ type: 'text', text: expanded.content }]
     userMessage.attachedImageIds = attached
     userMessage.content = renderChatBody(userMessage.bodyParts, id => namedImages.find(image => image.assetId === id)?.name ?? '图片')
+  }
+  // Excerpts are literal text. Never substitute selection mentions inside a manuscript.
+  if (annotations) {
+    const suffix = (userMessage.content ? '\n\n' : '') + annotations
+    userMessage.content += suffix
+    userMessage.bodyParts?.push({ type: 'text', text: suffix })
   }
   const messages = [...previousMessages, userMessage]
   const now = new Date().toISOString()

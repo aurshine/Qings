@@ -1,6 +1,6 @@
 import { isAppThemeId, type AppThemeId } from '../../../shared/app-themes'
 
-export async function matchBackgroundTheme(image: Blob, signal: AbortSignal): Promise<AppThemeId | null> {
+export async function matchBackgroundTheme(image: Blob | string, signal: AbortSignal): Promise<AppThemeId | null> {
   if (signal.aborted) return null
   try {
     const worker = new Worker(new URL('./background-theme.worker.ts', import.meta.url), { type: 'module' })

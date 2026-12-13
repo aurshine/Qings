@@ -1,4 +1,4 @@
-import type { OpenComparison } from '../editor/comparison'
+import type { OpenComparison } from '../../workbench/comparison'
 import { prepareChatTurnContext } from './chat-turn-context';
 import { useChatPosition } from './useChatPosition';
 import { ReasoningSelect } from './ReasoningSelect';
@@ -12,13 +12,13 @@ import { useChatModel } from './useChatModel';
 import { modelSelectionKey } from '../../modelProviders';
 import { genId, createEmptySession, normalizeLoadedSession, getMessageText, attachedChatImages, prepareUserTurn, turnReviewAnchors, type ChatSessionCommand } from './chat-state'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, MessageSquare, Pencil, Plus, Trash2 } from 'lucide-react';
+import { ArrowDown, Feather, MessageSquare, Pencil, Plus, Trash2 } from 'lucide-react';
 import type { ChatImageAttachment, ChatMessage as ChatMessageType, ChatSession, SelectedTextContext } from '../../global';
 import type { AppSettingsState } from '../../global';
 import { TITLE_MAX_LENGTH } from '../../../../shared/title-constants';
 import { ChatMessage } from './ChatMessage';
 import { TurnChanges } from './TurnChanges';
-import { MentionInput, type ChatComposerSubmission } from './MentionInput';
+import { MentionInput, type AnnotationAttachments, type ChatComposerSubmission } from './MentionInput';
 import type { ChatBodyPart } from '../../../../shared/app-contracts';
 import { showError, showToast } from '../../utils/toastManager';
 import { CHAT_SESSIONS_UPDATED_EVENT } from '../../constants';
@@ -32,12 +32,12 @@ import { useChatSessionList } from './useChatSessionList';
 
 
 
-export interface ChatDialogProps {
+export interface ChatDialogProps extends AnnotationAttachments {
   onCompare?: OpenComparison;
   rootPath: string | null;
   appSettings: AppSettingsState;
   onSettingsPatch?: (patch: Partial<AppSettingsState>) => void;
-  selectedTextContext: SelectedTextContext | null;
+  selectedTextContext?: SelectedTextContext | null;
   variant?: 'full' | 'sidebar';
   sessionCommand?: ChatSessionCommand;
   onActiveSessionChange: (sessionId: string) => void;
@@ -58,7 +58,8 @@ export const ChatDialog: React.FC<ChatDialogProps> = ({
   rootPath,
   appSettings,
   onSettingsPatch,
-  selectedTextContext,
+  selectedTextContext = null,
+  annotationBatch, onAnnotationBatchChange,
   onCompare,
   variant = 'full',
   sessionCommand,
@@ -118,7 +119,7 @@ export const ChatDialog: React.FC<ChatDialogProps> = ({
   }, [clearComposerDraft, rootPath]);
 
   const submitUserMessage = async (
-    { text, mentions, images, bodyParts }: ChatComposerSubmission,
+    { text, mentions, images, bodyParts, annotations }: ChatComposerSubmission,
     baseSession: ChatSession,
     resolvedContextOverride?: string,
     replacingId = editingUserRef.current,
@@ -164,7 +165,7 @@ export const ChatDialog: React.FC<ChatDialogProps> = ({
     }
     const attachedImageIds = images.map(image => image.assetId);
     const { session: nextSession, isFirstMessage } = prepareUserTurn({
-      session: baseSession, text, images: submittedImages, context: mentionContext, bodyParts, attachedImageIds,
+      session: baseSession, text, annotations, images: submittedImages, context: mentionContext, bodyParts, attachedImageIds,
     });
     nextSession.runStatus = 'running';
     nextSession.runPhase = 'reading';
@@ -424,6 +425,10 @@ export const ChatDialog: React.FC<ChatDialogProps> = ({
           aria-live="polite"
           aria-label="对话内容"
         >
+          {!session.id && !session.messages.length && <div className="chat-welcome">
+            <Feather aria-hidden="true" />
+            <h2>写作助手</h2>
+          </div>}
           <div className="chat-timeline">
           {session.messages.map((message) => {
             let key = message.id;
@@ -492,6 +497,7 @@ export const ChatDialog: React.FC<ChatDialogProps> = ({
       <MentionInput
         projectRef={rootPath}
         selectedTextContext={selectedTextContext}
+        annotationBatch={annotationBatch} onAnnotationBatchChange={onAnnotationBatchChange}
         previousImages={previousImages}
         nextImageNumber={session.nextImageNumber ?? 1}
         disabled={isSubmitting || branchBusy || !rootPath}

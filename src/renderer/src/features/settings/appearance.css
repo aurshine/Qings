@@ -1,0 +1,122 @@
+.aw-appearance .aw-page-heading, .aw-theme-toolbar, .aw-fill-mode, .aw-opacity {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.aw-current-theme, .aw-appearance h3 { display: flex; gap: 8px; align-items: center; }
+.aw-current-theme { font-size: var(--aw-text-control); color: var(--aw-active-fg); }
+.aw-current-theme i { width: 10px; height: 10px; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 4px var(--aw-active-bg); }
+.aw-appearance h3 { margin: 0; font-size: 15px; font-weight: var(--aw-weight-semibold); }
+.aw-background-section {
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: 45% 1fr;
+  margin-bottom: 28px;
+}
+.aw-background-section[data-dragging] { outline: 2px dashed var(--aw-active-fg); outline-offset: 3px; }
+.aw-background-section[data-dragging] > * { pointer-events: none; }
+.aw-background-preview.aw-button {
+  position: relative;
+  min-height: 166px;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  color: var(--aw-active-fg);
+  background: linear-gradient(140deg, var(--aw-active-bg), transparent), var(--aw-bg);
+}
+.aw-background-preview.aw-button:focus-visible { outline-offset: -3px; }
+.aw-background-preview .aw-landscape { position: absolute; width: 100%; transition: transform .35s var(--aw-ease); }
+.aw-background-preview:hover .aw-landscape { transform: scale(1.035); }
+.aw-background-preview:has(.aw-background-image) { background: var(--aw-bg); }
+.aw-background-image { position: absolute; inset: 0; }
+.aw-background-sample { display: flex; gap: 4px; width: 72%; height: 65%; }
+.aw-background-sample > span {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 9px;
+  width: 26%;
+  background: var(--aw-sidebar-bg);
+  backdrop-filter: blur(4px);
+  border-radius: var(--aw-radius-control);
+  border: 1px solid var(--aw-glass-edge);
+  box-shadow: var(--aw-glass-shadow);
+}
+.aw-background-sample > span + span { flex: 1; padding-inline: 16px; text-align: left; color: var(--aw-fg); background: var(--aw-glass-page); }
+.aw-background-sample i { height: 4px; background: currentColor; opacity: .25; border-radius: 2px; }
+.aw-background-sample i:first-child { opacity: 1; }
+.aw-background-sample i:last-child { width: 65%; }
+.aw-background-options { display: grid; align-content: center; gap: 16px; padding: 22px clamp(16px, 3cqi, 32px); font-size: var(--aw-text-control); }
+.aw-background-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.aw-background-actions .aw-button { gap: 6px; }
+.aw-fill-mode, .aw-opacity { color: var(--aw-secondary-fg); white-space: nowrap; }
+.aw-opacity input { flex: 1; min-width: 0; accent-color: var(--aw-active-fg); }
+.aw-opacity span { min-width: 38px; text-align: end; font-variant-numeric: tabular-nums; }
+.aw-appearance .aw-segmented { border-color: var(--aw-border-soft); background: color-mix(in srgb, var(--aw-fg) 5%, transparent); }
+.aw-appearance .aw-segmented button { gap: 5px; }
+.aw-appearance .aw-segmented button[aria-pressed=true] { background: var(--aw-raised-bg); color: var(--aw-active-fg); }
+.aw-settings-page.aw-appearance .aw-theme-section, .aw-settings-page.aw-appearance .aw-background-section { padding: 0; }
+.aw-theme-toolbar { flex-wrap: wrap; margin-bottom: 16px; }
+.aw-theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(138px, 100%), 1fr)); gap: 12px; }
+.aw-theme-group + .aw-theme-group { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--aw-border-soft); }
+@container (max-width: 700px) {
+  .aw-background-section { grid-template-columns: 1fr; }
+  .aw-background-preview.aw-button { min-height: 146px; }
+  .aw-background-preview .aw-landscape { max-width: 390px; }
+  .aw-background-sample { max-width: 260px; }
+}
+.aw-theme-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 6px;
+  border: 1.5px solid transparent;
+  border-radius: var(--aw-radius-panel);
+  background: transparent;
+  box-shadow: none;
+  transition: border-color var(--aw-duration) var(--aw-ease), background-color var(--aw-duration) var(--aw-ease), box-shadow var(--aw-duration) var(--aw-ease);
+}
+.aw-theme-card:hover:not(:disabled) {
+  background-color: color-mix(in srgb, var(--aw-fg) 4%, transparent);
+  border-color: var(--aw-border-soft);
+}
+.aw-theme-card[aria-pressed='true'] {
+  border-color: var(--aw-active-fg);
+  background-color: color-mix(in srgb, var(--aw-active-fg) 6%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--aw-active-fg) 14%, transparent);
+}
+.aw-theme-preview {
+  display: flex;
+  position: relative;
+  aspect-ratio: 1.95;
+  overflow: hidden;
+  border: 1px solid var(--aw-border);
+  border-radius: var(--aw-radius-control);
+  background-color: var(--aw-bg);
+}
+.aw-theme-preview-sidebar { width: 26%; padding: 14px 5px; background: var(--aw-sidebar-bg); border-right: 1px solid var(--aw-border-soft); }
+.aw-theme-preview-sidebar i { display: block; height: 4px; margin-bottom: 6px; border-radius: 2px; background: color-mix(in srgb, var(--aw-fg) 18%, transparent); }
+.aw-theme-preview-sidebar i:first-child { background: var(--aw-active-fg); }
+.aw-theme-preview-page { flex: 1; padding: 15px 10px; }
+.aw-theme-preview-page i { display: block; height: 3px; margin-bottom: 5px; border-radius: 2px; background: color-mix(in srgb, var(--aw-fg) 22%, transparent); }
+.aw-theme-preview-page i:nth-of-type(2) {
+  background: linear-gradient(90deg, var(--aw-document-selection) 0 60%, color-mix(in srgb, var(--aw-fg) 22%, transparent) 60%);
+}
+.aw-theme-preview-page i:last-child { width: 70%; margin-bottom: 0; }
+.aw-theme-name { display: flex; align-items: center; justify-content: space-between; gap: 4px; padding-inline: 2px; color: var(--aw-secondary-fg); font-size: var(--aw-text-caption); font-weight: var(--aw-weight-medium); }
+.aw-theme-card[aria-pressed='true'] .aw-theme-name { color: var(--aw-active-fg); }
+.aw-theme-name svg { flex: none; }
+
+.aw-theme-swatch {
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  right: 10px;
+  bottom: 8px;
+  background: var(--aw-active-fg);
+  box-shadow: -8px 0 var(--aw-document-selection), -16px 0 var(--aw-fg);
+}

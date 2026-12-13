@@ -1,6 +1,6 @@
 .app-shell { --workbench-sidebar-width: 256px; --workbench-sidebar-gutter: 0px; }
 .workbench-sidebar { width: var(--workbench-sidebar-width); }
-.workbench-sidebar[hidden] { display: none; }
+.workbench-sidebar[hidden], .workbench-sidebar-scrim { display: none; }
 .workbench-main { min-height: 0; }
 .workbench-main.hidden { display: none; }
 .workbench-writing { display: flex; flex: 1; min-height: 0; min-width: 0; container-type: inline-size; }
@@ -9,7 +9,7 @@
 .workbench-companion.is-collapsed { width: 0; border-left: 0; visibility: hidden; }
 .workbench-companion.is-full-page { width: auto; flex: 1; border-left: 0; }
 
-/* Companion tabs are plain text tabs with one accent underline. */
+/* Keep keyboard tabs in one row even at the minimum companion width. */
 .companion-tabs { display: flex; align-items: center; gap: 8px; flex-shrink: 0; min-height: 52px; padding: 0 10px 0 16px; border-bottom: 1px solid var(--aw-border-soft); }
 .companion-tablist { display: flex; flex: 1; align-items: stretch; gap: 18px; min-width: 0; height: 52px; }
 .companion-tab {
@@ -17,6 +17,7 @@
   flex: none;
   min-width: 0;
   min-height: 52px;
+  gap: 6px;
   padding: 0;
   border-radius: 0;
   white-space: nowrap;
@@ -24,10 +25,11 @@
   font-size: var(--aw-text-control);
   font-weight: var(--aw-weight-medium);
 }
-.companion-tab svg { display: none; }
+.companion-tab svg { flex: none; }
+.companion-tablist:has(+ .companion-more) svg { display: none; }
 .companion-tab:hover:not(:disabled) { color: var(--aw-fg); background-color: transparent; }
 .companion-tabs [aria-selected='true'],
-.companion-more > button[aria-pressed='true'] { color: var(--aw-fg); background: transparent; font-weight: var(--aw-weight-semibold); }
+.companion-more > button[aria-pressed='true'] { color: var(--aw-active-fg); background: transparent; font-weight: var(--aw-weight-semibold); }
 .companion-tab[aria-selected='true']::after {
   content: '';
   position: absolute;
@@ -54,7 +56,7 @@
 @container (max-width: 320px) {
   .companion-tabs { gap: 2px; padding-inline: 8px; }
   .companion-tablist { gap: 10px; }
-  .companion-tab { padding-inline: 0; }
+  .companion-tab svg { display: none; }
 }
 @media (max-width: 1100px) {
   .app-shell { --workbench-sidebar-width: 180px; }
@@ -68,9 +70,16 @@
   }
 }
 @media (max-width: 950px) {
-  .app-shell { flex-wrap: wrap; padding-left: 48px; }
+  .app-shell { flex-wrap: wrap; padding-left: var(--aw-rail-width); }
+  .app-shell .workbench-sidebar-scrim {
+    display: block;
+    position: absolute;
+    z-index: 29;
+    inset: 32px 0 0 var(--aw-rail-width);
+    background: rgb(0 0 0 / 15%);
+  }
   .app-shell > aside:first-of-type { position: absolute; left: 0; top: 32px; bottom: 0; }
-  .workbench-sidebar { position: absolute; left: 48px; top: 32px; bottom: 0; z-index: 30; width: 220px !important; max-width: 70vw; box-shadow: var(--aw-shadow-overlay); }
+  .workbench-sidebar { position: absolute; left: var(--aw-rail-width); top: 32px; bottom: 0; z-index: 30; width: 220px !important; max-width: 70vw; box-shadow: var(--aw-shadow-overlay); }
   .workbench-main { width: 100%; flex-basis: 100%; min-height: 0; height: 100%; }
   .workbench-companion.is-side:not(.hidden) { width: 100%; height: calc((100vh - 32px) * .44); border-top: 1px solid var(--aw-border-soft); }
   .workbench-companion.is-side.is-collapsed { width: 0; height: 0; border-top: 0; }

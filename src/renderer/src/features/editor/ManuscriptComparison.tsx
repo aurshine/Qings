@@ -8,7 +8,7 @@ import { editorSource } from '../../components/markdown-editor/source-text'
 import { writingLayoutStyle } from '../../components/writing-layout'
 import { DropdownSelect } from '../../components/ui/DropdownSelect'
 import { Button } from '../../components/ui/controls'
-import type { Comparison } from './comparison'
+import type { Comparison } from '../../workbench/comparison'
 import './manuscript-comparison.css'
 
 type Version = { value: string; label: string; id: string; side: 'before' | 'after' }

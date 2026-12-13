@@ -8,15 +8,14 @@ type Outcome = Request & (
   { response: ManuscriptSearchResponse; error?: never } | { error: string; response?: never }
 )
 
-export function useManuscriptSearch(rootPath: string | null, enabled: boolean, query: string, area: WorkspaceArea) {
+export function useManuscriptSearch(rootPath: string | null, query: string, area: WorkspaceArea) {
   const [outcome, setOutcome] = useState<Outcome | null>(null);
-  const [request, setRequest] = useState<Request | null>(null);
   const [revision, setRevision] = useState(0);
   const key = JSON.stringify([rootPath, area, query]);
   const current = outcome?.key === key ? outcome : null;
   const settled = current?.revision === revision;
   const searchResults = current?.response;
-  const pending = Boolean(rootPath && enabled && query.trim() && !settled);
+  const pending = Boolean(rootPath && query.trim() && !settled);
   const retry = () => setRevision(previous => previous + 1);
   const searchGroups = useMemo(() => {
     const groups = new Map<string, ManuscriptSearchResponse['results']>();
@@ -25,7 +24,7 @@ export function useManuscriptSearch(rootPath: string | null, enabled: boolean, q
       matches.push(result);
       groups.set(result.path, matches);
     }
-    return [...groups.entries()];
+    return groups;
   }, [searchResults]);
 
   useEffect(() => {
@@ -40,11 +39,8 @@ export function useManuscriptSearch(rootPath: string | null, enabled: boolean, q
   }, [rootPath, area]);
 
   useEffect(() => {
-    if (pending) setRequest(current => current?.key === key && current.revision === revision ? current : { key, revision });
-  }, [pending, key, revision]);
-
-  useEffect(() => {
-    if (!rootPath || settled || request?.key !== key || request.revision !== revision) return;
+    if (!rootPath || !pending) return;
+    const request = { key, revision };
     let active = true;
     const timer = setTimeout(() => {
       void window.electronAPI.searchManuscripts(query, rootPath, area).then(response => {
@@ -57,7 +53,7 @@ export function useManuscriptSearch(rootPath: string | null, enabled: boolean, q
       });
     }, 300);
     return () => { active = false; clearTimeout(timer); };
-  }, [request, key, revision, settled, query, rootPath, area]);
+  }, [key, revision, pending, query, rootPath, area]);
 
   return { searchResults, searchGroups, pending, error: pending ? undefined : current?.error, retry };
 }

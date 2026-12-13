@@ -1,3 +1,4 @@
+import { readAnnotations, saveAnnotations } from '../project/annotation-store'
 import { dialog } from 'electron'
 import { readDocumentDraft, saveDocumentDraft } from '../project/editor-draft-store'
 import { completeWindowClose, handleTrustedIpc } from '../desktop/window'
@@ -20,6 +21,8 @@ export function registerManuscriptHandlers(): void {
     const value = publishResourceMutation(event, input.rootPath, await saveManuscript(root, input.path, input.content, input.digest))
     return projectSnapshot(input.rootPath, input.path, value)
   })
+  handleTrustedIpc('manuscript:readAnnotations', (_event, ref) => readAnnotations(requireOpenedProjectPath(ref)))
+  handleTrustedIpc('manuscript:saveAnnotations', (_event, ref, snapshot) => saveAnnotations(requireOpenedProjectPath(ref), snapshot))
   handleTrustedIpc('manuscript:readDraft', (_event, address, ref) => readDocumentDraft(requireOpenedProjectPath(ref), address))
   handleTrustedIpc('manuscript:saveDraft', (_event, input) => saveDocumentDraft(requireOpenedProjectPath(input.rootPath), input.path, input.draft))
   handleTrustedIpc('manuscript:search', (_event, ref: string, query: string, area) => searchManuscripts(requireOpenedProjectPath(ref), query, area))

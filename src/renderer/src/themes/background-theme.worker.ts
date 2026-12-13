@@ -2,9 +2,13 @@ import { selectBackgroundTheme } from './selectBackgroundTheme'
 
 const SAMPLE_EDGE = 64
 
-self.onmessage = async ({ data }: MessageEvent<Blob>) => {
+self.onmessage = async ({ data }: MessageEvent<Blob | string>) => {
   try {
-    const bitmap = await createImageBitmap(data)
+    // Re-matching uses the project's stored data URL. Keep decoding off the UI thread.
+    const image = typeof data === 'string'
+      ? new Blob([Uint8Array.from(atob(data.slice(data.indexOf(',') + 1)), char => char.charCodeAt(0))])
+      : data
+    const bitmap = await createImageBitmap(image)
     try {
       const scale = Math.min(1, SAMPLE_EDGE / Math.max(bitmap.width, bitmap.height))
       const width = Math.max(1, Math.round(bitmap.width * scale))

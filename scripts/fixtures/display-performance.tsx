@@ -42,8 +42,8 @@ window.verifyDisplayPerformance = async () => {
   flushSync(() => app.render(<div className="app-shell flex" style={{ height: 760 }}>
     <WorkbenchCompanion value="backstage" visible fullPage={false} collapsed={false} onChange={() => {}} onCollapse={() => {}} panels={[
       { id: 'chat', label: '写作助手', icon: null, content: null },
+      { id: 'annotations', label: '批注', icon: null, content: null },
       { id: 'backstage', label: '幕后企划', icon: null, content: <BackstageReader rootPath={root} /> },
-      { id: 'type', label: '排版', icon: null, content: null },
     ]} />
   </div>))
   document.querySelector<HTMLElement>('#workbench-companion')!.style.width = '280px'

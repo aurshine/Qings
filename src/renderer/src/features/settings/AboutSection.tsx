@@ -20,11 +20,11 @@ const workspacePages = [
   { label: '幕后企划', icon: GitBranch, description: '用文件和多层目录整理创作计划、设定与灵感，并在阅读与编辑视图间切换。' },
   { label: 'Skill 管理', icon: BookOpen, description: '查看内置能力、启用项目 Skill，或编辑指令和参考资料，让助手按需使用专业流程。' },
   { label: '作品长期记忆', icon: Brain, description: '记录创作偏好、作品设定与项目约定，供后续 AI 创作持续参考。' },
-  { label: '排版', icon: SlidersHorizontal, description: '统一调整当前作品正文、企划和记忆的字体、字号、行距、对齐及显示方式。' },
 ]
 
 const settingsPages = [
   { label: '外观', icon: Palette, description: '选择界面主题，并设置作品背景图片及显示方式。' },
+  { label: '排版', icon: SlidersHorizontal, description: '统一调整当前作品正文、企划和记忆的字体、字号、行距、对齐及显示方式。' },
   { label: 'AI', icon: Bot, description: '管理 AI 服务、模型和 API 密钥，勾选聊天中可用的模型。' },
   { label: 'Token 用量', icon: ChartNoAxesCombined, description: '查看 Token 累计用量、每日输入与输出趋势，以及各模型的用量明细。' },
 ]
