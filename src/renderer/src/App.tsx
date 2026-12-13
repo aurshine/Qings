@@ -1,11 +1,11 @@
 import qingsLogo from './assets/qings-mark.png';
 import React, { Suspense, useState, useEffect, useLayoutEffect, useRef } from 'react';
-import { MessageSquare, Settings, Files, ChevronLeft, ChevronRight, BookOpen, NotebookPen, Brain, SlidersHorizontal } from 'lucide-react';
-import { Button, IconButton } from './components/ui/controls';
+import { MessageSquare, Settings, Files, BookOpen, NotebookPen, Brain, SlidersHorizontal } from 'lucide-react';
+import { IconButton } from './components/ui/controls';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { WorkbenchCompanion } from './components/WorkbenchCompanion';
 import { ToastContainer } from './components/ToastNotification';
-import { AppSettings, AppUpdateNotice, SettingsNavigation, type SettingsSectionId } from './features/settings';
+import { AppSettings, AppUpdateButton, AppUpdateNotice, SettingsNavigation, type SettingsSectionId } from './features/settings';
 import { BackstageReader, FileExplorer, WritingPreferencesPanel, WritingWorkspace, useManuscript, type DocumentJump } from './features/editor';
 import { ChatDialog, ChatExplorer, useChatNavigation } from './features/chat';
 import { SkillExplorer, SkillWorkspace, useSkillManagement } from './features/skills';
@@ -56,6 +56,10 @@ function App() {
   useEffect(() => { activateProject(rootPath); }, [rootPath]);
 
   const openSidebarTab = (tab: SidebarTab) => {
+    if (!showAppSettings && sidebarTab === tab) {
+      setIsSidebarOpen(open => !open);
+      return;
+    }
     setJumpLine(null);
     setSidebarTab(tab);
     setIsSidebarOpen(true);
@@ -71,6 +75,11 @@ function App() {
     { id: 'chat', label: '写作助手', icon: MessageSquare },
   ] as const;
   const isRailActive = (tab: SidebarTab) => !showAppSettings && sidebarTab === tab;
+  const openUpdate = () => {
+    setSettingsSectionId('about');
+    setShowAppSettings(true);
+    setIsSidebarOpen(true);
+  };
 
   const updateRoot = (path: string) => {
     if (activeRoot.current === path) return;
@@ -151,6 +160,8 @@ function App() {
               label={item.label}
               onClick={() => openSidebarTab(item.id)}
               aria-current={isRailActive(item.id) ? 'page' : undefined}
+              aria-expanded={isRailActive(item.id) && isSidebarOpen}
+              aria-controls="workbench-sidebar"
               className="app-rail-button aw-navigation-item"
             >
               <item.icon size={19} />
@@ -159,16 +170,15 @@ function App() {
         </div>
 
         <div className="app-rail-group">
-          <Button
-            onClick={() => setIsSidebarOpen(!isSidebarOpen)}
-            className="app-rail-button aw-navigation-item"
-            aria-label={isSidebarOpen ? '收起侧边栏' : '展开侧边栏'}
-          >
-            {isSidebarOpen ? <ChevronLeft size={19} /> : <ChevronRight size={19} />}
-          </Button>
+          <AppUpdateButton onOpen={openUpdate} />
           <IconButton
             label="设置"
-            onClick={() => { setShowAppSettings(true); setIsSidebarOpen(true); }}
+            onClick={() => {
+              if (showAppSettings) setIsSidebarOpen(open => !open);
+              else { setShowAppSettings(true); setIsSidebarOpen(true); }
+            }}
+            aria-expanded={showAppSettings && isSidebarOpen}
+            aria-controls="workbench-sidebar"
             aria-current={showAppSettings ? 'page' : undefined}
             className="app-rail-button aw-navigation-item"
           >
@@ -179,6 +189,7 @@ function App() {
 
       {/* 左栏收起时保留文件树状态。workbench.css 通过 hidden 将腾出的空间分配给右栏。 */}
       <aside
+          id="workbench-sidebar"
           hidden={!isSidebarOpen}
           className={`workbench-sidebar z-[2] border-r overflow-hidden flex flex-col flex-shrink-0 relative animate-in slide-in-from-left duration-200 ${showAppSettings ? 'aw-settings-nav' : ''}`}
         >
@@ -242,7 +253,7 @@ function App() {
       ]} />
       <WorkspaceCloseDialog {...closeConfirmation} />
       <ToastPortal />
-      <AppUpdateNotice onOpen={() => { setSettingsSectionId('about'); setShowAppSettings(true); }} />
+      <AppUpdateNotice onOpen={openUpdate} />
     </div>
     </ModelCatalogProvider>
     </ToastProvider>

@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
 import type { AppUpdateState } from '../../../../shared/app-update'
 import { Button, IconButton } from '../../components/ui/controls'
-import { X } from 'lucide-react'
+import { ArrowUpCircle, X } from 'lucide-react'
 import { showToast } from '../../utils/toastManager'
 
-export function AppUpdateNotice({ onOpen }: { onOpen: () => void }) {
+function useAppUpdateState() {
   const [state, setState] = useState<AppUpdateState | null>(null)
   useEffect(() => {
     let active = true
@@ -13,6 +13,19 @@ export function AppUpdateNotice({ onOpen }: { onOpen: () => void }) {
     void window.electronAPI.getAppUpdateState().then(value => { if (active && !changed) setState(value) }).catch(() => {})
     return () => { active = false; remove() }
   }, [])
+  return [state, setState] as const
+}
+
+export function AppUpdateButton({ onOpen }: { onOpen: () => void }) {
+  const [state] = useAppUpdateState()
+  if (!state?.availableVersion && !state?.readyVersion) return null
+  return <IconButton label="更新" onClick={onOpen} className="app-rail-button aw-navigation-item">
+    <ArrowUpCircle size={19} />
+  </IconButton>
+}
+
+export function AppUpdateNotice({ onOpen }: { onOpen: () => void }) {
+  const [state, setState] = useAppUpdateState()
   if (!state?.noticeVersion) return null
   const dismiss = async () => {
     try { setState(await window.electronAPI.dismissAppUpdateNotice()) }

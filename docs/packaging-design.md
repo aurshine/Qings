@@ -33,7 +33,7 @@
 
 下载期间，主进程通过更新状态同步 Velopack 回调提供的百分比，设置重新打开时可读取当前进度。下载操作结束时清除进度。只有下载并校验成功后才允许保存并重启更新。[Velopack JavaScript 下载接口](https://docs.velopack.io/reference/js/UpdateManager#downloadupdateasyncupdate-progress)
 
-窗口启动后安排一次延迟检查，手动检查可替代该次自动检查。发现新版时发送非模态提醒，同版本的查看或忽略状态持久化。更新安装经过工作台的保存和任务退出流程。[关闭流程](desktop-security-design.md)
+窗口启动后安排一次延迟检查，手动检查可替代该次自动检查。发现新版时发送非模态提醒，同版本的查看或忽略状态持久化。左侧导航栏在存在可用或已就绪版本时显示更新入口，点击打开设置的关于页面；忽略提醒不隐藏此入口。更新安装经过工作台的保存和任务退出流程。[关闭流程](desktop-security-design.md)
 
 ## 验证
 

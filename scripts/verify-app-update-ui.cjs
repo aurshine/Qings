@@ -16,9 +16,10 @@ import AboutSection from './src/renderer/src/features/settings/AboutSection'
 import { ToastProvider, useToast } from './src/renderer/src/utils/toastManager'
 import { ToastContainer } from './src/renderer/src/components/ToastNotification'
 import { UPDATE_RATE_LIMIT_MESSAGE } from './src/shared/app-update'
-import { AppUpdateNotice } from './src/renderer/src/features/settings/AppUpdateNotice'
+import { AppUpdateButton, AppUpdateNotice } from './src/renderer/src/features/settings/AppUpdateNotice'
 window.requests = 0
 window.opens = 0
+window.railOpens = 0
 window.mode = 'missing'
 window.updateState = { supported: true, checked: false, availableVersion: null, downloadProgress: null, readyVersion: null, noticeVersion: null }
 window.listeners = new Set()
@@ -64,7 +65,7 @@ function Fixture() {
   const [showAbout, setShowAbout] = React.useState(true)
   window.setProject = setProject
   window.setShowAbout = setShowAbout
-  return <main style={{ padding: 28 }}>{showAbout && <AboutSection settings={{}} onPatch={() => {}} rootPath={project} />}<textarea id="writing" aria-label="Writing fixture" /><AppUpdateNotice onOpen={() => { window.opens++ }} /><ToastContainer toasts={toasts} onDismiss={dismissToast} /></main>
+  return <main style={{ padding: 28 }}>{showAbout && <AboutSection settings={{}} onPatch={() => {}} rootPath={project} />}<textarea id="writing" aria-label="Writing fixture" /><AppUpdateButton onOpen={() => { window.railOpens++ }} /><AppUpdateNotice onOpen={() => { window.opens++ }} /><ToastContainer toasts={toasts} onDismiss={dismissToast} /></main>
 }
 createRoot(document.getElementById('root')).render(<ToastProvider><Fixture /></ToastProvider>)
 ` }, bundle: true, jsx: 'automatic', format: 'iife', outfile: path.join(directory, 'fixture.js'), define: { 'process.env.NODE_ENV': '"production"', __APP_VERSION__: JSON.stringify(require('../package.json').appVersion) } })
@@ -88,6 +89,7 @@ app.whenReady().then(async () => {
     await settle()
     assert.match(await evaluate('document.querySelector("[data-testid=app-update-panel]").textContent'), /暂无新版本/)
     assert.equal(await evaluate('document.querySelector("[role=alert]")'), null)
+    assert.equal(await evaluate('document.querySelector("[aria-label=更新]")'), null)
     await evaluate('window.mode = "error"; document.querySelector("button").click()')
     await settle()
     assert.match(await evaluate('document.querySelector(".aw-toast[role=alert]").textContent'), /检查更新失败/)
@@ -105,6 +107,9 @@ app.whenReady().then(async () => {
     await evaluate('document.querySelector("[aria-label=忽略此版本]").click()')
     await settle()
     assert.equal(await evaluate('document.querySelector("[data-testid=app-update-notice]")'), null)
+    assert.equal(await evaluate('Boolean(document.querySelector("[aria-label=更新]"))'), true, 'Dismissing the notice must not hide the update entry')
+    await evaluate('document.querySelector("[aria-label=更新]").click()')
+    assert.equal(await evaluate('window.railOpens'), 1)
     const startDownload = () => evaluate('[...document.querySelectorAll("button")].find(button => button.textContent.startsWith("下载")).click()')
     const progress = 'document.querySelector("progress[aria-label=更新下载进度]")'
     await startDownload()
@@ -137,6 +142,10 @@ app.whenReady().then(async () => {
     await evaluate('[...document.querySelectorAll("button")].find(button => button.textContent.includes("重启")).click()')
     await settle()
     assert.equal(await evaluate('window.requests'), 1)
+    assert.equal(await evaluate('Boolean(document.querySelector("[aria-label=更新]"))'), true, 'Ready updates must remain accessible')
+    await evaluate('window.emitUpdate({ ...window.updateState, readyVersion: null, availableVersion: null, noticeVersion: null })')
+    await settle()
+    assert.equal(await evaluate('document.querySelector("[aria-label=更新]")'), null)
     await evaluate('window.emitUpdate({ ...window.updateState, readyVersion: null, availableVersion: "0.0.1000", noticeVersion: "0.0.1000" })')
     await settle()
     await evaluate('[...document.querySelectorAll("button")].find(button => button.textContent === "查看更新").click()')

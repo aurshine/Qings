@@ -151,6 +151,15 @@ async function main() {
     node => node.getAttribute('aria-label'))`),
     ['文稿', '幕后企划', '作品长期记忆', 'Skill 管理', '写作助手'])
   assert.deepEqual(await run(projectActions), ['修改项目名', '切换项目'])
+  await run(`${button('文稿')}.click()`)
+  await until("document.querySelector('.workbench-sidebar').hidden")
+  assert.equal(await run(`${button('文稿')}.getAttribute('aria-expanded')`), 'false')
+  assert.equal(await run(`${button('文稿')}.getAttribute('aria-current')`), 'page')
+  await run(`${button('幕后企划')}.click()`)
+  await until("!document.querySelector('.workbench-sidebar').hidden")
+  assert.equal(await run(`${button('幕后企划')}.getAttribute('aria-expanded')`), 'true')
+  await run(`${button('文稿')}.click()`)
+  await until(`${button('文稿')}.getAttribute('aria-expanded') === 'true'`)
   const expandCompanion = button('展开右侧边栏')
   const collapseCompanion = button('收起右侧边栏')
   const assertCompanionUnfocused = async () => {
@@ -420,8 +429,8 @@ async function main() {
       await until(`innerWidth === ${width} && document.querySelector('.workbench-sidebar').offsetWidth === ${sidebarWidth}`)
       const expanded = await sidebarLayout()
       assert.ok(expanded.sidebar > 0 && expanded.companion.width > 0)
-      await run(`${button('收起侧边栏')}.click()`)
-      await until(`Boolean(${button('展开侧边栏')})`)
+      await run(`${button('文稿')}.click()`)
+      await until(`document.querySelector('.workbench-sidebar').hidden && ${button('文稿')}.getAttribute('aria-expanded') === 'false'`)
       const collapsed = await sidebarLayout()
       const releasedWidth = expanded.sidebar + expanded.sidebarMargin
       const context = `${surface}, ${width}px`
@@ -441,8 +450,8 @@ async function main() {
         assert.ok(Math.abs(layout.canvasWidth - expectedCanvasWidth) <= 1, `Configured manuscript canvas width (${context})`)
       }
       if (panelGap && width === 1720) await screenshot('workbench-sidebar-collapsed.png')
-      await run(`${button('展开侧边栏')}.click()`)
-      await until(`Boolean(${button('收起侧边栏')})`)
+      await run(`${button('文稿')}.click()`)
+      await until(`!document.querySelector('.workbench-sidebar').hidden && ${button('文稿')}.getAttribute('aria-expanded') === 'true'`)
       assert.deepEqual(await sidebarLayout(), expanded, `Reopening restores the three-column layout (${context})`)
     }
     await run(`${collapseCompanion}.click()`)
@@ -537,13 +546,13 @@ async function main() {
   await until(`(${editor})?.state.sliceDoc() === ${JSON.stringify(mature)}`)
   window.setContentSize(900, 900)
   await until("innerWidth === 900 && document.querySelector('.workbench-sidebar').hidden")
-  await run(button('展开侧边栏') + '.click()')
+  await run(button('文稿') + '.click()')
   await until(`Boolean(${searchHit(address)} && !${searchHit(address)}.disabled)`)
   await run(`${searchHit(address)}.click()`)
   await until("document.querySelector('.workbench-sidebar').hidden")
   window.setContentSize(1300, 900)
   await until("innerWidth === 1300")
-  await run(button('展开侧边栏') + '.click()')
+  await run(button('文稿') + '.click()')
   await until(`${searchField}?.value === '第二行保留'`)
   await setSearch('第一章')
   await until(noSearchMatches)
