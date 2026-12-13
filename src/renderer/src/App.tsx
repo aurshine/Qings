@@ -14,7 +14,7 @@ import { SkillExplorer, SkillWorkspace, useSkillManagement } from './features/sk
 import { workspaceAreas, type WorkspaceArea } from '../../shared/workspace-area';
 import { useStartupWindow } from './hooks/useStartupWindow';
 import { useProjectAppearance } from './hooks/useProjectAppearance';
-import { backgroundStyle } from './themes/appThemes';
+import { backgroundStyle, glassVariables } from './themes/appThemes';
 import { useAppTheme } from './hooks/useAppTheme';
 import { ToastProvider, useToast } from './utils/toastManager';
 import { activateProject } from './workbench/project-lifecycle';
@@ -54,7 +54,7 @@ function App() {
   const chat = useChatNavigation(rootPath);
   const skills = useSkillManagement(rootPath, sidebarTab === 'skills' && !showAppSettings, isCurrentProject);
 
-  const { projectName, appSettings, settingsReadyRoot, bgImage, setBgImage, bgOpacity, bgMode, backgroundSaving, rematchBackground, handleBackgroundChange, handleSettingsPatch, handleBgOpacityChange, handleBgModeChange, handleProjectNameChange } = useProjectAppearance(rootPath);
+  const { projectName, appSettings, settingsReadyRoot, bgImage, setBgImage, background, backgroundSaving, rematchBackground, handleBackgroundChange, handleSettingsPatch, patchBackground, handleProjectNameChange } = useProjectAppearance(rootPath);
   useAppTheme(appSettings.themeId);
   useEffect(() => { activateProject(rootPath); }, [rootPath]);
 
@@ -142,10 +142,10 @@ function App() {
     <div
       className="app-shell relative flex h-screen overflow-hidden transition-colors duration-300"
       data-background={bgImage ? 'true' : undefined}
-      style={{ visibility: rootPath && settingsReadyRoot !== rootPath ? 'hidden' : 'visible' }}
+      style={{ ...(bgImage && glassVariables(background)), visibility: rootPath && settingsReadyRoot !== rootPath ? 'hidden' : 'visible' }}
     >
       {bgImage && <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0"
-        style={backgroundStyle(bgImage, bgMode, bgOpacity)} />}
+        style={backgroundStyle(bgImage, background)} />}
       <div className="app-titlebar">
         <div className="app-titlebar-inner">
           <img src={qingsLogo} alt="" width={20} height={20} />
@@ -221,13 +221,11 @@ function App() {
             onPatch={handleSettingsPatch}
             rootPath={rootPath}
             bgImage={bgImage}
-            bgOpacity={bgOpacity}
-            bgMode={bgMode}
+            background={background}
             backgroundSaving={backgroundSaving}
             onRematch={rematchBackground}
             onBackgroundChange={handleBackgroundChange}
-            onBgOpacityChange={handleBgOpacityChange}
-            onBgModeChange={handleBgModeChange}
+            onBackgroundPatch={patchBackground}
           />
         ) : sidebarTab === 'skills' ? (
           <SkillWorkspace key={skills.workspaceKey} {...skills.workspace} />

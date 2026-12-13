@@ -1,4 +1,5 @@
 import { APP_THEMES, DEFAULT_APP_THEME_ID, isAppThemeId, type AppThemeDefinition } from '../../../shared/app-themes'
+import type { BackgroundPreferences } from '../../../shared/project-ui-state'
 
 function colorLuminance(color: string): number {
   const hex = color.match(/^#([0-9a-f]{6})$/i)?.[1]
@@ -91,9 +92,22 @@ function resolvePalette(definition: AppThemeDefinition) {
   }
 }
 
+// Bound the manuscript tint against the opposite extreme, including when the
+// user pairs a light theme with a dark photograph (or the reverse).
+function minimumPageTint({ scheme, colors }: AppThemeDefinition) {
+  const ink = colorLuminance(colors.foreground) + 0.05
+  const light = scheme === 'light'
+  for (let tint = 0; tint < 100; tint++) {
+    const surface = mixHex(light ? '#000000' : '#ffffff', colors.background, tint / 100)
+    const paper = colorLuminance(surface) + 0.05
+    if ((light ? paper / ink : ink / paper) >= 4.6) return tint
+  }
+  return 100
+}
+
 function resolveTheme(id: keyof typeof APP_THEMES, definition: AppThemeDefinition) {
   const { colors, name, scheme, style } = definition
-  return { id, name, scheme, style, colors, palette: resolvePalette(definition) }
+  return { id, name, scheme, style, colors, palette: resolvePalette(definition), pageTint: minimumPageTint(definition) }
 }
 
 export const appThemes = Object.keys(APP_THEMES).filter(isAppThemeId).map(id => resolveTheme(id, APP_THEMES[id]))
@@ -117,7 +131,9 @@ export function themeAttributes(theme: AppTheme) {
 export function themeVariables(theme: AppTheme) {
   const { colors, palette } = theme
   return {
+    ...glassVariables(defaultBackground),
     '--aw-bg': colors.background,
+    '--aw-min-page-tint': theme.pageTint + '%',
     '--aw-fg': colors.foreground,
     '--aw-line-number': palette.secondary,
     '--aw-document-selection': colors.selection,
@@ -142,13 +158,34 @@ export function themeVariables(theme: AppTheme) {
   }
 }
 
-export function backgroundStyle(image: string, mode: 'cover' | 'contain' | 'tile', opacity: number) {
+export const backgroundPresets = {
+  专注: { bgOpacity: 0.55, glassTransparency: 40, glassBlur: 18 },
+  均衡: { bgOpacity: 0.8, glassTransparency: 75, glassBlur: 9 },
+  通透: { bgOpacity: 1, glassTransparency: 100, glassBlur: 3 },
+}
+
+export const centeredCrop = { bgZoom: 1, bgX: 50, bgY: 50 }
+export const defaultBackground: BackgroundPreferences = {
+  ...backgroundPresets.均衡, ...centeredCrop, bgMode: 'cover', followBackground: true,
+}
+
+export function glassVariables({ glassTransparency, glassBlur }: BackgroundPreferences) {
+  return {
+    '--aw-transparency': glassTransparency + '%',
+    '--aw-blur': glassBlur + 'px',
+  }
+}
+
+export function backgroundStyle(image: string, { bgMode, bgOpacity, bgZoom, bgX, bgY }: BackgroundPreferences) {
+  const position = bgMode === 'cover' ? `${bgX}% ${bgY}%` : 'center'
   return {
     backgroundImage: 'url(' + image + ')',
-    backgroundSize: mode === 'tile' ? 'auto' : mode,
-    backgroundRepeat: mode === 'tile' ? 'repeat' : 'no-repeat',
-    backgroundPosition: 'center',
-    opacity,
+    backgroundSize: bgMode === 'tile' ? 'auto' : bgMode,
+    backgroundRepeat: bgMode === 'tile' ? 'repeat' : 'no-repeat',
+    backgroundPosition: position,
+    transformOrigin: position,
+    transform: bgMode === 'cover' && bgZoom > 1 ? `scale(${bgZoom})` : undefined,
+    opacity: bgOpacity,
   }
 }
 

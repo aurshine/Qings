@@ -1,4 +1,5 @@
 import type { AppSettingsState } from '../../global'
+import type { BackgroundPreferences } from '../../../../shared/project-ui-state'
 import AppearanceSection from './AppearanceSection'
 import TypographySection from './TypographySection'
 import AISection from './AISection'
@@ -14,13 +15,11 @@ export interface SectionProps {
 
 export interface AppearanceSectionProps extends SectionProps {
   bgImage: string | null
-  bgOpacity: number
-  bgMode: 'cover' | 'contain' | 'tile'
+  background: BackgroundPreferences
   backgroundSaving: boolean
   onRematch: () => Promise<void>
   onBackgroundChange: (file: File | null) => Promise<void>
-  onBgOpacityChange: (opacity: number) => void
-  onBgModeChange: (mode: 'cover' | 'contain' | 'tile') => void
+  onBackgroundPatch: (patch: Partial<BackgroundPreferences>) => void
 }
 
 interface AppSettingsProps extends AppearanceSectionProps {

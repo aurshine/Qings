@@ -99,25 +99,33 @@
 /* Use the same tint in the appearance preview and the actual panes. */
 .app-shell[data-background='true'] {
   --workbench-sidebar-gutter: 8px;
-  --aw-glass-page: color-mix(in srgb, var(--aw-bg) 78%, transparent);
-  --aw-panel-bg: color-mix(in srgb, var(--aw-bg) 63%, transparent);
-  --aw-sidebar-bg: color-mix(in srgb, var(--aw-bg) 67%, transparent);
+  --aw-glass-page: color-mix(in srgb, var(--aw-bg) max(var(--aw-min-page-tint), 100% - var(--aw-transparency) * .31), transparent);
+  --aw-panel-bg: color-mix(in srgb, transparent calc(var(--aw-transparency) * .41), var(--aw-bg));
+  --aw-sidebar-bg: color-mix(in srgb, transparent calc(var(--aw-transparency) * .48), var(--aw-bg));
+  --aw-rail-bg: color-mix(in srgb, transparent calc(var(--aw-transparency) * .55), var(--aw-bg));
   --aw-raised-bg: color-mix(in srgb, var(--aw-bg) 81%, transparent);
   --aw-overlay-bg: color-mix(in srgb, var(--aw-bg) 95%, transparent);
   --aw-secondary-fg: color-mix(in srgb, var(--aw-fg) 88%, var(--aw-bg));
   --aw-tertiary-fg: color-mix(in srgb, var(--aw-fg) 82%, var(--aw-bg));
 }
+.app-shell[data-background], .aw-preview-window {
+  --aw-page-filter: blur(var(--aw-blur));
+  --aw-side-filter: blur(calc(var(--aw-blur) * .6));
+  --aw-companion-filter: blur(calc(var(--aw-blur) * .8));
+}
 .app-shell[data-background] :is(.workbench-sidebar, .workbench-main, .workbench-companion) {
   border: 1px solid var(--aw-glass-edge);
   border-radius: var(--aw-pane-radius);
   box-shadow: var(--aw-glass-shadow);
-  backdrop-filter: blur(15px) saturate(118%);
+  backdrop-filter: var(--aw-page-filter);
   overflow: hidden;
 }
 .app-shell[data-background] .workbench-main { background-color: var(--aw-glass-page); }
+.app-shell[data-background] .workbench-sidebar { backdrop-filter: var(--aw-side-filter); }
+.app-shell[data-background] .workbench-companion { backdrop-filter: var(--aw-companion-filter); }
 .app-shell[data-background] :is(.app-titlebar, .app-rail) {
-  background: var(--aw-sidebar-bg);
-  backdrop-filter: blur(18px) saturate(120%);
+  background: var(--aw-rail-bg);
+  backdrop-filter: blur(calc(var(--aw-blur) * .4));
 }
 @media (min-width: 951px) {
   .app-shell[data-background] .app-rail {

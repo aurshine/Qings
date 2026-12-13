@@ -43,6 +43,10 @@ async function main() {
     store.patchProjectUIState(first, { appearance: { bgOpacity: 0.6 } })
     store.setProjectName(first, '新作品')
     assert.equal(diskWrites, beforeNoOp, 'Unchanged patch wrote to disk')
+    const background = { glassTransparency: 88, glassBlur: 0, bgX: 0, bgY: 100, bgZoom: 1.75, followBackground: false }
+    store.patchProjectUIState(first, { appearance: background })
+    assert.deepEqual(store.readProjectUIState(first).appearance, { ...background, bgOpacity: 0.6, bgMode: 'tile', themeId: 'ia-dark' })
+    assert.equal(store.readProjectUIState(second).appearance, undefined)
     store.patchProjectUIState(second, { writingPreferences: { letterSpacing: 1.5, documentWidth: 800 } })
     assert.deepEqual(store.readProjectUIState(second).writingPreferences, { letterSpacing: 1.5, documentWidth: 800 }, 'Typography must survive disk reload')
     for (const { id } of require('../src/shared/writing-fonts.ts').WRITING_FONTS) {
@@ -53,6 +57,9 @@ async function main() {
     const chapter = '/fiction/梦蝶篇/正文.md'
     for (const patch of [
       { appearance: { bgOpacity: NaN } }, { appearance: { bgOpacity: 1.1 } },
+      { appearance: { glassTransparency: 101 } }, { appearance: { glassBlur: -1 } },
+      { appearance: { bgX: -1 } }, { appearance: { bgY: Infinity } }, { appearance: { bgZoom: 0.9 } },
+      { appearance: { followBackground: 'true' } }, { appearance: { bgZoom: 3.01 } },
       { appearance: { bgMode: 'stretch' } }, { appearance: { themeId: 'unknown' } },
       { appearance: { fontFamily: 'unused' } }, { writingPreferences: { fontSize: 31 } },
       { writingPreferences: { lineHeight: 0 } }, { writingPreferences: { font: 'fake' } },

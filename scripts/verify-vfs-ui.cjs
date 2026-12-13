@@ -229,13 +229,30 @@ async function main() {
     window.uploadBackground = async (color, width = 32, height = 32, measureFrames = false) => {
       const canvas = new OffscreenCanvas(width, height);
       const ctx = canvas.getContext('2d');
-      const bands = Array.isArray(color) ? color : [[color, 1]];
+      const bands = color === 'night' ? [] : Array.isArray(color) ? color : [[color, 1]];
       let left = 0;
       for (const [fill, share] of bands) {
         const bandWidth = Math.round(width * share);
         ctx.fillStyle = fill;
         ctx.fillRect(left, 0, bandWidth, height);
         left += bandWidth;
+      }
+      if (color === 'night') {
+        const sky = ctx.createLinearGradient(0, 0, 0, height)
+        ;['#142346','#34568e','#f6af99','#243f73','#0b1834'].forEach((stop, i) => sky.addColorStop(i / 4, stop))
+        ctx.fillStyle = sky
+        ctx.fillRect(0, 0, width, height)
+        ctx.fillStyle = '#ffead2'
+        ctx.beginPath()
+        ctx.arc(width * 0.7, height * 0.4, height * 0.08, 0, 2 * Math.PI)
+        ctx.fill()
+        for (const [index, shade] of ['#496493','#294575','#142346'].entries()) {
+          ctx.fillStyle = shade
+          for (let x = 0; x < width; x++) {
+            const ridge = 0.54 + index * 0.13 + Math.sin(x / 100 + index * 2) * 0.1 + Math.sin(x / 32) * 0.03
+            ctx.fillRect(x, height * ridge, 1, height)
+          }
+        }
       }
       const blob = await canvas.convertToBlob();
       const transfer = new DataTransfer();
@@ -273,9 +290,15 @@ async function main() {
   const backgroundSource = `document.querySelector('.app-shell > [style*="background-image"]')?.style.backgroundImage`
   const noBackground = "!document.querySelector('.app-shell').dataset.background"
   const storedTheme = id => `window.electronAPI.getProjectUIState(${JSON.stringify(themeProject)}).then(state => state.appearance?.themeId === ${JSON.stringify(id)})`
+  const follow = button('主题跟随背景')
+  assert.equal(await run(`${follow}.getAttribute('aria-checked')`), 'false', 'Manual selection must persistently disable following')
+  await run(`${follow}.click()`)
+  await until(`${follow}.getAttribute('aria-checked') === 'true'`)
   await run(`window.uploadBackground('rgb(178, 220, 249)')`)
   await until(`${activeTheme('glacier-mist')} && !(${noBackground})`)
   const smallMatchMs = await run('window.backgroundMatches[0].elapsed')
+  assert.equal(await run(`${button('均衡')}.getAttribute('aria-pressed') === 'true' && !document.querySelector('.aw-fine-settings')`), true)
+  assert.equal(await run("document.querySelector('.aw-background-sample').innerText.includes('潮声')"), true)
 
   await run(`window.uploadBackground('rgb(20, 35, 70)', 8192, 4096, true)`)
   await until(activeTheme('cobalt-hour'))
@@ -315,16 +338,80 @@ async function main() {
   await until(`window.backgroundMatches[4].done && ${activeTheme('warm-parchment')} && !${button('上传图片')}.disabled`)
 
   await run('window.holdBackgroundMatch = false')
+  assert.equal(await run(`${follow}.getAttribute('aria-checked')`), 'false')
+  await run(`${button('细调')}.click()`)
+  await until(`Boolean(${button('重新匹配')})`)
   await run(`${button('重新匹配')}.click()`)
   await until(activeTheme('cobalt-hour'))
-  await run(`${button('包含')}.click()`)
-  await until("document.querySelector('.aw-background-image').style.backgroundSize === 'contain'")
-  await run(`${button('铺满')}.click()`)
-  await run(`(() => {
-    const slider = document.querySelector('input[aria-label="背景强度"]')
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(slider, '0.83')
+  assert.equal(await run(`${follow}.getAttribute('aria-checked')`), 'false', 'One-shot match preserves manual mode')
+  await run(`${paperCard}.click()`)
+  const countBeforeManual = await run('window.backgroundMatches.length')
+  const previousImage = await run(backgroundSource)
+  await run("window.uploadBackground('night', 1200, 720)")
+  await until(`${backgroundSource} !== ${JSON.stringify(previousImage)} && !${button('上传图片')}.disabled && ${activeTheme('warm-parchment')}`)
+  assert.equal(await run('window.backgroundMatches.length'), countBeforeManual, 'Manual mode skips matching on upload')
+  await run(`${follow}.click()`)
+  await until(activeTheme('cobalt-hour'))
+  for (const [label, blur] of [['专注',18],['通透',3],['均衡',9]]) {
+    await run(`${button(label)}.click()`)
+    await until(`getComputedStyle(document.querySelector('.workbench-main')).backdropFilter === 'blur(${blur}px)'`)
+    await until(`(() => {
+      const preview = document.querySelector('.aw-preview-window')
+      const filter = getComputedStyle(preview.querySelector('.aw-background-sample > span:nth-child(2)')).backdropFilter
+      return Math.abs(parseFloat(filter.slice(5)) - ${blur} * preview.getBoundingClientRect().width / innerWidth) < 0.01
+    })()`)
+  }
+  await screenshot('theme-background-controls.png')
+  await run(`${button('细调')}.click()`)
+  await screenshot('theme-background.png')
+  await run(`${button('细调')}.click()`)
+  window.setContentSize(600, 800)
+  const previewFits = `(() => {
+    const { width, height } = document.querySelector('.aw-preview-window').getBoundingClientRect()
+    return Math.abs(width / height - innerWidth / innerHeight) < 0.001
+  })()`
+  await until(`innerWidth === 600 && ${previewFits}`)
+  assert.equal(await run("Array.from(document.querySelectorAll('.aw-background-section,.aw-fine-settings,.aw-background-options')).every(node => node.scrollWidth <= node.clientWidth + 1)"), true)
+  await screenshot('theme-background-narrow.png')
+  window.setContentSize(1300, 900)
+  await until(`innerWidth === 1300 && ${previewFits}`)
+  const slide = (label, value) => run(`(() => {
+    const slider = document.querySelector('input[aria-label="${label}"]')
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(slider, '${value}')
     slider.dispatchEvent(new Event('input', { bubbles: true }))
   })()`)
+  await slide('图片缩放', 1.5)
+  await run(`${button('移动背景图片')}.focus()`)
+  await sendKey('ArrowLeft')
+  await until("document.querySelector('.aw-background-image').style.backgroundPosition === '52% 50%'")
+  const cropMatches = `['transform', 'backgroundPosition', 'transformOrigin'].every(key => document.querySelector('.aw-background-image').style[key] === document.querySelector('.app-shell > [style*=background-image]').style[key])`
+  assert.equal(await run(cropMatches), true)
+  const point = await run(`(() => {
+    const rect = ${button('移动背景图片')}.getBoundingClientRect()
+    return { x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2) }
+  })()`)
+  const pointer = window.webContents.debugger
+  pointer.attach()
+  try {
+    const end = { x: point.x + 30, y: point.y - 15 }
+    await pointer.sendCommand('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', buttons: 1, clickCount: 1 })
+    await pointer.sendCommand('Input.dispatchMouseEvent', { type: 'mouseMoved', ...end, button: 'left', buttons: 1 })
+    await pointer.sendCommand('Input.dispatchMouseEvent', { type: 'mouseReleased', ...end, button: 'left', clickCount: 1 })
+  } finally {
+    pointer.detach()
+  }
+  await until("parseFloat(document.querySelector('.aw-background-image').style.backgroundPositionX) < 52 && parseFloat(document.querySelector('.aw-background-image').style.backgroundPositionY) > 50")
+  assert.equal(await run(cropMatches), true)
+  await run(`${button('恢复居中')}.click()`)
+  await until("document.querySelector('.aw-background-image').style.backgroundPosition === '50% 50%' && !document.querySelector('.aw-background-image').style.transform")
+  await run(`${button('包含')}.click()`)
+  await until("document.querySelector('.aw-background-image').style.backgroundSize === 'contain'")
+  await run(`${button('平铺')}.click()`)
+  await until("Math.abs(parseFloat(document.querySelector('.aw-background-image').style.backgroundSize) - 1200 * document.querySelector('.aw-preview-window').getBoundingClientRect().width / innerWidth) < 0.1")
+  await run(`${button('铺满')}.click()`)
+  await slide('背景强度', 0.83)
+  await slide('背景模糊', 7)
+  await slide('界面透明度', 61)
   await until("document.querySelector('.aw-background-image').style.opacity === '0.83' && document.querySelector('.app-shell > [style*=background-image]').style.opacity === '0.83'")
   await run(`(async () => {
     const canvas = new OffscreenCanvas(100, 60)
@@ -351,9 +438,12 @@ async function main() {
     assert.equal(await run(activeTheme(theme)), true, `Apply the matched theme ${theme}`)
   }
   await until(storedTheme('cobalt-hour'))
+  await slide('图片缩放', 1.4)
+  await until(`window.electronAPI.getProjectUIState(${JSON.stringify(themeProject)}).then(state => state.appearance?.bgZoom === 1.4)`)
   await window.loadURL('qings://app/index.html')
   await until(`${activeTheme('cobalt-hour')} && !(${noBackground})`)
   await until("document.querySelector('.app-shell > [style*=background-image]').style.opacity === '0.83'")
+  await until("document.querySelector('.app-shell > [style*=background-image]').style.transform === 'scale(1.4)' && getComputedStyle(document.querySelector('.workbench-main')).backdropFilter === 'blur(7px)' && getComputedStyle(document.querySelector('.app-shell')).getPropertyValue('--aw-transparency') === '61%'")
   const createFolder = button('根目录新建文件夹')
   await until(`Boolean(${createFolder})`)
   assert.equal(await run(`getComputedStyle(${activeExplorer}.querySelector('.explorer-header')).backgroundColor`), 'rgba(0, 0, 0, 0)',

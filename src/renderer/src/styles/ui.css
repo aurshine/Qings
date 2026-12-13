@@ -458,6 +458,13 @@ input[type='range'] { height: 20px; }
   font-weight: var(--aw-weight-semibold);
 }
 .aw-settings-nav button[aria-current='page'] > svg { color: var(--aw-active-fg); }
+.aw-settings-switch { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 0; text-align: left; font-size: var(--aw-text-control); }
+.aw-settings-switch-track { width: 40px; height: 22px; flex: 0 0 auto; padding: 2px; border-radius: var(--aw-radius-pill); background: color-mix(in srgb, var(--aw-fg) 22%, transparent); transition: background var(--aw-duration); }
+.aw-settings-switch-thumb { display: block; width: 18px; height: 18px; border-radius: 50%; background: var(--aw-bg); box-shadow: 0 1px 3px rgb(0 0 0 / 28%); transition: transform var(--aw-duration) var(--aw-ease); }
+.aw-settings-switch[aria-checked=true] .aw-settings-switch-track { background: var(--aw-active-fg); }
+.aw-settings-switch[aria-checked=true] .aw-settings-switch-thumb { transform: translateX(18px); }
+.aw-settings-switch:focus-visible { outline: 2px solid var(--aw-active-fg); outline-offset: 3px; border-radius: var(--aw-radius-xs); }
+
 .aw-settings-content { min-width: 0; container-type: inline-size; }
 .aw-settings-content > div { padding: 30px clamp(20px, 4vw, 52px) 52px; }
 .aw-settings-page { width: 100%; max-width: 940px; margin-inline: auto; }

@@ -238,10 +238,18 @@ app.whenReady().then(async () => {
         probe.dataset.background = 'true';
         const imageAlpha = rgba(getComputedStyle(probe.querySelector('.workbench-main')).backgroundColor)[3];
         const imageInputAlpha = rgba(getComputedStyle(probe.querySelector('.aw-input')).backgroundColor)[3];
+        probe.style.setProperty('--aw-transparency','100%');
+        const [r,g,b,a] = rgba(main.backgroundColor);
+        const minimum = Math.min(...[0,255].map(value => {
+          const mixed = [r,g,b].map(channel => Math.round((channel*a + value*(255-a))/255));
+          return contrast(main.color, 'rgb(' + mixed.join(',') + ')');
+        }));
+        probe.style.removeProperty('--aw-transparency');
         delete probe.dataset.background;
-        return { solid, text, blur:main.backdropFilter, imageAlpha, imageInputAlpha };
+        return { solid, text, blur:main.backdropFilter, imageAlpha, imageInputAlpha, minimum };
       })()`)
       assert.equal(surfaces.solid, true, `${theme}: no-image surfaces must be opaque`)
+      assert.ok(surfaces.minimum >= 4.5, `${theme}: manuscript contrast over black/white ${surfaces.minimum}`)
       assert.equal(surfaces.text, true, `${theme}: empty chat text must remain readable`)
       assert.equal(surfaces.blur, 'none', `${theme}: no-image canvas needs no blur`)
       assert.ok(surfaces.imageAlpha > 0 && surfaces.imageAlpha < 255 && surfaces.imageInputAlpha > 0 && surfaces.imageInputAlpha < 255, `${theme}: picture-backed surfaces must transmit the image`)

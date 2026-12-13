@@ -1,17 +1,10 @@
-import { Button, Input, Select } from '../../components/ui/controls'
+import { Button, Input, Select, SettingsSwitch } from '../../components/ui/controls'
 import { useWritingPreferences } from '../../hooks/useWritingPreferences'
 import { DEFAULT_WRITING_PREFERENCES, WRITING_LAYOUT_LIMITS, type WritingPreferences } from '../../../../shared/manuscript'
 import './typography.css'
 import { RotateCcw } from 'lucide-react'
 import { writingLayoutStyle } from '../../components/writing-layout'
 import { WRITING_FONTS } from '../../../../shared/writing-fonts'
-
-function WritingSwitch({ checked, label, onChange }: { checked: boolean; label: string; onChange: (checked: boolean) => void }) {
-  return <Button className="writing-switch" role="switch" aria-checked={checked} onClick={() => onChange(!checked)}>
-    <span>{label}</span>
-    <span className="writing-switch-track" aria-hidden="true"><span className="writing-switch-thumb" /></span>
-  </Button>
-}
 
 const sample = [
   '暮色落进巷口时，旧书店的灯亮了。',
@@ -55,8 +48,8 @@ export default function TypographySection({ rootPath }: { rootPath: string | nul
         </section>
         <section className="aw-settings-card writing-preferences-group" aria-labelledby="writing-preferences-display">
           <h3 className="aw-settings-card-title" id="writing-preferences-display">显示</h3>
-          <WritingSwitch checked={preferences.showLineNumbers} label="显示行号" onChange={checked => patch({ showLineNumbers: checked })} />
-          <WritingSwitch checked={preferences.typewriterScroll} label="打字机滚动" onChange={checked => patch({ typewriterScroll: checked })} />
+          <SettingsSwitch checked={preferences.showLineNumbers} label="显示行号" onChange={checked => patch({ showLineNumbers: checked })} />
+          <SettingsSwitch checked={preferences.typewriterScroll} label="打字机滚动" onChange={checked => patch({ typewriterScroll: checked })} />
         </section>
       </div>
     </>}

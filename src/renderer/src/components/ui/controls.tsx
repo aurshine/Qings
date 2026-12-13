@@ -39,6 +39,15 @@ export function SaveStatus({ saving = false, dirty = false, error = false, loadi
   </span>
 }
 
+export function SettingsSwitch({ checked, label, disabled, onChange }: {
+  checked: boolean; label: string; disabled?: boolean; onChange: (checked: boolean) => void
+}) {
+  return <Button className="aw-settings-switch" role="switch" aria-checked={checked} disabled={disabled} onClick={() => onChange(!checked)}>
+    <span>{label}</span>
+    <span className="aw-settings-switch-track" aria-hidden="true"><span className="aw-settings-switch-thumb" /></span>
+  </Button>
+}
+
 export function SegmentedControl<T extends string>({ label, value, options, onChange }: {
   label: string; value: T; options: Array<{ value: T; label: string; icon?: React.ReactNode }>; onChange: (value: T) => void
 }) {

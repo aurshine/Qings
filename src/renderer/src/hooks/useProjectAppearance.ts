@@ -5,6 +5,8 @@ import { loadProjectUIState, queueProjectUIState } from './project-ui-state';
 import { pickAISettings } from '../../../shared/ai-settings';
 import { showError, showToast } from '../utils/toastManager';
 import { matchBackgroundTheme } from '../themes/matchBackgroundTheme';
+import { centeredCrop, defaultBackground } from '../themes/appThemes';
+import type { BackgroundPreferences } from '../../../shared/project-ui-state';
 
 function readBackgroundFile(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -32,8 +34,7 @@ export function useProjectAppearance(rootPath: string | null) {
   const [backgroundSavingRoot, setBackgroundSavingRoot] = useState<string | null>(null);
   const [projectName, setProjectName] = useState('');
   const [bgImage, setBgImage] = useState<string | null>(null);
-  const [bgOpacity, setBgOpacity] = useState(0.7);
-  const [bgMode, setBgMode] = useState<'cover' | 'contain' | 'tile'>('cover');
+  const [background, setBackground] = useState(defaultBackground);
 
   const [appSettings, setAppSettings] = useState<AppSettingsState>(DEFAULTS);
   const [settingsReadyRoot, setSettingsReadyRoot] = useState<string | null>(null);
@@ -41,6 +42,7 @@ export function useProjectAppearance(rootPath: string | null) {
 
   useEffect(() => {
     setSettingsReadyRoot(null);
+    setBackground(defaultBackground);
     if (!rootPath) {
       setAppSettings(DEFAULTS);
       return;
@@ -48,9 +50,9 @@ export function useProjectAppearance(rootPath: string | null) {
     let active = true;
     void Promise.all([window.electronAPI.getAISettings(rootPath), loadProjectUIState(rootPath)]).then(([saved, ui]) => {
       if (!active) return;
-      setAppSettings({ ...DEFAULTS, themeId: ui.appearance?.themeId ?? DEFAULTS.themeId, ...(saved ?? {}) });
-      setBgOpacity(ui.appearance?.bgOpacity ?? 0.7);
-      setBgMode(ui.appearance?.bgMode ?? 'cover');
+      const { themeId = DEFAULTS.themeId, ...preferences } = ui.appearance ?? {};
+      setAppSettings({ ...DEFAULTS, themeId, ...(saved ?? {}) });
+      setBackground({ ...defaultBackground, ...preferences });
       setSettingsReadyRoot(rootPath);
     }).catch(error => {
       if (!active) return;
@@ -87,8 +89,15 @@ export function useProjectAppearance(rootPath: string | null) {
     };
   }, [rootPath]);
 
-  const handleSettingsPatch = (patch: Partial<AppSettingsState>) => {
-    if (patch.themeId !== undefined) themeMatch.current?.abort();
+  const patchBackground = (patch: Partial<BackgroundPreferences>) => {
+    if (!rootPath || settingsReadyRoot !== rootPath) return;
+    if (patch.followBackground === false) themeMatch.current?.abort();
+    setBackground(previous => ({ ...previous, ...patch }));
+    queueProjectUIState(rootPath, { appearance: patch });
+  };
+
+  const handleSettingsPatch = (patch: Partial<AppSettingsState>, matched = false) => {
+    if (patch.themeId !== undefined && !matched) patchBackground({ followBackground: false });
     settingsRevision.current += 1;
     setAppSettings(prev => ({ ...prev, ...patch }));
     if (!rootPath || settingsReadyRoot !== rootPath) return;
@@ -117,8 +126,6 @@ export function useProjectAppearance(rootPath: string | null) {
     if (!rootPath) {
       setBgImage(null);
       setProjectName('');
-      setBgOpacity(0.7);
-      setBgMode('cover');
       return () => { active = false; };
     }
     setBgImage(null);
@@ -153,7 +160,7 @@ export function useProjectAppearance(rootPath: string | null) {
   const handleBackgroundChange = async (file: File | null) => {
     if (!rootPath || settingsReadyRoot !== rootPath || backgroundWrite.current?.root === rootPath) return;
     themeMatch.current?.abort();
-    const match = file ? new AbortController() : null;
+    const match = file && background.followBackground ? new AbortController() : null;
     themeMatch.current = match;
     const write = { root: rootPath };
     backgroundWrite.current = write;
@@ -172,11 +179,13 @@ export function useProjectAppearance(rootPath: string | null) {
       if (!result.success) throw new Error(result.error || error);
       if (!isCurrentWrite()) return;
       backgroundRevision.current += 1;
-      const [themeId] = file && match && dataUrl
-        ? await Promise.all([matchBackgroundTheme(file, match.signal), prepareBackgroundImage(dataUrl)])
-        : [null];
+      const [themeId] = await Promise.all([
+        file && match ? matchBackgroundTheme(file, match.signal) : null,
+        dataUrl && prepareBackgroundImage(dataUrl),
+      ]);
       if (!isCurrentWrite()) return;
-      if (themeId && match && !match.signal.aborted) handleSettingsPatch({ themeId });
+      if (themeId && match && !match.signal.aborted) handleSettingsPatch({ themeId }, true);
+      patchBackground(centeredCrop);
       setBgImage(dataUrl);
     } catch {
       if (isCurrentWrite()) showError('更新项目背景失败', error);
@@ -197,18 +206,8 @@ export function useProjectAppearance(rootPath: string | null) {
     const themeId = await matchBackgroundTheme(bgImage, match.signal);
     if (themeMatch.current !== match || match.signal.aborted || activeRoot.current !== rootPath) return;
     themeMatch.current = null;
-    if (themeId) handleSettingsPatch({ themeId });
+    if (themeId) handleSettingsPatch({ themeId }, true);
     else showToast('warning', '无法从背景图片提取配色');
-  };
-
-  const handleBgOpacityChange = (opacity: number) => {
-    setBgOpacity(opacity);
-    if (rootPath && settingsReadyRoot === rootPath) queueProjectUIState(rootPath, { appearance: { bgOpacity: opacity } });
-  };
-
-  const handleBgModeChange = (mode: 'cover' | 'contain' | 'tile') => {
-    setBgMode(mode);
-    if (rootPath && settingsReadyRoot === rootPath) queueProjectUIState(rootPath, { appearance: { bgMode: mode } });
   };
 
   const handleProjectNameChange = async (name: string): Promise<boolean> => {
@@ -225,5 +224,5 @@ export function useProjectAppearance(rootPath: string | null) {
   };
 
   const backgroundSaving = rootPath !== null && backgroundSavingRoot === rootPath;
-  return { projectName, appSettings, settingsReadyRoot, bgImage, setBgImage, bgOpacity, bgMode, backgroundSaving, rematchBackground, handleBackgroundChange, handleSettingsPatch, handleBgOpacityChange, handleBgModeChange, handleProjectNameChange };
+  return { projectName, appSettings, settingsReadyRoot, bgImage, setBgImage, background, backgroundSaving, rematchBackground, handleBackgroundChange, handleSettingsPatch, patchBackground, handleProjectNameChange };
 }

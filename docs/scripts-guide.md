@@ -34,7 +34,7 @@
 | 工作台布局、光标恢复、侧栏折叠、项目名称、外观、设置中的排版预览与正文同步、偏好持久化、文档位置 | `verify:project-ui-state`、`verify:vfs-ui`、`verify:workbench-design` |
 | 应用主题、公共控件、错误通知、编辑器主题 | `verify:ui-system`、`verify:vfs-ui`、`verify:live-markdown-editor`、`verify:manuscript-diff-ui`、`verify:window-close-ui` |
 | 错误通知、恢复控件、本地诊断日志 | `verify:app-update-ui`、`verify:vfs-ui`、`verify:window-close`、`verify:tool-output-ui`、`verify:debug-log` |
-| 项目背景选择与拖放、预览与强度恢复、主题筛选、自动匹配及重新匹配 | `verify:vfs-ui`、`verify:project-ui-state`、`verify:image-assets` |
+| 作品背景上传与拖放、主题筛选与跟随、一次匹配、预设及细调、鼠标与键盘构图、宽窄预览、重载与参数校验、黑白背景下的正文对比度 | `verify:vfs-ui`、`verify:project-ui-state`、`verify:image-assets`、`verify:ui-system` |
 | 聊天运行、原生会话、固定会话提示、分支、附件 | `verify:pi-conversation`、`verify:pi-sessions`、`verify:system-messages`、`verify:chat-lifecycle`、`verify:chat-branches`、`verify:chat-images`、`verify:chat-errors`、`verify:chat-state`。覆盖通知异常、指数退避、自动重试和失败片段投影、停止和轮次收尾、上下文去重、压缩和分支重开。 |
 | 聊天消息展开、收起与滚动，全页及伴随栏的时间线和操作布局 | `verify:chat-message-ui`、`verify:chat-usage-ui`。后者也覆盖新会话布局、生成期间编辑草稿、输入框下方的统计和占用提醒、详情弹层的方向和焦点、流式用量和输出速度更新，以及重试卡片的进度。 |
 | 聊天虚拟路径补全、选区引用、添加上下文菜单与引用移除 | `verify:chat-mentions`、`verify:chat-mention-ui`、`verify:project-identity` |

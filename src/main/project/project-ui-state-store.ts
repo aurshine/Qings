@@ -4,7 +4,7 @@ import path from 'path'
 import { isDeepStrictEqual } from 'util'
 import { writeTextFileAtomicSync } from '../desktop/atomic-write'
 import { resolveProjectPath } from './project-path-guard'
-import { mergeProjectUIState, type PersistedEditorViewState, type ProjectUIState } from '../../shared/project-ui-state'
+import { BACKGROUND_LIMITS, mergeProjectUIState, type PersistedEditorViewState, type ProjectUIState } from '../../shared/project-ui-state'
 import { WRITING_LAYOUT_LIMITS } from '../../shared/manuscript'
 import { TITLE_MAX_LENGTH } from '../../shared/title-constants'
 import { isWritingFont } from '../../shared/writing-fonts'
@@ -43,7 +43,13 @@ function validState(value: unknown): value is StoredProjectUIState {
     projectName: validProjectName,
     appearance: value => fields(value, {
       themeId: isAppThemeId,
-      bgOpacity: value => numberIn(value, 0.3, 1),
+      bgOpacity: value => numberIn(value, ...BACKGROUND_LIMITS.bgOpacity),
+      glassTransparency: value => numberIn(value, ...BACKGROUND_LIMITS.glassTransparency),
+      glassBlur: value => numberIn(value, ...BACKGROUND_LIMITS.glassBlur),
+      followBackground: value => typeof value === 'boolean',
+      bgZoom: value => numberIn(value, ...BACKGROUND_LIMITS.bgZoom),
+      bgX: value => numberIn(value, ...BACKGROUND_LIMITS.position),
+      bgY: value => numberIn(value, ...BACKGROUND_LIMITS.position),
       bgMode: value => ['cover', 'contain', 'tile'].includes(value as string),
     }),
     writingPreferences: value => fields(value, {
