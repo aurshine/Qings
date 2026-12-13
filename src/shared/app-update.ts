@@ -6,5 +6,4 @@ export interface AppUpdateState {
   availableVersion: string | null
   downloadProgress: number | null
   readyVersion: string | null
-  noticeVersion: string | null
 }

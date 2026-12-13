@@ -156,6 +156,13 @@ async function main() {
     node => node.getAttribute('aria-label'))`),
     ['文稿', '幕后企划', '作品长期记忆', 'Skill 管理', '写作助手'])
   assert.deepEqual(await run(projectActions), ['修改项目名', '切换项目'])
+  const clickCurrentTab = async expanded => {
+    const current = 'document.querySelector(".app-rail [aria-current=page]")'
+    const label = await run(current + '.getAttribute("aria-label")')
+    await run(current + '.click()')
+    await until(`${current}.ariaExpanded === "${expanded}" && document.querySelector('.workbench-sidebar').hidden === ${!expanded}`)
+    assert.equal(await run(current + '.getAttribute("aria-label")'), label)
+  }
   const expandCompanion = button('展开右侧边栏')
   const collapseCompanion = button('收起右侧边栏')
   const assertCompanionUnfocused = async () => {
@@ -164,6 +171,18 @@ async function main() {
   }
   await assertCompanionUnfocused()
   await screenshot('writing-start.png')
+  const updateButton = "document.querySelector('.app-rail [aria-label=更新]')"
+  assert.equal(await run(updateButton), null)
+  const update = { supported: true, checked: true, availableVersion: '0.0.999', readyVersion: null, downloadProgress: null }
+  window.webContents.send('app:updateStateChanged', update)
+  await until(`${updateButton}?.nextElementSibling?.getAttribute('aria-label') === '设置'`)
+  assert.equal(await run('document.querySelector("aside[role=status], [role=dialog], [role=alert]")'), null, 'A new version should only add the rail button')
+  await run(updateButton + '.click()')
+  await until('Boolean(document.querySelector("[data-testid=app-update-panel]"))')
+  window.webContents.send('app:updateStateChanged', { ...update, availableVersion: null })
+  await until('!' + updateButton)
+  await run(button('文稿') + '.click()')
+  await until(`${button('文稿')}.ariaExpanded === "true"`)
   await run(`${button('新建正文')}.click()`)
   await until("document.activeElement.getAttribute('aria-label') === '新建文件'")
   await sendKey('Escape')
@@ -579,8 +598,7 @@ async function main() {
       await until(`innerWidth === ${width} && document.querySelector('.workbench-sidebar').offsetWidth === ${sidebarWidth}`)
       const expanded = await sidebarLayout()
       assert.ok(expanded.sidebar > 0 && expanded.companion.width > 0)
-      await run(`${button('收起侧边栏')}.click()`)
-      await until(`Boolean(${button('展开侧边栏')})`)
+      await clickCurrentTab(false)
       const collapsed = await sidebarLayout()
       const releasedWidth = expanded.sidebar + expanded.sidebarMargin
       const context = `${surface}, ${width}px`
@@ -600,8 +618,7 @@ async function main() {
         assert.ok(Math.abs(layout.canvasWidth - expectedCanvasWidth) <= 1, `Configured manuscript canvas width (${context})`)
       }
       if (panelGap && width === 1720) await screenshot('workbench-sidebar-collapsed.png')
-      await run(`${button('展开侧边栏')}.click()`)
-      await until(`Boolean(${button('收起侧边栏')})`)
+      await clickCurrentTab(true)
       assert.deepEqual(await sidebarLayout(), expanded, `Reopening restores the three-column layout (${context})`)
     }
     await run(`${collapseCompanion}.click()`)
@@ -779,10 +796,8 @@ async function main() {
   assert.equal(await run(`(${explorerScroll}.scrollTop = 420, ${explorerScroll}.scrollTop)`), 420)
   const searchesBeforeSwitch = sidebarSearches
   const toggleSidebar = async () => {
-    await run(button('收起侧边栏') + '.click()')
-    await until("document.querySelector('.workbench-sidebar').hidden")
-    await run(button('展开侧边栏') + '.click()')
-    await until("!document.querySelector('.workbench-sidebar').hidden")
+    await clickCurrentTab(false)
+    await clickCurrentTab(true)
   }
   await toggleSidebar()
   await until(`${explorerScroll}.scrollTop === 420`)
@@ -804,13 +819,13 @@ async function main() {
   await until(`(${editor})?.state.sliceDoc() === ${JSON.stringify(mature)}`)
   window.setContentSize(900, 900)
   await until("innerWidth === 900 && document.querySelector('.workbench-sidebar').hidden")
-  await run(button('展开侧边栏') + '.click()')
+  await clickCurrentTab(true)
   await until(`Boolean(${searchHit(address)} && !${searchHit(address)}.disabled)`)
   await run(`${searchHit(address)}.click()`)
   await until("document.querySelector('.workbench-sidebar').hidden")
   window.setContentSize(1300, 900)
   await until("innerWidth === 1300")
-  await run(button('展开侧边栏') + '.click()')
+  await clickCurrentTab(true)
   await until(`${searchField}?.value === '第二行保留'`)
   await setSearch('第一章')
   await until(`${fileRow('第一章.md')}?.querySelector('mark')?.textContent === '第一章' && !${fileRow('附录.md')}`)
@@ -907,7 +922,11 @@ async function main() {
   const setCaret = (editorView, column, line = 1) => run('(() => { const view = ' + editorView + '; view.dispatch({ selection: { anchor: view.state.doc.line(' + line + ').from + ' + column + ' } }) })()')
   await run('window.electronAPI.editMemory(' + input + ', ' + JSON.stringify([{ path: memoryAddress, digest: null, content: '记忆正文' }]) + ')')
   await setCaret(editor, 1)
+  await clickCurrentTab(false)
   await run(button('幕后企划') + '.click()')
+  await until(`${button('幕后企划')}.ariaExpanded === "true"`)
+  await clickCurrentTab(false)
+  await clickCurrentTab(true)
   assert.deepEqual(await run(projectActions), [], 'Backstage has no project actions')
   for (const [method, parent, name] of [['createDirectory', '/backstage/主线', '第一卷'], ['createFile', '/backstage/主线/第一卷', '雨夜来信.md'], ['createFile', '/backstage/主线', '人物动机.md'], ['createFile', '/backstage', '伏笔清单.md']]) {
     assert.equal((await run('window.electronAPI.' + method + '(' + JSON.stringify(parent) + ',' + JSON.stringify(name) + ',' + input + ')')).success, true)

@@ -57,7 +57,6 @@ export interface ElectronAPI {
   checkAppUpdate: () => Promise<import('./app-update').AppUpdateState>
   downloadAppUpdate: () => Promise<import('./app-update').AppUpdateState>
   requestAppUpdate: () => Promise<void>
-  dismissAppUpdateNotice: () => Promise<import('./app-update').AppUpdateState>
   onAppUpdateState: (callback: (state: import('./app-update').AppUpdateState) => void) => () => void
   onCloseRequested: (callback: (reason?: 'update') => void) => () => void
   hasRunningTasks: () => Promise<boolean>

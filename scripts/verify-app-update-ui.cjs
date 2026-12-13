@@ -16,11 +16,11 @@ import AboutSection from './src/renderer/src/features/settings/AboutSection'
 import { ToastProvider, useToast } from './src/renderer/src/utils/toastManager'
 import { ToastContainer } from './src/renderer/src/components/ToastNotification'
 import { UPDATE_RATE_LIMIT_MESSAGE } from './src/shared/app-update'
-import { AppUpdateNotice } from './src/renderer/src/features/settings/AppUpdateNotice'
+import { AppUpdateButton } from './src/renderer/src/features/settings/AppUpdateButton'
 window.requests = 0
 window.opens = 0
 window.mode = 'missing'
-window.updateState = { supported: true, checked: false, availableVersion: null, downloadProgress: null, readyVersion: null, noticeVersion: null }
+window.updateState = { supported: true, checked: false, availableVersion: null, downloadProgress: null, readyVersion: null }
 window.listeners = new Set()
 window.emitUpdate = value => { window.updateState = value; window.listeners.forEach(listener => listener(value)); return value }
 window.loggedErrors = []
@@ -44,8 +44,7 @@ window.electronAPI = {
       throw new Error("Error invoking remote method 'app:checkUpdate': Error: " + cause)
     }
     return window.emitUpdate({ ...window.updateState, checked: true,
-      availableVersion: window.mode === 'missing' ? null : '0.0.999',
-      noticeVersion: window.mode === 'missing' ? null : '0.0.999' })
+      availableVersion: window.mode === 'missing' ? null : '0.0.999' })
   },
   downloadAppUpdate: async () => {
     window.emitUpdate({ ...window.updateState, downloadProgress: 0 })
@@ -55,7 +54,6 @@ window.electronAPI = {
     return result
   },
   requestAppUpdate: async () => { window.requests++ },
-  dismissAppUpdateNotice: async () => window.emitUpdate({ ...window.updateState, noticeVersion: null }),
 }
 function Fixture() {
   const { toasts, dismissToast } = useToast()
@@ -64,7 +62,7 @@ function Fixture() {
   const [showAbout, setShowAbout] = React.useState(true)
   window.setProject = setProject
   window.setShowAbout = setShowAbout
-  return <main style={{ padding: 28 }}>{showAbout && <AboutSection settings={{}} onPatch={() => {}} rootPath={project} />}<textarea id="writing" aria-label="Writing fixture" /><AppUpdateNotice onOpen={() => { window.opens++ }} /><ToastContainer toasts={toasts} onDismiss={dismissToast} /></main>
+  return <main style={{ padding: 28 }}>{showAbout && <AboutSection settings={{}} onPatch={() => {}} rootPath={project} />}<textarea id="writing" aria-label="Writing fixture" /><AppUpdateButton onOpen={() => { window.opens++ }} /><ToastContainer toasts={toasts} onDismiss={dismissToast} /></main>
 }
 createRoot(document.getElementById('root')).render(<ToastProvider><Fixture /></ToastProvider>)
 ` }, bundle: true, jsx: 'automatic', format: 'iife', outfile: path.join(directory, 'fixture.js'), define: { 'process.env.NODE_ENV': '"production"', __APP_VERSION__: JSON.stringify(require('../package.json').appVersion) } })
@@ -100,11 +98,13 @@ app.whenReady().then(async () => {
     assert.match(await evaluate('document.querySelector(".aw-toast[role=alert]").textContent'), /达到 GitHub 访问上限/)
     await evaluate('document.getElementById("writing").focus(); window.mode = "available"; document.querySelector("button").click()')
     await settle()
-    assert.equal(await evaluate('document.activeElement.id'), 'writing', 'Update notice stole writing focus')
-    assert.equal(await evaluate('Boolean(document.querySelector("[data-testid=app-update-notice]"))'), true)
-    await evaluate('document.querySelector("[aria-label=忽略此版本]").click()')
-    await settle()
-    assert.equal(await evaluate('document.querySelector("[data-testid=app-update-notice]")'), null)
+    const updateButton = 'document.querySelector(".app-rail-button[aria-label=更新]")'
+    assert.equal(await evaluate(updateButton + '?.textContent'), '更新')
+    assert.equal(await evaluate('document.activeElement.id'), 'writing', 'Update availability must not steal writing focus')
+    assert.equal(await evaluate('document.querySelector("aside[role=status], [role=dialog]")'), null)
+    await evaluate(updateButton + '.click()')
+    assert.equal(await evaluate('window.opens'), 1)
+    assert.equal(await evaluate('window.requests'), 0)
     const startDownload = () => evaluate('[...document.querySelectorAll("button")].find(button => button.textContent.startsWith("下载")).click()')
     const progress = 'document.querySelector("progress[aria-label=更新下载进度]")'
     await startDownload()
@@ -137,14 +137,10 @@ app.whenReady().then(async () => {
     await evaluate('[...document.querySelectorAll("button")].find(button => button.textContent.includes("重启")).click()')
     await settle()
     assert.equal(await evaluate('window.requests'), 1)
-    await evaluate('window.emitUpdate({ ...window.updateState, readyVersion: null, availableVersion: "0.0.1000", noticeVersion: "0.0.1000" })')
+    assert.equal(await evaluate(updateButton + '?.textContent'), '更新')
+    await evaluate('window.emitUpdate({ ...window.updateState, readyVersion: null, availableVersion: null })')
     await settle()
-    await evaluate('[...document.querySelectorAll("button")].find(button => button.textContent === "查看更新").click()')
-    await settle()
-    assert.equal(await evaluate('window.opens'), 1)
-    assert.equal(await evaluate('document.querySelector("[data-testid=app-update-notice]")'), null)
-    await evaluate('window.emitUpdate({ ...window.updateState, noticeVersion: "0.0.1000" })')
-    await settle()
+    assert.equal(await evaluate(updateButton), null)
     const cleanup = 'document.querySelector("[data-testid=project-cache-panel]")'
     const openCleanup = async () => { await evaluate(cleanup + '.querySelector("button").click()'); await settle() }
     const confirmCleanup = async () => {

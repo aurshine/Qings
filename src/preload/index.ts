@@ -34,7 +34,6 @@ const electronAPI: ElectronAPI = {
   checkAppUpdate: () => ipcRenderer.invoke('app:checkUpdate'),
   downloadAppUpdate: () => ipcRenderer.invoke('app:downloadUpdate'),
   requestAppUpdate: () => ipcRenderer.invoke('app:requestUpdate'),
-  dismissAppUpdateNotice: () => ipcRenderer.invoke('app:dismissUpdateNotice'),
   onAppUpdateState: callback => subscribe('app:updateStateChanged', callback),
   onCloseRequested: callback => subscribe('manuscript:closeRequested', (reason: unknown) => callback(reason === 'update' ? 'update' : undefined)),
   hasRunningTasks: () => ipcRenderer.invoke('app:hasRunningTasks'),

@@ -88,7 +88,6 @@ app.on('browser-window-created', (_event, window) => {
         assert.equal(update.checked, true, 'Placeholder repository check must complete through trusted IPC')
         assert.equal(update.availableVersion, null)
         assert.equal(update.readyVersion, null)
-        assert.equal(update.noticeVersion, null)
       }
       const openButtons = await window.webContents.executeJavaScript(`(async () => {
         const findOpenButton = () => [...document.querySelectorAll('.workbench-sidebar > div:not([hidden]) .file-explorer button')]

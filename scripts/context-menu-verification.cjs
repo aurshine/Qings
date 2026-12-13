@@ -30,7 +30,7 @@ exports.verifyContextMenu = async (window, selector, scrollSelector) => {
   const restoreSidebar = async () => {
     const open = await run(sidebarOpen)
     if (open !== sidebarWasOpen) {
-      await run(`document.querySelector('[aria-label="${sidebarWasOpen ? '展开侧边栏' : '收起侧边栏'}"]').click()`)
+      await run(`document.querySelector('.app-rail [aria-current="page"]').click()`)
       await new Promise(resolve => setTimeout(resolve, 300))
     }
   }

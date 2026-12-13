@@ -1,13 +1,13 @@
 import type { Comparison, OpenComparison } from './workbench/comparison';
 import qingsLogo from './assets/qings-mark.png';
 import React, { Suspense, useState, useEffect, useLayoutEffect, useRef } from 'react';
-import { MessageSquareText, MessageSquare, Settings, LibraryBig, PanelLeftClose, PanelLeftOpen, BookOpen, NotebookPen, Brain } from 'lucide-react';
-import { Button, IconButton } from './components/ui/controls';
+import { MessageSquareText, MessageSquare, Settings, LibraryBig, BookOpen, NotebookPen, Brain } from 'lucide-react';
+import { IconButton } from './components/ui/controls';
 import { Landscape } from './components/Landscape';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { WorkbenchCompanion } from './components/WorkbenchCompanion';
 import { ToastContainer } from './components/ToastNotification';
-import { AppSettings, AppUpdateNotice, SettingsNavigation, type SettingsSectionId } from './features/settings';
+import { AppSettings, AppUpdateButton, SettingsNavigation, type SettingsSectionId } from './features/settings';
 import { AnnotationPanel, useAnnotations, BackstageReader, type ExplorerActions, FileExplorer, WritingWorkspace, useManuscript, type DocumentJump } from './features/editor';
 import { ChatDialog, ChatExplorer, useChatNavigation } from './features/chat';
 import { SkillExplorer, SkillWorkspace, useSkillManagement } from './features/skills';
@@ -73,7 +73,19 @@ function App() {
     { id: 'skills', label: 'Skill 管理', short: '技能', icon: BookOpen },
     { id: 'chat', label: '写作助手', short: '助手', icon: MessageSquare },
   ] as const;
-  const isRailActive = (tab: SidebarTab) => !showAppSettings && sidebarTab === tab;
+  const currentTab = showAppSettings ? 'settings' : sidebarTab;
+  const railButtonProps = (tab: SidebarTab | 'settings') => ({
+    className: 'app-rail-button aw-navigation-item',
+    'aria-current': currentTab === tab ? 'page' as const : undefined,
+    'aria-expanded': currentTab === tab && isSidebarOpen,
+    onClick: () => {
+      if (currentTab === tab) setIsSidebarOpen(open => !open);
+      else if (tab === 'settings') {
+        setShowAppSettings(true);
+        setIsSidebarOpen(true);
+      } else openSidebarTab(tab);
+    },
+  });
 
   const updateRoot = (path: string) => {
     if (activeRoot.current === path) return;
@@ -157,32 +169,19 @@ function App() {
       <aside className="app-rail relative z-[2] flex flex-shrink-0 flex-col items-center justify-between" aria-label="工作区导航">
         <div className="app-rail-group">
           {railTabs.map(item => (
-            <IconButton
-              key={item.id}
-              label={item.label}
-              onClick={() => openSidebarTab(item.id)}
-              aria-current={isRailActive(item.id) ? 'page' : undefined}
-              className="app-rail-button aw-navigation-item"
-            >
+            <IconButton key={item.id} label={item.label} {...railButtonProps(item.id)}>
               <item.icon size={19} /><span>{item.short}</span>
             </IconButton>
           ))}
         </div>
 
         <div className="app-rail-group">
-          <Button
-            onClick={() => setIsSidebarOpen(!isSidebarOpen)}
-            className="app-rail-button aw-navigation-item"
-            aria-label={isSidebarOpen ? '收起侧边栏' : '展开侧边栏'}
-          >
-            {isSidebarOpen ? <PanelLeftClose /> : <PanelLeftOpen />}
-          </Button>
-          <IconButton
-            label="设置"
-            onClick={() => { setShowAppSettings(true); setIsSidebarOpen(true); }}
-            aria-current={showAppSettings ? 'page' : undefined}
-            className="app-rail-button aw-navigation-item"
-          >
+          <AppUpdateButton onOpen={() => {
+            setSettingsSectionId('about');
+            setShowAppSettings(true);
+            setIsSidebarOpen(!window.matchMedia('(max-width: 950px)').matches);
+          }} />
+          <IconButton label="设置" {...railButtonProps('settings')}>
             <Settings size={19} /><span>设置</span>
           </IconButton>
         </div>
@@ -259,7 +258,6 @@ function App() {
       ]} />
       <WorkspaceCloseDialog {...closeConfirmation} />
       <ToastPortal />
-      <AppUpdateNotice onOpen={() => { setSettingsSectionId('about'); setShowAppSettings(true); }} />
     </div>
     </ModelCatalogProvider>
     </ToastProvider>

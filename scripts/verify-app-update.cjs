@@ -1,11 +1,8 @@
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
-const path = require('node:path')
 const Module = require('node:module')
 const yaml = require('yaml')
 require('./register-typescript.cjs')
-fs.mkdirSync('out/verification', { recursive: true })
-const profile = fs.mkdtempSync(path.resolve('out/verification/github-update-'))
 let installed = true, portable = false, copying, copyError = false, applied = 0, requests = 0, downloads = 0
 let status = 200, networkError = false, headers = new Headers(), responseError, metadata, checkSource, downloadSource
 let reportProgress
@@ -24,7 +21,7 @@ let AppUpdateService
 try {
   Module._load = function (request, ...args) {
     if (request === 'electron') return {
-      app: { isPackaged: true, getPath: () => profile },
+      app: { isPackaged: true },
       net: { fetch: async (url, options) => {
         requests++
         assert.equal(url, 'https://api.github.com/repos/example/qings/releases/latest')
@@ -150,11 +147,12 @@ async function main() {
 
   const originalTimeout = global.setTimeout
   const timers = []
+  const versions = []
   const schedule = updateService => {
     try {
       global.setTimeout = (callback, delay) => { timers.push(callback); assert.equal(delay, 30000); return { unref() {} } }
-      updateService.scheduleStartupCheck(() => {})
-      updateService.scheduleStartupCheck(() => {})
+      updateService.scheduleStartupCheck(state => versions.push(state.availableVersion))
+      updateService.scheduleStartupCheck(state => versions.push(state.availableVersion))
     } finally { global.setTimeout = originalTimeout }
   }
   validMetadata()
@@ -164,22 +162,20 @@ async function main() {
   const beforeDownloads = downloads
   timers[0]()
   await new Promise(resolve => setImmediate(resolve))
-  assert.equal(automatic.state().noticeVersion, '0.0.999')
+  assert.deepEqual(versions, [null, '0.0.999'], 'The automatic check must publish the available version to the renderer')
   assert.equal(downloads, beforeDownloads, 'Automatic check must not download or restart')
-  automatic.dismissNotice()
-  assert.equal(automatic.state().noticeVersion, null)
   const nextLaunch = new AppUpdateService('https://github.com/example/qings')
   schedule(nextLaunch)
   await nextLaunch.check()
-  assert.equal(nextLaunch.state().noticeVersion, null, 'Dismissed version must stay quiet across launches')
-  assert.equal(nextLaunch.state().availableVersion, '0.0.999', 'Manual check still shows a dismissed version')
+  assert.equal(nextLaunch.state().availableVersion, '0.0.999')
   const beforeRequests = requests
   timers[1]()
   await new Promise(resolve => setImmediate(resolve))
   assert.equal(requests, beforeRequests, 'Manual check replaces the pending automatic check')
   candidate = release('0.0.1000'); validMetadata()
   await nextLaunch.check()
-  assert.equal(nextLaunch.state().noticeVersion, '0.0.1000')
+  assert.equal(nextLaunch.state().availableVersion, '0.0.1000')
+  assert.deepEqual(versions.slice(-2), [null, '0.0.1000'])
 
   const pkg = require('../package.json')
   assert.equal(pkg.dependencies.velopack, require('../.config/dotnet-tools.json').tools.vpk.version)
@@ -205,6 +201,6 @@ async function main() {
     require('../src/main/desktop/installer-startup.ts')
   } finally { Module._load = originalLoad }
   assert.deepEqual(startupEvents, ['sdk'], 'Startup must run the SDK with automatic update application disabled')
-  console.log('Verified GitHub latest-release checks, startup scheduling, quiet version notices, download validation, pinned sources and release contracts.')
+  console.log('Verified GitHub latest-release checks, startup scheduling, available version events, download validation, pinned sources and release contracts.')
 }
 main().catch(error => { console.error(error); process.exitCode = 1 })

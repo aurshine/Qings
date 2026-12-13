@@ -3,9 +3,6 @@ import { HttpSource, UpdateManager, type UpdateInfo } from 'velopack'
 import { repository } from '../../../package.json'
 import { parseGithubRepository, type GithubRepository } from '../../shared/github-repository'
 import { UPDATE_RATE_LIMIT_MESSAGE, type AppUpdateState } from '../../shared/app-update'
-import fs from 'node:fs'
-import path from 'node:path'
-import { writeTextFileAtomicSync } from './atomic-write'
 import { logWarn } from './debug-log'
 
 const STARTUP_CHECK_DELAY_MS = 30000
@@ -52,7 +49,6 @@ export class AppUpdateService {
   private downloadProgress: number | null = null
   private checked = false
   private busy = false
-  private dismissedVersion: string | null = null
   private startupScheduled = false
   private notify: ((state: AppUpdateState) => void) | undefined
 
@@ -65,39 +61,18 @@ export class AppUpdateService {
     }
     const version = this.candidate?.update.TargetFullRelease.Version ?? null
     return { supported, checked: this.checked, availableVersion: version, downloadProgress: this.downloadProgress,
-      readyVersion: this.ready ? version : null,
-      noticeVersion: version !== this.dismissedVersion ? version : null }
+      readyVersion: this.ready ? version : null }
   }
 
   scheduleStartupCheck(notify: (state: AppUpdateState) => void): void {
     this.notify = notify
     if (this.startupScheduled || !this.state().supported) return
     this.startupScheduled = true
-    try {
-      const file = this.noticeFile()
-      if (fs.statSync(file).size <= 4096) {
-        const saved: unknown = JSON.parse(fs.readFileSync(file, 'utf8'))
-        if (typeof saved === 'string' && /^\d+\.\d+\.\d+$/.test(saved)) this.dismissedVersion = saved
-      }
-    } catch { /* No preference, or invalid local preference. */ }
     const timer = setTimeout(() => {
       if (this.busy || this.checked) return // A manual check already served this launch.
       void this.check().catch(error => logWarn('app.update.startupCheckFailed', { message: error instanceof Error ? error.message : 'Unknown error' }))
     }, STARTUP_CHECK_DELAY_MS)
     timer.unref()
-  }
-
-  private noticeFile(): string { return path.join(app.getPath('userData'), 'update-notice.json') }
-
-  dismissNotice(): AppUpdateState {
-    const version = this.candidate?.update.TargetFullRelease.Version
-    if (version) {
-      writeTextFileAtomicSync(this.noticeFile(), JSON.stringify(version) + '\n')
-      this.dismissedVersion = version
-    }
-    const state = this.state()
-    this.notify?.(state)
-    return state
   }
 
   async check(): Promise<AppUpdateState> {
