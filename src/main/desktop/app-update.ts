@@ -1,11 +1,11 @@
 import { app, net } from 'electron'
 import { HttpSource, UpdateManager, type UpdateInfo } from 'velopack'
-import { repository } from '../../../package.json'
+import { appVersion, repository } from '../../../package.json'
 import { parseGithubRepository, type GithubRepository } from '../../shared/github-repository'
-import { UPDATE_RATE_LIMIT_MESSAGE, type AppUpdateState } from '../../shared/app-update'
+import { deltaPackageName, UPDATE_RATE_LIMIT_MESSAGE, type AppUpdateState } from '../../shared/app-update'
 import { logWarn } from './debug-log'
 
-const STARTUP_CHECK_DELAY_MS = 30000
+const STARTUP_CHECK_DELAY_MS = 3000
 
 interface GithubRelease {
   tag_name: string
@@ -43,24 +43,52 @@ async function latestRelease(repo: GithubRepository): Promise<GithubRelease | nu
   return release as GithubRelease
 }
 
+function supportsUpdates(): boolean {
+  if (process.platform !== 'win32' || !app.isPackaged) return false
+  try { return !new UpdateManager(new HttpSource('https://github.com')).isPortable() }
+  catch { return false } // Unpacked build.
+}
+
+function validateUpdate(manager: UpdateManager, update: UpdateInfo, release: GithubRelease): UpdateInfo {
+  const appId = manager.getAppId()
+  const version = release.tag_name.slice(1)
+  const full = update.TargetFullRelease
+  if (update.IsDowngrade || full.PackageId !== appId || full.Version !== version || full.Type !== 'Full') {
+    throw new Error('更新包身份或版本无效')
+  }
+  const validAsset = (asset: typeof full) => /^[a-f0-9]{64}$/i.test(asset.SHA256)
+    && Number.isSafeInteger(asset.Size) && asset.Size > 0 && release.assets.some(item => item.name === asset.FileName)
+  if (full.FileName !== `${appId}-${version}-full.nupkg` || !validAsset(full)) throw new Error('更新包地址或校验信息无效')
+
+  // A tag-scoped feed has no intermediate releases. Velopack can propose
+  // its only delta even when the installed version skipped the required base.
+  const [delta] = update.DeltasToTarget
+  const base = update.BaseRelease
+  if (update.DeltasToTarget.length === 1 && base?.Version === appVersion && base.PackageId === appId
+    && base.Type === 'Full' && base.FileName === `${appId}-${appVersion}-full.nupkg`
+    && delta.PackageId === appId && delta.Version === version && delta.Type === 'Delta'
+    && delta.FileName === deltaPackageName(appId, version, appVersion) && delta.Size < full.Size && validAsset(delta)) {
+    return update
+  }
+  return { TargetFullRelease: full, IsDowngrade: false, DeltasToTarget: [] }
+}
+
 export class AppUpdateService {
   private candidate: { manager: UpdateManager; update: UpdateInfo } | null = null
   private ready = false
   private downloadProgress: number | null = null
   private checked = false
-  private busy = false
+  private checking: Promise<AppUpdateState> | null = null
+  private supported?: boolean
   private startupScheduled = false
   private notify: ((state: AppUpdateState) => void) | undefined
 
   constructor(private readonly repositoryUrl = repository.url) {}
 
   state(): AppUpdateState {
-    let supported = false
-    if (process.platform === 'win32' && app.isPackaged) {
-      try { supported = !new UpdateManager(new HttpSource('https://github.com')).isPortable() } catch { /* Unpacked build. */ }
-    }
+    this.supported ??= supportsUpdates()
     const version = this.candidate?.update.TargetFullRelease.Version ?? null
-    return { supported, checked: this.checked, availableVersion: version, downloadProgress: this.downloadProgress,
+    return { supported: this.supported, checked: this.checked, availableVersion: version, downloadProgress: this.downloadProgress,
       readyVersion: this.ready ? version : null }
   }
 
@@ -69,54 +97,45 @@ export class AppUpdateService {
     if (this.startupScheduled || !this.state().supported) return
     this.startupScheduled = true
     const timer = setTimeout(() => {
-      if (this.busy || this.checked) return // A manual check already served this launch.
+      if (this.checking || this.checked) return // A manual check already served this launch.
       void this.check().catch(error => logWarn('app.update.startupCheckFailed', { message: error instanceof Error ? error.message : 'Unknown error' }))
     }, STARTUP_CHECK_DELAY_MS)
     timer.unref()
   }
 
   async check(): Promise<AppUpdateState> {
-    if (this.busy) throw new Error('正在处理更新，请稍候')
-    this.busy = true
+    if (this.downloadProgress !== null) throw new Error('正在处理更新，请稍候')
+    this.checking ??= this.checkLatest().finally(() => { this.checking = null })
+    return this.checking
+  }
+
+  private async checkLatest(): Promise<AppUpdateState> {
     this.checked = false
     this.candidate = null
     this.ready = false
     this.notify?.(this.state())
-    try {
-      const repo = parseGithubRepository(this.repositoryUrl)
-      const release = repo ? await latestRelease(repo) : null
-      if (repo && release) {
-        if (!this.state().supported) throw new Error('请使用已安装的 Qings 检查并安装更新')
-        // Pin the exact latest tag for both check and download. A new release
-        // published during the download cannot change the selected package.
-        const baseUrl = `${repo.url}/releases/download/${encodeURIComponent(release.tag_name)}/`
-        const manager = new UpdateManager(new HttpSource(baseUrl, { TimeoutMilliseconds: 600000 }), {
-          AllowVersionDowngrade: false, MaximumDeltasBeforeFallback: 0, ExplicitChannel: 'win',
-        })
-        const update = await manager.checkForUpdatesAsync()
-        if (update) {
-          if (update.IsDowngrade || update.TargetFullRelease.PackageId !== manager.getAppId()
-            || update.TargetFullRelease.Version !== release.tag_name.slice(1)) throw new Error('更新包身份或版本无效')
-          for (const asset of [update.TargetFullRelease, ...update.DeltasToTarget]) {
-            if (asset.PackageId !== manager.getAppId() || !/^[^\\/:\0]+\.nupkg$/i.test(asset.FileName)
-              || !/^[a-f0-9]{64}$/i.test(asset.SHA256) || !Number.isSafeInteger(asset.Size) || asset.Size <= 0
-              || !release.assets.some(item => item.name === asset.FileName)) throw new Error('更新包地址或校验信息无效')
-          }
-          this.candidate = { manager, update }
-        }
-      }
-      this.checked = true
-      const state = this.state()
-      this.notify?.(state)
-      return state
-    } finally { this.busy = false }
+    const repo = parseGithubRepository(this.repositoryUrl)
+    const release = repo ? await latestRelease(repo) : null
+    if (repo && release && release.tag_name !== `v${appVersion}`) {
+      if (!this.state().supported) throw new Error('请使用已安装的 Qings 检查并安装更新')
+      // Pin the selected tag for both check and download.
+      const baseUrl = `${repo.url}/releases/download/${encodeURIComponent(release.tag_name)}/`
+      const manager = new UpdateManager(new HttpSource(baseUrl, { TimeoutMilliseconds: 600000 }), {
+        AllowVersionDowngrade: false, MaximumDeltasBeforeFallback: 1, ExplicitChannel: 'win',
+      })
+      const update = await manager.checkForUpdatesAsync()
+      if (update) this.candidate = { manager, update: validateUpdate(manager, update, release) }
+    }
+    this.checked = true
+    const state = this.state()
+    this.notify?.(state)
+    return state
   }
 
   async download(): Promise<AppUpdateState> {
-    if (this.busy) throw new Error('正在处理更新，请稍候')
+    if (this.checking || this.downloadProgress !== null) throw new Error('正在处理更新，请稍候')
     if (!this.candidate) throw new Error('请先检查更新')
     if (this.ready) return this.state()
-    this.busy = true
     this.downloadProgress = 0
     let downloading = true
     try {
@@ -131,14 +150,13 @@ export class AppUpdateService {
     } finally {
       downloading = false
       this.downloadProgress = null
-      this.busy = false
       this.notify?.(this.state())
     }
     return this.state()
   }
 
   apply(): void {
-    if (this.busy || !this.ready || !this.candidate) throw new Error('请先下载并校验更新包')
+    if (!this.ready || !this.candidate) throw new Error('请先下载并校验更新包')
     this.candidate.manager.waitExitThenApplyUpdate(this.candidate.update, false, true)
     this.candidate = null
     this.ready = false

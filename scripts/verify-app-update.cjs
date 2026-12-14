@@ -5,10 +5,11 @@ const yaml = require('yaml')
 require('./register-typescript.cjs')
 let installed = true, portable = false, copying, copyError = false, applied = 0, requests = 0, downloads = 0
 let status = 200, networkError = false, headers = new Headers(), responseError, metadata, checkSource, downloadSource
-let reportProgress
+let reportProgress, selectedUpdate
+const { appVersion } = require('../package.json')
 let candidate = release('0.0.999')
 function release(version) {
-  return { TargetFullRelease: { PackageId: 'com.qings.app', Version: version,
+  return { TargetFullRelease: { PackageId: 'com.qings.app', Type: 'Full', Version: version,
     FileName: `com.qings.app-${version}-full.nupkg`, SHA256: 'a'.repeat(64), Size: 100 }, DeltasToTarget: [], IsDowngrade: false }
 }
 function validMetadata() {
@@ -37,16 +38,22 @@ try {
         constructor(source, options) { if (!installed) throw new Error('Not installed'); this.source = source; this.options = options }
         isPortable() { return portable }
         getAppId() { return 'com.qings.app' }
-        async checkForUpdatesAsync() { checkSource = this.source.url; assert.equal(this.options.AllowVersionDowngrade, false); return candidate }
+        async checkForUpdatesAsync() {
+          checkSource = this.source.url
+          assert.equal(this.options.AllowVersionDowngrade, false)
+          assert.equal(this.options.MaximumDeltasBeforeFallback, 1)
+          return candidate
+        }
         async downloadUpdateAsync(update, progress) {
-          assert.equal(update, candidate)
+          assert.equal(update.TargetFullRelease, candidate.TargetFullRelease)
+          selectedUpdate = update
           downloads++
           downloadSource = this.source.url
           reportProgress = progress
           await copying
           if (copyError) throw new Error('checksum mismatch')
         }
-        waitExitThenApplyUpdate(update, silent, restart) { assert.equal(update, candidate); assert.equal(silent, false); assert.equal(restart, true); applied++ }
+        waitExitThenApplyUpdate(update, silent, restart) { assert.equal(update, selectedUpdate); assert.equal(silent, false); assert.equal(restart, true); applied++ }
       },
     }
     return originalLoad.call(this, request, ...args)
@@ -89,10 +96,16 @@ async function main() {
   validMetadata(); metadata.assets = []
   await assert.rejects(service.check(), /清单/)
   validMetadata(); installed = false
-  await assert.rejects(service.check(), /已安装/)
+  await assert.rejects(new AppUpdateService('https://github.com/example/qings').check(), /已安装/)
   installed = true; portable = true
-  await assert.rejects(service.check(), /已安装/)
+  await assert.rejects(new AppUpdateService('https://github.com/example/qings').check(), /已安装/)
   portable = false
+  metadata.tag_name = 'v' + appVersion
+  const before = requests
+  const checks = await Promise.all([service.check(), service.check()])
+  assert.equal(requests, before + 1, 'Overlapping checks should share the same request')
+  assert.equal(checks[0].availableVersion, null)
+  assert.equal(checkSource, undefined, 'Already up-to-date installations must skip the manifest transfer')
   for (const mutation of [
     update => { update.IsDowngrade = true },
     update => { update.TargetFullRelease.PackageId = 'another.app' },
@@ -110,6 +123,22 @@ async function main() {
   candidate = null
   assert.equal((await service.check()).availableVersion, null, 'Already-installed/older latest must not downgrade')
   candidate = savedCandidate
+  for (const scenario of ['valid', 'skipped', 'missing', 'bad-hash', 'too-large', 'wrong-base']) {
+    const base = scenario === 'skipped' ? '0.0.1' : appVersion
+    const delta = { ...candidate.TargetFullRelease, Type: 'Delta', Size: scenario === 'too-large' ? 100 : 25,
+      FileName: `com.qings.app-0.0.999-from-${base}-delta.nupkg` }
+    if (scenario === 'bad-hash') delta.SHA256 = 'invalid'
+    candidate.BaseRelease = release(scenario === 'wrong-base' ? '0.0.1' : appVersion).TargetFullRelease
+    candidate.DeltasToTarget = [delta]
+    validMetadata()
+    if (scenario !== 'missing') metadata.assets.push({ name: delta.FileName })
+    await service.check()
+    await service.download()
+    assert.deepEqual(selectedUpdate.DeltasToTarget, scenario === 'valid' ? [delta] : [], scenario)
+    if (scenario !== 'valid') assert.equal(selectedUpdate.BaseRelease, undefined)
+  }
+  candidate = release('0.0.999')
+  validMetadata()
   await service.check()
   assert.equal(checkSource, 'https://github.com/example/qings/releases/download/v0.0.999/')
   assert.equal(service.state().readyVersion, null)
@@ -150,7 +179,7 @@ async function main() {
   const versions = []
   const schedule = updateService => {
     try {
-      global.setTimeout = (callback, delay) => { timers.push(callback); assert.equal(delay, 30000); return { unref() {} } }
+      global.setTimeout = (callback, delay) => { timers.push(callback); assert.equal(delay, 3000); return { unref() {} } }
       updateService.scheduleStartupCheck(state => versions.push(state.availableVersion))
       updateService.scheduleStartupCheck(state => versions.push(state.availableVersion))
     } finally { global.setTimeout = originalTimeout }

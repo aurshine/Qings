@@ -176,11 +176,7 @@ function App() {
         </div>
 
         <div className="app-rail-group">
-          <AppUpdateButton onOpen={() => {
-            setSettingsSectionId('about');
-            setShowAppSettings(true);
-            setIsSidebarOpen(!window.matchMedia('(max-width: 950px)').matches);
-          }} />
+          <AppUpdateButton />
           <IconButton label="设置" {...railButtonProps('settings')}>
             <Settings size={19} /><span>设置</span>
           </IconButton>

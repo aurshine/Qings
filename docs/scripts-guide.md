@@ -46,7 +46,7 @@
 | 提示装配、工具目录、子 Agent | `verify:system-messages`、`verify:pi-conversation`、`verify:pi-schemas`、`verify:tool-descriptions`、`verify:pi-subagents`。子任务验证使用本地回环服务核对请求、工具授权、模型回退、报告归属、全部失败、用量和停止。检查主会话请求可用 `export:system-prompt`，评估 Skill 选用可用 `evaluate:skill-routing`。 |
 | Agent 资源读取与搜索 | `verify:vfs` 覆盖目录路径的末尾斜杠、目录正文、虚拟地址、分页和授权范围。工具说明和回执使用 `verify:tool-descriptions`、`verify:tool-result-projections`。 |
 | 工具结果、停止边界、本轮文件差异及撤回 | `verify:tool-lifecycle`、`verify:tool-runtime-boundary`、`verify:tool-result-projections`、`verify:pi-subagents`、`verify:tool-output-ui`、`verify:manuscript-diff-ui`、`verify:vfs`。对照检查覆盖跨轮选稿、中文段内恢复、过期差异和独立撤销。撤回检查涵盖确认、冲突反馈、目录声明、未保存草稿、批量提交失败和状态持久化。 |
-| 后台检查与侧栏更新入口 | `verify:app-update`、`verify:app-update-ui`、`verify:vfs-ui`。检查版本状态推送、按钮显隐、写作焦点保留和跳转到更新页面。 |
+| 后台检查与侧栏更新入口 | `verify:app-update`、`verify:app-update-ui`、`verify:vfs-ui`。检查同版本跳过清单、并发检查合并、差分选择与回退、侧栏原地下载、环形进度、写作焦点和重启入口。 |
 | Windows 打包、更新与发布 | `verify:windows-installer`、`verify:app-update`、`verify:app-update-ui`、`verify:installer-paths`、`verify:github-release`、`verify:packaged-dependencies`、`verify:fuses`、`verify:branding`、`verify:velopack-engine` |
 
 - **架构改动**运行 `verify:module-boundaries`、`verify:source-reachability`、`verify:current-protocols` 和 `verify:trusted-ipc`，分别检查模块依赖、源码入口可达性、当前协议与可信 IPC。
@@ -71,9 +71,9 @@
 | `npm run verify:fuses` | 检查 `dist/win-unpacked/Qings.exe` 中的 Electron fuse 状态，需要先打包。 |
 | `npm run verify:windows-installer` | 在 Windows 上检查安装器构建与完整性。 |
 | `npm run verify:installer-paths` | 在 Windows 上运行安装目录界面探针，截图写入 `out/verification/installer-paths-*/`。传入 `-- --artifact <安装器路径>` 可追加对生成的安装器的验证。 |
-| `npm run verify:velopack-engine` | 在 Windows 上使用 Velopack 构建测试包，验证安装、更新和卸载流程。 |
-| `npm run verify:github-release` | 使用测试数据验证发布配置、产物校验和发布顺序。 |
-| `npm run release:github` | 正式发布入口。`-- --preflight` 只校验发布配置，`-- --check` 还校验本地产物。正式发布由带 GitHub 写入令牌的 [发布工作流](../.github/workflows/release.yml) 执行。 |
+| `npm run verify:velopack-engine` | 在 Windows 上使用 Velopack 构建测试包，验证安装、差分下载与应用、损坏差分回退、损坏完整包拒绝和卸载流程。 |
+| `npm run verify:github-release` | 使用测试数据验证发布配置、差分基线、完整包与差分包校验和发布顺序。 |
+| `npm run release:github` | 正式发布入口。`-- --preflight` 只校验发布配置。构建完整包之后，`-- --prepare-delta` 从上一版公开发布生成差分并更新本地产物清单，`-- --check` 校验本地产物。这三个选项都不会发布。正式发布由带 GitHub 写入令牌的 [发布工作流](../.github/workflows/release.yml) 执行。 |
 
 安装器、更新产物和发布机制见 [打包设计](packaging-design.md)。
 

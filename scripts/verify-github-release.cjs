@@ -3,7 +3,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const crypto = require('node:crypto')
 const yaml = require('yaml')
-const { releaseConfiguration, releaseFiles, latestPublishedVersion, publishRelease } = require('./github-release.cjs')
+const { releaseConfiguration, releaseFiles, latestPublishedVersion, prepareDelta, publishRelease } = require('./github-release.cjs')
 const { shouldPublishVersion } = require('./release-version.cjs')
 const { parseGithubRepository } = require('../src/shared/github-repository.ts')
 
@@ -55,6 +55,24 @@ assert.throws(() => publishRelease(configuration, files, before, null, args => {
   if (args[1] === 'upload') throw new Error('upload failed')
 }), /upload failed/)
 assert.equal(failedCommands.length, 2, 'Failed uploads must never publish a partial release')
+const deltaBytes = Buffer.from('patch')
+const delta = { ...feed.Assets[0], Type: 'Delta', FileName: `com.qings.app-${pkg.appVersion}-from-0.0.1-delta.nupkg`,
+  Size: deltaBytes.length, SHA256: crypto.hash('sha256', deltaBytes) }
+const writeFeed = (...extras) => fs.writeFileSync(path.join(directory, 'releases.win.json'), JSON.stringify({ Assets: [...feed.Assets, ...extras] }))
+fs.writeFileSync(path.join(directory, delta.FileName), deltaBytes)
+writeFeed(delta)
+assert.deepEqual(releaseFiles(directory, pkg.appVersion, 'com.qings.app').map(value => path.basename(value)),
+  [`Qings-${pkg.appVersion}-Setup.exe`, file, delta.FileName, 'releases.win.json', 'assets.win.json', 'README.txt'])
+writeFeed(delta, delta)
+assert.throws(() => releaseFiles(directory, pkg.appVersion, 'com.qings.app'), /one delta/)
+for (const invalid of [{ FileName: '../outside.nupkg' }, { Version: '1.0.0' }, { PackageId: 'wrong.id' },
+  { FileName: `com.qings.app-${pkg.appVersion}-from-${pkg.appVersion}-delta.nupkg` }, { Size: bytes.length }]) {
+  writeFeed({ ...delta, ...invalid })
+  assert.throws(() => releaseFiles(directory, pkg.appVersion, 'com.qings.app'), /Invalid delta/)
+}
+writeFeed({ ...delta, SHA256: '0'.repeat(64) })
+assert.throws(() => releaseFiles(directory, pkg.appVersion, 'com.qings.app'), /SHA256/)
+writeFeed()
 fs.writeFileSync(path.join(directory, file), 'corruption')
 assert.throws(() => releaseFiles(directory, pkg.appVersion, 'com.qings.app'), /SHA256/)
 const workflow = yaml.parse(fs.readFileSync('.github/workflows/release.yml', 'utf8'))
@@ -67,6 +85,9 @@ assert.equal(workflow.jobs.release.if, "needs.version.outputs.publish == 'true'"
 assert.equal(workflow.jobs.release.permissions.contents, 'write')
 assert.equal(workflow.permissions.contents, 'read')
 assert(workflow.jobs.release.steps.some(step => step.run === 'npm run dist:win'))
+const steps = workflow.jobs.release.steps.map(step => step.run)
+const prepare = steps.indexOf('node scripts/github-release.cjs --prepare-delta')
+assert(prepare > steps.indexOf('npm run dist:win') && prepare < steps.indexOf('node scripts/github-release.cjs --check'))
 assert.equal(workflow.jobs.release.steps.at(-1).run, 'npm run release:github')
 assert.equal(workflow.jobs.release.steps.at(-1).env.GH_TOKEN, '${{ github.token }}')
 
@@ -78,6 +99,18 @@ async function verifyLatestLookup() {
   }), null)
   assert.equal(await latestPublishedVersion(configuration.repo, async () => Response.json({ tag_name: 'v0.0.10' })), '0.0.10')
   await assert.rejects(latestPublishedVersion(configuration.repo, async () => new Response(null, { status: 403 })), /HTTP 403/)
+  for (const response of [new Response(null, { status: 404 }), Response.json({ tag_name: 'v' + pkg.appVersion })]) {
+    await prepareDelta(configuration, directory, 'com.qings.app', async url => {
+      assert.equal(url, expectedUrl)
+      return response
+    })
+  }
+  await assert.rejects(prepareDelta(configuration, directory, 'com.qings.app', async url => {
+    if (url === expectedUrl) return Response.json({ tag_name: 'v0.0.1' })
+    if (url.endsWith('releases.win.json')) return Response.json({ Assets: [{ ...feed.Assets[0], Version: '0.0.1', FileName: 'com.qings.app-0.0.1-full.nupkg' }] })
+    assert.equal(url, 'https://github.com/example/qings/releases/download/v0.0.1/com.qings.app-0.0.1-full.nupkg')
+    return new Response('tampered')
+  }), /SHA256/)
   console.log('Verified push-version detection, GitHub release selection, repository guards, asset hashes and draft/upload/publish ordering.')
 }
 

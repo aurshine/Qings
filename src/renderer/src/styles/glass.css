@@ -44,6 +44,14 @@
   line-height: 1.1;
 }
 .app-rail-button > svg { width: 19px; height: 19px; stroke-width: 1.65; }
+.app-update-action, .app-update-progress { color: var(--aw-active-fg); }
+.app-update-progress {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+}
+.app-update-progress > svg { width: 22px; height: 22px; stroke-width: 2.2; }
 .app-rail-button[aria-current='page'] {
   color: var(--aw-active-fg);
   background: var(--aw-active-bg);

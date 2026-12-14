@@ -19,6 +19,7 @@ async function main() {
   fs.writeFileSync(path.join(profile, 'last-project.json'), JSON.stringify({ path: project }))
   let mountedRef
   let closeSender
+  let updateDownloads = 0
   let rejectBundledSkillUpdate = false
   let rejectSidebarSearch = false
   let sidebarSearches = 0
@@ -28,6 +29,12 @@ async function main() {
     getPath: () => profile, getAppPath: () => process.cwd(),
     handle(channel, handler) {
       ipcMain.handle(channel, async (event, ...args) => {
+        if (channel === 'app:downloadUpdate') {
+          updateDownloads++
+          const progress = { ...update, downloadProgress: 37 }
+          event.sender.send('app:updateStateChanged', progress)
+          return progress
+        }
         if (channel === 'fs:getDirectoryTree' && args[1] === '/fiction') fictionTreeReads++
         if (channel === 'manuscript:statistics' && failNextCount) {
           failNextCount = false
@@ -182,16 +189,32 @@ async function main() {
   await assertCompanionUnfocused()
   await screenshot('writing-start.png')
   const updateButton = "document.querySelector('.app-rail [aria-label=更新]')"
+  const captureUpdate = async name => {
+    await run('new Promise(resolve => setTimeout(resolve, 220))')
+    const bounds = await run(`(() => {
+      const button = document.querySelector('.app-rail-group:last-child > :first-child')
+      const { x, y, width, height } = button.getBoundingClientRect()
+      return { x: Math.round(x) - 6, y: Math.round(y) - 6, width: width + 12, height: height + 12 }
+    })()`)
+    fs.writeFileSync(path.join(output, 'app-update-rail-' + name + '.png'), (await window.webContents.capturePage(bounds)).toPNG())
+  }
   assert.equal(await run(updateButton), null)
   const update = { supported: true, checked: true, availableVersion: '0.0.999', readyVersion: null, downloadProgress: null }
   window.webContents.send('app:updateStateChanged', update)
   await until(`${updateButton}?.nextElementSibling?.getAttribute('aria-label') === '设置'`)
   assert.equal(await run('document.querySelector("aside[role=status], [role=dialog], [role=alert]")'), null, 'A new version should only add the rail button')
+  await captureUpdate('available')
   await run(updateButton + '.click()')
-  await until('Boolean(document.querySelector("[data-testid=app-update-panel]"))')
+  await until('document.querySelector(".app-rail [role=progressbar]")?.ariaValueNow === "37"')
+  assert.equal(updateDownloads, 1)
+  assert.equal(await run('document.querySelector("[data-testid=app-update-panel]")'), null)
+  assert.equal(await run(button('文稿') + '.ariaCurrent'), 'page')
+  await captureUpdate('progress')
+  window.webContents.send('app:updateStateChanged', { ...update, readyVersion: update.availableVersion })
+  await until('Boolean(document.querySelector(".app-rail [aria-label=保存并重启更新]"))')
+  await captureUpdate('ready')
   window.webContents.send('app:updateStateChanged', { ...update, availableVersion: null })
-  await until('!' + updateButton)
-  await run(button('文稿') + '.click()')
+  await until('document.querySelector(".app-rail-group:last-child").childElementCount === 1')
   await until(`${button('文稿')}.ariaExpanded === "true"`)
   await run(`${button('新建正文')}.click()`)
   await until("document.activeElement.getAttribute('aria-label') === '新建文件'")

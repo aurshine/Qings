@@ -1,11 +1,14 @@
 const fs = require('node:fs')
 const path = require('node:path')
+const { hash } = require('node:crypto')
 const { spawnSync } = require('node:child_process')
 const yaml = require('yaml')
 const { default: finalize } = require('./finalize-windows-installer.cjs')
 const { buildInstaller, buildUninstaller } = require('./build-windows-installer.cjs')
 const { resolvePackagingTools } = require('./packaging-tools.cjs')
 const { versionParts } = require('./release-version.cjs')
+require('./register-typescript.cjs')
+const { deltaPackageName } = require('../src/shared/app-update.ts')
 
 const root = path.resolve(__dirname, '..')
 function run(command, args) {
@@ -25,6 +28,28 @@ function packageArguments(configuration, version, directory, outputDirectory) {
     '--packTitle', configuration.productName, '--mainExe', `${configuration.productName}.exe`,
     '--packDir', directory, '--outputDir', outputDirectory, '--runtime', 'win-x64',
     '--channel', 'win', '--delta', 'None', '--noPortable', '--splashImage', path.join(root, configuration.icon)]
+}
+
+// Generate separately so the pinned feed never includes the previous full package.
+function addDeltaPackage(directory, full, baseVersion, baseFile) {
+  const { dotnet, prefix } = resolvePackagingTools(root)
+  const name = deltaPackageName(full.PackageId, full.Version, baseVersion)
+  const output = path.join(directory, name)
+  if (fs.existsSync(output)) throw new Error('Delta package already exists.')
+  run(dotnet, [...prefix, 'delta', 'generate', '--base', baseFile, '--new', path.join(directory, full.FileName), '--output', output])
+  const data = fs.readFileSync(output)
+  if (data.length >= full.Size) {
+    fs.unlinkSync(output)
+    console.log('Delta is no smaller than the full package. Keeping the full package only.')
+    return
+  }
+  const delta = { PackageId: full.PackageId, Version: full.Version, Type: 'Delta', FileName: name,
+    Size: data.length, SHA1: hash('sha1', data).toUpperCase(), SHA256: hash('sha256', data).toUpperCase() }
+  const assetsFile = path.join(directory, 'assets.win.json')
+  const assets = JSON.parse(fs.readFileSync(assetsFile, 'utf8'))
+  assets.push({ RelativeFileName: name, Type: 'Delta' })
+  fs.writeFileSync(assetsFile, JSON.stringify(assets) + '\n')
+  fs.writeFileSync(path.join(directory, 'releases.win.json'), JSON.stringify({ Assets: [full, delta] }) + '\n')
 }
 
 async function main() {
@@ -65,11 +90,11 @@ async function main() {
   fs.writeFileSync(path.join(outputDirectory, 'README.txt'),
     `Qings ${version}\r\n\r\n首次安装：保存文稿并关闭 Qings，运行本目录中的 Setup.exe 安装包，可浏览或输入安装位置。已有安装会自动沿用原目录。\r\n` +
     '旧 NSIS 版需先卸载旧程序，再安装新版；请保留独立的项目目录及用户数据。\r\n\r\n' +
-    '新版升级：Qings 启动后会检查一次 GitHub 最新发布。在设置 → 关于 → 应用更新中也可手动检查、下载，准备完成后选择“保存并重启更新”。\r\n' +
+    '新版升级：发现新版后，点击侧栏“更新”开始下载，准备完成后点击“重启”保存文稿并更新。也可在设置 → 关于 → 应用更新中手动检查。\r\n' +
     '仓库尚未配置或不存在时显示暂无新版本。安装包内不包含 GitHub 访问凭据。\r\n\r\n' +
     '卸载：保存文稿并关闭 Qings，然后运行安装根目录中的“Uninstall-Qings.exe”，或使用 Windows 已安装的应用。独立项目目录和用户设置保留。\r\n', 'utf8')
   console.log(`Windows release ready: ${outputDirectory}`)
 }
 
-module.exports = { packageArguments }
+module.exports = { packageArguments, addDeltaPackage }
 if (require.main === module) main().catch(error => { console.error(error); process.exitCode = 1 })
