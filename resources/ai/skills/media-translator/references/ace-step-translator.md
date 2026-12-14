@@ -1,6 +1,6 @@
-# ACE-Step 1.5 纯音乐转译
+# ACE-Step 1.5 动漫与轻小说器乐转译
 
-把充分设计的器乐方案转为本地 ACE-Step 1.5 输入，只适配表达、字段和已知节点。
+把已定的动画配乐、轻小说印象曲等器乐方案转为本地 ACE-Step 1.5 输入，只适配表达、字段和已知节点。
 
 ## 输入验收与保真
 
@@ -22,25 +22,45 @@
 
 ACE-Step 1.5 的 Caption 描述总体声音属性，Lyrics 承载曲式与时间发展。将已定风格、音色、奏法、质感与制作空间写入 Caption；在原生 ComfyUI 节点中对应 `tags`。可用完整短段或逗号短语，不把 `tags` 误解为只能填写枚举标签。段落发展用 Lyrics 的简短结构标签配合，不把视频 Shot 时间戳当作 ACE-Step 逐秒控制语法。
 
-用明确器乐身份和无人声要求，例如 `instrumental soundtrack, no vocals or spoken words`；需要明确排除合唱、哼唱或人声采样时再写具体约束。不把重复禁用词视为纯音乐保证。若上游用合成器、泛音等器乐实现空灵质感，准确保留这些音色；只有“空灵”时不能在此自选配器。
+按上游信息选择最能区分这首曲子的维度。先交代器乐身份、曲风和情绪，再把主奏与伴奏各自的奏法、音色和空间讲清。已有年代、录音质感、律动或收尾要求时一并保留，例如 `muted strings` 表达弱音弦乐，`dry, close-miked piano` 表达近距离收音、混响少的钢琴。只有“空灵”时不自选配器。
 
-节奏、调性、时长已有参数时与描述一致，避免重复造成不同数值；特殊调式意图可写入描述，不能直接当作节点不支持的枚举。整体发展放在描述中，精确事件击点另留后期说明，不能承诺文字会逐秒执行。
+可写 `instrumental soundtrack, no vocals or spoken words`，需要明确排除合唱、哼唱或人声采样时再写具体约束。重复禁用词不能保证无人声。节奏、调性、时长与参数保持一致，特殊调式意图写入描述，不伪造节点枚举。
+
+**处理混合风格**：上游已定为同时融合时，分别说明谁承载旋律、谁提供律动。已定为先后变化时，说清进入、叠加、退出和接替，避免只并列风格名。例如动画追逐段已定“克制的室内弦乐开场，电子脉冲在下方渐入，弦乐退去，电子节奏接管”，可写：
+
+```text
+Restrained chamber strings open this anime chase cue. An electronic pulse gradually enters beneath them. The strings recede as the electronic rhythm takes over.
+```
+
+转换顺序未定时不擅自安排。精确事件击点另留后期说明。封装若启用自动扩写，检查改写后是否改变配器、进入次序或元数据。
 
 ## Lyrics 与结构引导
 
-器乐方案的 Lyrics 默认填写 `[Instrumental]`。确需引导段落且实际封装支持时，可按已定曲式附简短英文方括号标签；标签仅作软引导，精确时间另留后期说明。复杂的音色、和声和质感描述留在 Tags，结构标签不与其冲突。例如：
+器乐的 Lyrics 默认只填 `[Instrumental]`。实际封装支持且需要引导发展时，按已定曲式加简短英文方括号标签。每段只突出最重要的变化，避免说明过长被唱出。复杂和声、音色与制作空间留在 Tags。逐段对照 Tags 的乐器、能量与收尾，不能互相冲突。标签为软引导，不写秒数，不在标签外加入歌词、对白、环境音或拟声词。
+
+### 完整器乐示例
+
+假设 BGM-03 是动画片尾过场配乐，已定 48 秒、92 BPM、G 大调、4/4 拍。开头拨奏大提琴独奏，中段单簧管在拨奏上接入主旋律，结尾大提琴退出，单簧管独自延长末音并自然衰减。无人声。以下为原生节点输入，段落名和配器只适用于本例。
+
+**Tags**
+
+```text
+Instrumental chamber score for an anime closing sequence, no vocals or spoken words. Solo pizzicato cello opens the piece. A clarinet enters with the main melody over the continuing plucked cello. The cello drops out, leaving the clarinet alone to sustain the final note and let it decay naturally.
+```
+
+**Lyrics**
 
 ```text
 [Instrumental]
 
-[Intro - sparse texture]
+[Intro - pizzicato cello]
 
-[Development - theme emerges]
+[Instrumental - clarinet enters]
 
-[Outro - unresolved]
+[Outro - clarinet alone]
 ```
 
-按蓝图选标签，不把示例段落固定套在每首曲子。此纯音乐约定不在标签外加入歌词、台词或拟声词；不要把环境音/对白塞入音乐字段。用户只需简洁输入时保留单一 `[Instrumental]` 即可。
+块外设置为 `duration=48`、`EmptyAceStep1.5LatentAudio.seconds=48`、`bpm=92`、`keyscale="G major"`、`timesignature="4"`、`language="unknown"`。
 
 ## ComfyUI 参数适配
 

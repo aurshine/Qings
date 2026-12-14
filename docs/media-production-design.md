@@ -2,12 +2,14 @@
 
 ## 交付边界
 
+两套 Skill 共同服务日式二维动画、轻小说插画、配套漫画和作品音乐。设计层按阅读位置和制作用途选择画法与演出，转译层保留已定的视觉和听觉特征。示例中的配色、构图、运镜和配器只属于对应作品。
+
 | 入口 | 输入与输出 |
 | --- | --- |
 | `resources/ai/skills/media-design/SKILL.md` | 根据故事、人物和制作范围形成图片、分镜、音乐与制作交接。交付已定画面、表演动作、时序、准确文本和素材职责 |
 | `resources/ai/skills/media-translator/SKILL.md` | 接收已定方案、目标模型、稳定素材编号及实际输入顺序，交付目标模型的文本输入块及设置说明 |
 
-设计入口按任务读取 `media-design/references/`。故事与表演、视觉审美、角色场景、图片设计、视频导演、音乐与制片交接各有明确归属。角色设定、独立图片和独立音乐可按对应主题完成。音频主题为音乐与 BGM，视频导演负责镜头内对白表演和声音时机。当前系统交付文本，方案、实际素材检查与成片或音频验收各有自己的状态证据。
+设计入口按任务读取 `media-design/references/`。轻小说封面、卷首彩插、黑白内页和漫画分格分别核对版面与读图顺序。角色设定和场景美术提供跨图复用的造型与光色依据。动画分镜负责画面布局、关键姿势、对白和声音时机。音乐可独立设计，也可按片段交接主题、变奏与进退点。系统交付文本，方案、实际素材检查与成品验收分别报告。
 
 ## 完整视频工程
 
@@ -36,6 +38,6 @@
 
 ## 验证与依据
 
-`verify:skills`、`verify:pi-skills` 和 `verify:pi-subagents` 覆盖资源加载、委派输入和只读授权。文本验收检查上游信息、时序、准确文本和引用绑定，视觉、听觉与连续性验收需要实际生成的媒体。
+[脚本指南](scripts-guide.md#按改动选择验证)列出资源加载、委派与模型评测入口。[Skill 产物评分准则](../scripts/fixtures/skill-routing/rubric.md)覆盖版面与阅读边界、动画节奏、音乐设计、准确文本和模型输入绑定。视觉、听觉与连续性验收需要实际媒体。
 
-设计借鉴公开分镜流程中的参考职责、图像编辑的修改范围和动画预演的节奏核对。具体模型的格式定义随转译资料维护。 [Baoyu 分镜模板](https://github.com/JimLiu/baoyu-skills/blob/main/skills/baoyu-comic/references/storyboard-template.md) · [OpenAI 图像编辑示例](https://github.com/openai/skills/blob/main/skills/.system/imagegen/references/sample-prompts.md) · [Toon Boom 动画流程](https://helpcentre.toonboom.com/hc/en-ca/articles/57086503432083-About-2D-Animation-workflow-steps)
+画面布局、原画和色彩分工参考[东映动画制作流程](https://recruit.toei-anim.co.jp/recruit_grad/production/)与[动画美术监督平良亜梨沙访谈](https://otonari-anime.com/special/interview03.html)。不同书页的画法、漫画阅读顺序和配乐复用分别参考[轻小说插画师鵜飼沙樹访谈](https://ln-news.com/articles/109643)、[小学馆漫画讲座](https://shincomi.shogakukan.co.jp/training/006.html)与[作曲家林ゆうき访谈](https://cinema.u-cs.jp/interview/aiff2024_miburo_hayashi/)。具体模型格式随转译资料维护。

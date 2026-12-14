@@ -19,11 +19,11 @@ H3 另支持 T2VA、L2VA；本项目先图后视频路线不因模型支持它�
 | Ref2VA 已定画面及辅助参考 | 定义每镜首帧/关键画面职责，辅助身份、动作或音色的作用范围 | 只上传角色图再用文字设计场景，或把普通参考当成强制帧约束 |
 | 对白与声画同步 | 给发声者稳定 ID，逐字台词附语言标签，声音与动作同镜组织 | 把对白放进环境声字段，或用景物描述代替发声时机 |
 
-H3 主时间线用连续的可见状态表达已定动作，例如上游已定握杯、提杯、停杯时，连写“手指握住杯柄，杯底离开桌面，杯子停在胸前”。只有“她很犹豫”时不能自行补伸手、停顿或收回，交回设计层确定。摄影机与人物运动分开陈述，保留原定切镜；多个运镜指令冲突时指出冲突，不自行选择。
+H3 主时间线用连续的可见状态表达已定动作，例如上游已定握杯、提杯、停杯时，连写“手指握住杯柄，杯底离开桌面，杯子停在胸前”。只有“她很犹豫”时不能自行补伸手、停顿或收回，交回设计层确定。分开写画框移动与角色作画。保留已定的静止、局部作画、变形与恢复点，不给止画擅加眨眼、风或背景漂移。作画拍数留在块外，提示内表达哪些姿势保持、哪段加快、何时停稳，保留原定切镜；多个运镜指令冲突时指出冲突，不自行选择。
 
 蓝图中的重要语气和小动作保留进对应镜头：说话对象、语速/音量/重音/气息、停顿时机，以及目线、手别、接触和动作停止点。声音/表演说明位于 `<d>` 外，里面只放语言与准确台词，不能为表现迟疑改词或加省略号；人物理解用来支持这些决定，不直接写成模型看不见的长心理报告。需要后期配音时把同样的表演交接保留在块外制作备注，不能承诺视频模型准确执行所有声音细节。
 
-短片容纳多少动作取决于复杂度、台词和停顿，没有统一镜头数配额。先检查是否有足够时间让动作和反应被看懂；关键帧差异过大、长对白挤占反应或短时多次换场时，向设计层报告拆分或简化的选项，转译任务保留原设计，不能擅自删台词或加速。严格片长按实际节点的有效帧数与输出帧率核对，未知设置列为待确认，不编造通用帧网格。
+先按动作、台词、停顿和反应判断时间是否够用，不设镜头数配额。关键帧差异过大、长对白挤占反应或短时多次换场时，向设计层报告拆分或简化的选项，不擅自删台词或加速。
 
 默认 ComfyUI 单条件工作流优先描述需要发生的结果，例如闭唇、空白招牌、固定机位；不要堆“no speech/no text”等负面词，也不假设存在未提供的负面条件输入槽。静音须明确两个声场字段并查看实际音轨；文字约束不能替代轨道静音处理。稳定参考和明确时序可以减少歧义，不能代替生成后的身份、接触、口型与声音检查。
 
@@ -41,7 +41,9 @@ H3 基础范围为 4–15 秒。FL2VA 族接受 0–2 张关键帧；Ref2VA 参�
 
 ## 素材、时间和连续性
 
-保留项目 Scene / Shot / Video 编号；每次生成内部从 `[Shot 1]` 重新编号。项目绝对时间转成本片段时间只减一次偏移，切点严格递增且小于有效时长，最后一镜保有正时长。时长要容纳动作、停顿、准确台词与反应；不能用加速或截断掩盖超载。编组调整交回设计层，转译只报告冲突。
+保留项目 Scene / Shot / Video 编号，每次生成内部从 `[Shot 1]` 重新编号。项目绝对时间转成本片段时间只减一次偏移，切点严格递增且小于有效时长，最后一镜保有正时长。
+
+**时长核算**：区分设计片长、节点有效时长和交付剪辑长度。只有确认原生 ComfyUI H3 节点采用 24 fps、`17k+5` 帧网格时，才把输入的 `length` 向上对齐到首个合法帧数，再除以 24。例如 8 秒正好 192 帧，10 秒请求 240 帧会到 243 帧，实际 10.125 秒。对齐句按有效时长填写，切点保留毫秒。若剪去余量会丢掉锁定的尾帧、对白或动作，先报冲突交制片判断，不自动延长、截断或变速。其他节点按实际帧数与输出帧率核对，未知时标待确认。
 
 当前输入的 Picture / Video / Audio 各自按实际连接顺序从 1 编号，不沿用项目 Video 编号。历史视频提取的帧是 Picture，不是未上传的 `<Video 1>`。列素材 ID、来源、用途、输入顺序和状态；待制作、待前序生成和待提取素材列为生产依赖，所需画面尚未实收核验时，只交图片制作提示或选帧条件，不交视频执行块。未收到媒体不编造外观或听辨结果。
 
@@ -76,19 +78,30 @@ I2VA 从首帧状态发展；FL2VA 写两帧间必要的可见动作路径与逐
 
 ## 各模式共用的镜头和声音规则
 
-首镜 `[Shot 1]` 无起始时间；后续写 `[Shot 2] At 00:03.500, the camera cuts to...`，替换为实际切点。第一镜开头建立画风和构图；各镜写可观察的主体位置、动作变化、摄影机、声音和结束状态，不写成剧情摘要。
+首镜 `[Shot 1]` 无起始时间；后续写 `[Shot 2] At 00:03.500, the camera cuts to...`，替换为实际切点。第一镜开头建立画风和构图；各镜写可观察的主体位置、动作变化、运镜、声音和结束状态，不写成剧情摘要。
 
-运镜写成自然英文动作。区分 zoom 的焦距变化与 push/pull 的机位位移，pan 的摇摄与 truck 的平移；幅度/速度有表达意义时才补充。固定镜头不擅增环绕、推拉或转场。
+运镜写成自然英文动作，按需注明幅度、速度和结束构图。区分 zoom 的焦距变化与 push/pull 的机位位移，pan 的水平摇摄与 truck 的水平平移，tilt 的上下摇摄与 pedestal 的整机升降。固定镜头不擅增环绕、推拉或转场。
 
-只有实际说话、演唱或画外发声者使用 `(S1)`、`(S2)`，按本 Video 首次发声顺序分配并跨镜保持；同步群声可用 `(S1,S2)`。可见 Subject 与说话者是不同编号体系。身份、动作、语气位于 `<d>` 外，内只放语言与逐字文本，例如 `<d>[Chinese] 别回头。</d>`；画面文字用英文双引号包住原文。锁定字词与标点不改写。
+只给实际说话、演唱或画外发声者分配 `(S1)`、`(S2)`，按本 Video 首次发声顺序编号，跨镜保持。已编号者同步群声可用 `(S1,S2)`。首次发声时用已定的画内/画外位置、声线、语速或口音识别发声者。把说话动作与可见事件关联，避免仅凭时间指认人物。身份、动作、语气、口音放在 `<d>` 外，内只放语言与逐字文本，例如 `<d>[Chinese] 别回头。</d>`。画面文字用英文双引号包住原文，锁定字词与标点不改写。
 
-画外音使用 `says in an off-screen voiceover`，每个对白块后说明对应画面人物闭唇；独立旁白不虚构对应人物。跨切镜同一句话在连接处用 `<scenetrans>` 并说明连续；只有设计明确要求片尾截断才用 `<cutoff>`。音色参考不复制源台词，未收到音频不假装听不清。
+画外音使用 `says in an off-screen voiceover`，每个对白块后说明对应画面人物闭唇。独立旁白不虚构对应人物。只有设计明确要求片尾截断才在截断处用 `<cutoff>`。音色参考不复制源台词。
 
-主时间线承载对白、演唱、画内音乐、动作同步声及时间关系。`overall_soundscape` 用连续短段概述环境、物理声和非语言人声，不重复对白/歌曲；明确全静音用 N/A。`non_diegetic_music` 只描述观众听到的配乐：实际音色、节奏、密度和动态，无配乐用 N/A；不放作曲参数或戏剧意图说明。后期 ACE-Step 铺乐时，H3 此字段可为 N/A，Cue 覆盖写在块外。
+**同一句跨切镜**：前段末尾与后段开头各放一次 `<scenetrans>`，两段都标明语言和同一说话者，并写明声音连续。不同句子正常换镜无需此标记。以下只示范已核验两镜、在 3.5 秒切至女孩近景、轻声说“如果那一天我没有离开呢？”的对白片段，省略完整模式字段：
+
+```text
+[Shot 1] The girl (S1) says softly, <d>[Chinese] 如果那一天<scenetrans></d>
+[Shot 2] At 00:03.500, the camera cuts to a close-up of her face. The girl's voice (S1) continues seamlessly across the cut, <d>[Chinese] <scenetrans>我没有离开呢？</d>
+```
+
+复核时去掉标签，拼回原句逐字比对。声音按可听位置分层：
+
+- 主时间线承载对白、演唱、画内音乐、动作同步声及其时机，包括人物听得到的收音机或手机音乐。
+- `overall_soundscape` 通常用 1–4 句英文连成一段概述环境、物理声和非语言人声，不重复对白、歌曲和画内音乐。只有明确全片静音才写 N/A。
+- `non_diegetic_music` 通常用 1–3 句英文写观众独享配乐的乐器、节奏、密度和动态，无配乐写 N/A。不放作曲参数或戏剧意图。后期 ACE-Step 铺乐时，H3 此字段可为 N/A，Cue 覆盖写在块外。
 
 ## 原创填写示例
 
-以下示例假设已收到并核验 IMG-001：二维日式动漫的车站半身画面，女孩双手握折好的伞，站台与雨景已固定。对应单镜8秒，不切镜；只让手部发生一次克制变化，其他姿态保持。
+**I2VA**：假设已收到并核验 IMG-001，二维日式动漫的车站半身画面，女孩双手握折好的伞，站台与雨景已固定。已定单镜 8 秒，固定机位。女孩闭唇不语，短暂停顿后手指轻握紧伞柄并保持，其他姿态和视线不变。雨势和雨声稳定，握紧时伞布轻响一次，无配乐。
 
 ```text
 For the target video, at 0.00 seconds into the target video, <Picture 1> (from [Shot 1]) is fully referenced.
@@ -96,6 +109,18 @@ For the target video, at 0.00 seconds into the target video, <Picture 1> (from [
 integrated_multimodal_description: [Shot 1] Preserve the 2D anime character design, linework, colors and platform composition established in <Picture 1>. The girl keeps her pose and gaze. After a brief held pause, her fingers gently tighten around the folded umbrella handle, then hold. Her face and body remain steady. The camera stays locked. Rain continues in the background at a stable intensity. She remains silent, with her lips closed. The shot ends on the held pose.
 
 overall_soundscape: Steady rain outside the platform roof and one soft rustle of umbrella fabric as her fingers tighten.
+
+non_diegetic_music: N/A
+```
+
+**FL2VA**：假设已核验首尾两张二维动漫近景，图1为右手握住桌上杯柄，图2为同一只手把杯子举到胸前。已定有效时长 8 秒，固定单镜，握稳后竖直提杯、接近胸前时减速，末帧刚好停稳。杯口水平，全片静音。
+
+```text
+How the reference pictures align with the target video — Picture 1 (from Shot 1) aligns with the 0.00-second mark of the target video; Picture 2 (from Shot 1) aligns with the 8.00-second mark of the target video.
+
+integrated_multimodal_description: [Shot 1] In the locked 2D anime close-up of Picture 1, the right hand holds the handle of the cup on the table. The grip settles. The base clears the tabletop as the hand lifts the cup vertically, keeping the rim level. The lift slows near chest height and comes to rest in the exact position of Picture 2 at the end of the shot. The entire clip is silent.
+
+overall_soundscape: N/A
 
 non_diegetic_music: N/A
 ```

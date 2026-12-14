@@ -1,6 +1,6 @@
-# YuE2：Text to Music 提示词
+# YuE2：轻小说印象曲与动画歌曲转译
 
-面向 ComfyUI **Text to Music (YuE2)** 界面，把音乐方案转为可直接填写的 Style、Lyrics、mode、ABC_planning、max_duration。沿用声音制作的设计与保真约定；完整方案直接适配，创作空白列为缺口并交回设计层。
+面向 ComfyUI **Text to Music (YuE2)** 界面，把轻小说印象曲、动画主题曲、角色歌等方案转为可直接填写的 Style、Lyrics、mode、ABC_planning、max_duration。沿用声音制作的设计与保真约定；完整方案直接适配，创作空白列为缺口并交回设计层。
 
 ## 字段范围
 
@@ -28,7 +28,7 @@
 
 `Language + Genre + Vocal Character + Tempo + Instruments + Musical Characteristics`
 
-说明主导乐器如何承载旋律、节奏如何推进、人声怎样表演，以及段落间怎样变化。例如“主歌用疏落钢琴托住近距离人声，副歌加入鼓和贝斯”比只堆“感人、电影感、杰作”更明确。多首音乐应各有身份，不默认都用钢琴、慢拍或低动态。
+说明主导乐器如何承载旋律、节奏如何推进、人声怎样表演，以及段落间怎样变化。例如“主歌用疏落钢琴托住近距离人声，副歌加入鼓和贝斯”比只堆“感人、神曲、杰作”更明确。多首音乐应各有身份，不默认都用钢琴、慢拍或低动态。
 
 语言与实际歌词一致；需要时用具体 BPM 或 slow、upbeat 等速度词。音乐指令放在 Style，不能另造独立 bpm、language、negative_prompt 字段。BPM、情绪、配器与发展均为生成引导，不是逐秒执行的时间线。
 
@@ -38,16 +38,20 @@
 
 用 `[Verse]`、`[Chorus]`、`[Bridge]`、`[Outro]` 等标签组织实际曲式；正文只放要演唱的文字。按乐句分行、按段落留空行，不把配器说明、导演指令、中文释义或设置夹进歌词。
 
-歌词创作由设计层负责；转译只保留已定歌词与曲式，缺词时交回设计层，不自行创作。保留用户锁定文字；只要求曲风调整时不改词。演唱语言变更或换词需要适应原旋律时交回设计层处理，不为押韵、音节或乐句自行改词；双语参考不替换实际演唱正文。标签不保证固定段长，增加 max_duration 也不能代替完整的歌词结构。
+歌词创作由设计层负责。缺词时交回设计层，不自行创作。仅调整曲风时保留逐字歌词与曲式，双语参考不替换实际演唱正文。标签不保证固定段长，增加 max_duration 也不能代替完整的歌词结构。
+
+**已有旋律的换词检查**：有可核对的谱或演唱参考时，逐乐句比较音节与音符分配、重音落点、长音能否落在可延展的元音上、换气位置和乐句边界。指出具体段落及冲突，交回设计层决定换词或改旋律。只有歌词时不声称已验证可唱性。
+
+**换曲风与保旋律分开处理**：例如用户要把已定歌曲改为木吉他伴奏，同时逐音保留旋律。Style 可交付新的配器描述，Lyrics 保留原文。仅选择 `melody` 仍会规划旋律，要锁定原旋律须把经核对的谱接入支持 ABC 输入的工作流。
 
 ## 示例：中文歌曲
 
-以下假定设计层已交付曲式、逐字歌词、人声、84 BPM、配器发展和时长上限；仅展示字段映射，不从“雨夜告别”自行创作歌词或编配。没有进行音频验证。
+以下假定上游已定轻小说印象曲，普通话女声，咬字清晰、温暖贴近，苦甜交织的钢琴流行曲。84 BPM，主歌克制、钢琴疏落，副歌加入圆润贝斯与稳定鼓点，转向微弱希望。末句轻弦乐铺开，人声仍靠前，钢琴短尾自然衰减。下列词句、曲式及 120 秒上限均已确认。
 
 **Style**
 
 ```text
-Mandarin Chinese, bittersweet piano pop, warm female lead vocal with clear diction, 84 BPM. Sparse piano phrases support an intimate, restrained verse. Rounded bass and steady drums enter in the chorus, lifting the music toward quiet hope. Soft strings widen the final phrase while the vocal stays close and forward. A short piano-led ending with a natural decay.
+Light novel image song in Mandarin Chinese, bittersweet piano pop, warm female lead vocal with clear diction, 84 BPM. Sparse piano phrases support an intimate, restrained verse. Rounded bass and steady drums enter in the chorus, lifting the music toward quiet hope. Soft strings widen the final phrase while the vocal stays close and forward. A short piano-led ending with a natural decay.
 ```
 
 **Lyrics**
@@ -73,8 +77,20 @@ Mandarin Chinese, bittersweet piano pop, warm female lead vocal with clear dicti
 
 ## 特殊请求才处理
 
-- **纯音乐**：Style 明确器乐身份及无人声，Lyrics 不填演唱正文。单写 `[Instrumental]` 或“no vocals”不保证无人声，也不能把 `melody` 当作器乐模式。仅靠上述界面可给出尝试方案并注明需试听；严格无人声需求还需生成并检查 ABC、将 Vocal 音符转入 Ins 后再生成。用户未要求改工作流时，先交提示及试听要求。
+- **纯音乐**：Style 明确器乐身份及无人声，Lyrics 不填演唱正文。单写 `[Instrumental]` 或“no vocals”不保证无人声，`melody` 也不代表器乐。当前界面可给尝试方案并注明需试听。严格无人声需用支持检查和修改 ABC 的流程，将 Vocal 音符移到 Ins 后再生成。采用单旋律 Ins 的转换工具时，重叠处可能舍弃原 Ins 音符。若要求两声部都保留，应标出冲突，不自行缩编。
 - **已有谱、翻唱或器乐改编**：此顶层界面没有直接的乐谱/录音输入。先说明需要扩展工作流；参考录音通常先经 SheetSage2 转谱、检查后再作为 ABC 条件。保旋律且自由伴奏用无和弦谱与 melody，保和声用 full。没有实际素材或节点信息时不虚构连接，不承诺保留原歌手或原波形。
-- **生成不符预期**：先看 Style 与 Lyrics 是否矛盾、词与曲式是否足够、规划开关与 mode 是否符合意图。短歌先区分自然结束与截断；有实际输出和错误信息后再排查运行问题，只有错误标识不能确定原因。
+
+## 长歌与截断排查
+
+原生 ComfyUI 的音乐生成预算按请求上限每秒约 25 个语义 token 估算，Style、Lyrics 和 ABC 也占用上下文。先查实际结束位置、规划结果和日志，不凭短于上限就判定失败。
+
+| 证据 | 判断与处理 |
+| --- | --- |
+| 已唱完，模型正常结束 | 核对曲式和尾音。若需要延长创作，交回设计层 |
+| `semantic reached its token budget`，没有上下文缩减 | 音乐在结束标记前耗尽预算。核对是否允许提高 `max_duration`，不擅改锁定上限 |
+| `music budget reduced` 或 `prompt leaves no room for music` | 上下文不足。优先精简重复的 Style，保留歌词、曲式和锁定乐谱。仍不足时列出冲突，单纯加时长无效 |
+| `abc reached its token budget` | 先查乐谱末段是否缺失。仅在扩展节点确有 `max_abc_tokens` 时考虑调整，再检查留给音乐的预算 |
+
+无日志或生成结果时，只列待核对项。
 
 交付前核对：文本能直接填入对应栏；设置与创作意图一致；没有把时长上限、曲式标签或禁止词说成硬保证。未生成或未试听时，只报告文本校核，不报告音乐质量结论。
