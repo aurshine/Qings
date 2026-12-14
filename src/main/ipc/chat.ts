@@ -9,8 +9,7 @@ import { recordTokenUsage } from '../project/token-usage-store'
 import { randomUUID } from 'crypto'
 import { logError, logInfo, withProjectLogContext } from '../desktop/debug-log'
 
-function safelyRecordUsage(root: string | null, record: Parameters<typeof recordTokenUsage>[1]): void {
-  if (!root) return
+function safelyRecordUsage(root: string, record: Parameters<typeof recordTokenUsage>[1]): void {
   try {
     recordTokenUsage(root, record)
     logInfo('agent.usage.saved', { id: record.id, source: record.source, model: record.model, totalTokens: record.usage.usage.totalTokens })
@@ -38,7 +37,7 @@ export function registerChatHandlers(): void {
     const projectRoot = requireOpenedProjectPath(params.projectPath)
     return withProjectLogContext(projectRoot, () => chat(projectRoot, params, (channel, payload) => {
       if (channel === 'ai:resource-changed' && 'scope' in payload) {
-        publishProjectResourceChanged(event.sender, projectRoot, payload)
+        publishProjectResourceChanged(event.sender, params.projectPath, payload)
         return
       }
       if (!event.sender.isDestroyed()) event.sender.send(channel, payload)

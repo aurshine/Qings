@@ -36,10 +36,6 @@ export function deleteApiKey(endpoint: string, root: string): boolean {
   } catch { return false }
 }
 
-export function hasApiKey(endpoint: string, root: string): boolean {
-  return !!getApiKey(endpoint, root).key
-}
-
 // OAuth records share the project file but are never exposed by API-key IPC.
 export function readChatGPTSecret<T>(root: string): T | undefined {
   return readChatGPTConfig<T>(root)

@@ -68,7 +68,7 @@ export function FileTree({ fileTree, search, activeFilePath, revealedPath, arran
   const rowDropKind = (event: React.DragEvent<HTMLDivElement>, node: FileNode): DropKind | null => {
     const source = dragSource.current
     if (!source || arranging || source.path === node.path) return null
-    const sameParent = source.parentId === node.parentId
+    const sameParent = source.parentPath === node.parentPath
     const rect = event.currentTarget.getBoundingClientRect()
     const ratio = (event.clientY - rect.top) / rect.height
     if (node.isDirectory && canMoveTreeEntry(source, node.path) && (!sameParent || (ratio > 0.25 && ratio < 0.75))) return 'into'
@@ -77,7 +77,7 @@ export function FileTree({ fileTree, search, activeFilePath, revealedPath, arran
 
   const branchEndDropKind = (node: FileNode): TreePosition | null => {
     const source = dragSource.current
-    return source && !arranging && source.path !== node.path && source.parentId === node.parentId ? 'after' : null
+    return source && !arranging && source.path !== node.path && source.parentPath === node.parentPath ? 'after' : null
   }
 
   const previewDrop = (event: React.DragEvent<HTMLDivElement>, node: FileNode, kind: DropKind | null) => {
@@ -116,7 +116,7 @@ export function FileTree({ fileTree, search, activeFilePath, revealedPath, arran
 
   const renderTree = (nodes: FileNode[], level: number = 0, parent?: FileNode) => {
     return (
-      <ul id={parent ? `tree-group-${parent.id}` : undefined} className="space-y-1" role={level === 0 ? 'tree' : 'group'} aria-label={level === 0 ? '项目文件树' : undefined}>
+      <ul id={parent ? `tree-group-${parent.path}` : undefined} className="space-y-1" role={level === 0 ? 'tree' : 'group'} aria-label={level === 0 ? '项目文件树' : undefined}>
         {parent && search?.groups.get(parent.path)?.map(result => (
           <li key={result.line} role="none">
             <Button className="explorer-search-hit" data-source={parent.path} role="treeitem" tabIndex={-1}
@@ -146,7 +146,7 @@ export function FileTree({ fileTree, search, activeFilePath, revealedPath, arran
                 aria-label={node.name}
                 aria-level={level + 1}
                 aria-expanded={expandable ? isExpanded : undefined}
-                aria-owns={expandable && isExpanded ? `tree-group-${node.id}` : undefined}
+                aria-owns={expandable && isExpanded ? `tree-group-${node.path}` : undefined}
                 aria-selected={isActive}
                 aria-haspopup="menu"
                 data-tree-path={node.path}

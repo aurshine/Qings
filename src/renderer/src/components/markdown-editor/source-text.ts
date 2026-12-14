@@ -1,5 +1,5 @@
 import { invertedEffects } from '@codemirror/commands'
-import { MapMode, RangeSet, RangeValue, StateEffect, StateField, type EditorState, type Range } from '@codemirror/state'
+import { MapMode, RangeSet, RangeValue, StateEffect, StateField, type EditorState, type Range, type Text } from '@codemirror/state'
 
 class SourceLineBreak extends RangeValue {
   readonly startSide = 1
@@ -14,8 +14,9 @@ const restoreLineBreaks = StateEffect.define<RangeSet<SourceLineBreak>>({
 })
 
 const lineEndings = StateField.define({
-  create: () => ({ preferred: '\n', overrides: RangeSet.empty as RangeSet<SourceLineBreak> }),
+  create: () => ({ source: '', preferred: '\n', overrides: RangeSet.empty as RangeSet<SourceLineBreak> }),
   update(value, transaction) {
+    if (!transaction.docChanged) return value
     let overrides = value.overrides.map(transaction.changes)
     for (const effect of transaction.effects) {
       if (effect.is(restoreLineBreaks)) {
@@ -24,7 +25,8 @@ const lineEndings = StateField.define({
         overrides = overrides.update({ add: restored, sort: true })
       }
     }
-    return overrides === value.overrides ? value : { ...value, overrides }
+    const source = serialize(transaction.newDoc, value.preferred, overrides)
+    return { preferred: value.preferred, overrides, source }
   },
 })
 
@@ -38,7 +40,7 @@ export function sourceLineEndings(source: string) {
     if (separator !== preferred) overrides.push(new SourceLineBreak(separator).range(match.index - extra))
     extra += separator.length - 1
   }
-  return [lineEndings.init(() => ({ preferred, overrides: RangeSet.of(overrides) })), invertedEffects.of(transaction => {
+  return [lineEndings.init(() => ({ source, preferred, overrides: RangeSet.of(overrides) })), invertedEffects.of(transaction => {
     const { overrides } = transaction.startState.field(lineEndings)
     if (overrides.size === 0) return []
     const deleted: Range<SourceLineBreak>[] = []
@@ -51,14 +53,17 @@ export function sourceLineEndings(source: string) {
   })]
 }
 
-/** Serialize actual source while CodeMirror parses and edits logical lines. */
+/** Selection, annotation and layout transactions share the last serialized source. */
 export function editorSource(state: EditorState) {
-  const { preferred, overrides } = state.field(lineEndings)
-  if (overrides.size === 0) return state.doc.sliceString(0, state.doc.length, preferred)
+  return state.field(lineEndings).source
+}
+
+function serialize(doc: Text, preferred: string, overrides: RangeSet<SourceLineBreak>) {
+  if (overrides.size === 0) return doc.sliceString(0, doc.length, preferred)
 
   const parts: string[] = []
   const breaks = overrides.iter()
-  const cursor = state.doc.iter()
+  const cursor = doc.iter()
   let position = 0
   while (!cursor.next().done) {
     if (cursor.lineBreak) {

@@ -3,7 +3,7 @@ import { ArrowLeft, ChevronRight, FileText, Folder } from 'lucide-react'
 import { MarkdownReading } from '../../components/MarkdownReading'
 import { Button, IconButton } from '../../components/ui/controls'
 import { useWritingPreferences } from '../../hooks/useWritingPreferences'
-import { useWorkspaceResources } from '../../hooks/workspace-resources'
+import { useWorkspaceResources } from './useWorkspaceResources'
 import './backstage-reader.css'
 
 function ReadingBody({ root, path }: { root: string; path: string }) {

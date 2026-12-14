@@ -17,20 +17,30 @@ async function main() {
   fs.mkdirSync(project)
   fs.mkdirSync(exported)
   fs.writeFileSync(path.join(profile, 'last-project.json'), JSON.stringify({ path: project }))
+  let mountedRef
   let closeSender
   let rejectBundledSkillUpdate = false
   let rejectSidebarSearch = false
   let sidebarSearches = 0
+  let fictionTreeReads = 0
+  let failNextCount = false
   globalThis.__vfsUI = {
     getPath: () => profile, getAppPath: () => process.cwd(),
     handle(channel, handler) {
       ipcMain.handle(channel, async (event, ...args) => {
+        if (channel === 'fs:getDirectoryTree' && args[1] === '/fiction') fictionTreeReads++
+        if (channel === 'manuscript:statistics' && failNextCount) {
+          failNextCount = false
+          throw new Error('模拟统计失败')
+        }
         if (channel === 'skill:updateBundled' && rejectBundledSkillUpdate) throw new Error('模拟 Skill 更新失败')
         if (channel === 'manuscript:search') {
           sidebarSearches++
           if (rejectSidebarSearch) throw new Error('模拟检索失败')
         }
-        return handler(event, ...args)
+        const result = await handler(event, ...args)
+        if (channel === 'project:setCurrentPath') mountedRef = result
+        return result
       })
     },
     saveDialog: () => destination,
@@ -43,7 +53,7 @@ async function main() {
   ]
   const services = await loadPiFixture([
     "export { getProjectVfs, changeResources } from './src/main/project/project-vfs'",
-    "export { projectRefForRoot, publishProjectResourceChanged } from './src/main/desktop/project-context'",
+    "export { publishProjectResourceChanged } from './src/main/desktop/project-context'",
     "export { createProjectTools } from './src/main/llm/registry/tool-registry'",
     ...registrations.map(([file, fn]) => "import { " + fn + " } from './src/main/ipc/" + file + "'"),
     ...registrations.map(([, fn]) => fn + '()'),
@@ -220,7 +230,7 @@ async function main() {
   await run(`${button('Token 用量')}.click()`)
   await until("Boolean(document.querySelector('.recharts-area-curve'))")
   assert.equal(await run(`getComputedStyle(document.querySelector('.recharts-area-curve')).stroke === getComputedStyle(document.querySelector('.usage-dot-input')).backgroundColor`), true, 'Usage chart must share the active accent color')
-  const themeProject = services.projectRefForRoot(fs.realpathSync(project))
+  const themeProject = mountedRef
   await until(`window.electronAPI.getProjectUIState(${JSON.stringify(themeProject)}).then(state => state.appearance?.themeId === 'ia-dark')`)
   await window.loadURL('qings://app/index.html')
   await until("document.body.innerText.includes('选择或新建正文') && getComputedStyle(document.documentElement).colorScheme === 'dark'")
@@ -519,7 +529,7 @@ async function main() {
   await until(`document.activeElement === ${expandCompanion}`)
   assert.equal(await run("Boolean(document.querySelector('.writing-page .cm-editor'))"), false)
   const root = fs.realpathSync(project)
-  const ref = services.projectRefForRoot(root)
+  const ref = mountedRef
   const input = JSON.stringify(ref)
   const address = '/fiction/第一章.md'
   const header = '---\n# author note\ncustom: preserve\n---\n'
@@ -844,9 +854,12 @@ async function main() {
   await drag('第二章.md', 'dragstart')
   await drag('第一章.md', 'dragover')
   await until(`${fileRow('第一章.md')}.parentElement.dataset.insert === 'before'`)
+  const beforeReorder = fictionTreeReads
   await drag('第一章.md', 'drop')
   await until("document.querySelector('[role=treeitem]')?.getAttribute('aria-label') === '第二章.md'")
   const ordered = await vfs.query('/fiction', tx => tx.snapshot('/fiction'))
+  await until(`${fileRow('第二章.md')}.draggable`)
+  assert.equal(fictionTreeReads - beforeReorder, 1, 'One reorder should refresh the fiction tree once')
   assert.deepEqual(ordered.children.map(child => child.name), ['第二章.md', '第一章.md', '附录.md'])
   const branch = '/fiction/拖放验证卷'
   const collapsed = '/fiction/收纳验证卷'
@@ -1153,7 +1166,15 @@ async function main() {
   await until(`(${editor})?.state.sliceDoc() === '第三行'`)
   await until(`window.electronAPI.readManuscriptDraft(${activePath}, ${input}).then(draft => draft === null)`)
 
-  window.webContents.send('manuscript:closeRequested')
+  await until("document.querySelector('.writing-footer').innerText.includes('全书')")
+  failNextCount = true
+  await run("window.electronAPI.createDirectory('/fiction', '统计失败时可见', " + input + ')')
+  await until("Boolean(" + fileRow('统计失败时可见') + ") && !document.querySelector('.writing-footer').innerText.includes('全书')")
+  assert.equal(failNextCount, false)
+  await run("window.dispatchEvent(new Event('focus'))")
+  await until("document.querySelector('.writing-footer').innerText.includes('全书')")
+
+  window.webContents.send('app:closeRequested')
   const closeDeadline = Date.now() + 10000
   while (closeSender === undefined && Date.now() < closeDeadline) await new Promise(resolve => setTimeout(resolve, 80))
   assert.equal(closeSender, window.webContents.id, 'Pending editor view states prevented the window from closing')

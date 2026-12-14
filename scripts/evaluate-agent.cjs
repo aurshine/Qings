@@ -40,7 +40,7 @@ async function main() {
     after: variant(repo, path.join(repo, 'resources/ai')),
   }
   for (const resource of Object.values(variants)) {
-    for (const entry of ['skills', 'subagents', 'runtime.yaml', 'tools.yaml', 'tool-descriptions', 'vfs/.directory.md']) {
+    for (const entry of ['skills', 'runtime.yaml', 'tools.yaml', 'tool-descriptions', 'vfs/.directory.md']) {
       assert.ok(fs.existsSync(path.join(resource.aiDirectory, entry)), 'Incomplete AI snapshot: ' + entry)
     }
   }
@@ -52,7 +52,7 @@ async function main() {
     if (++requests > 24) throw new Error('Evaluation turn exceeded its model request budget')
     return streamSimple(descriptor, context, { ...options, apiKey: 'local-evaluation', temperature: 0, maxTokens: 4096, timeoutMs: 30000 })
   })
-  const runtime = await loadPiFixture(`export { chat, abortChat } from './src/main/llm/conversation/chat-run'; export { ConversationSession, releaseProjectConversations } from './src/main/llm/conversation/conversation-session'; export { initPromptLoader } from './src/main/llm/prompt-loader'; export { initializeRuntimeConfiguration } from './src/main/llm/runtime/runtime-config'; export { initializeToolRegistryConfiguration } from './src/main/llm/registry/tool-registry'; export { editMemory, listMemoryDocuments, readCreativeMemory } from './src/main/project/memory-service'; export { configureProjectVfs, getProjectVfs } from './src/main/project/project-vfs'; export { readTurnChanges } from './src/main/project/turn-change-store';`, 'memory-evaluation', {
+  const runtime = await loadPiFixture(`export { chat, abortChat } from './src/main/llm/conversation/chat-run'; export { ConversationSession, releaseProjectConversations } from './src/main/llm/conversation/conversation-session'; export { initPromptLoader } from './src/main/llm/prompt-loader'; export { initializeRuntimeConfiguration } from './src/main/llm/runtime/runtime-config'; export { initializeToolRegistryConfiguration } from './src/main/llm/registry/tool-registry'; export { editMemory } from './src/main/project/memory-service'; export { configureProjectVfs, getProjectVfs } from './src/main/project/project-vfs'; export { readTurnChanges } from './src/main/project/turn-change-store';`, 'memory-evaluation', {
     '../models/model-resolver': 'export const resolveClientConfig = async () => globalThis.__qingsMemoryEvalModel;',
   })
   const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'qings-agent-eval-'))
@@ -65,7 +65,13 @@ async function main() {
     fs.cpSync(resource.aiDirectory, path.join(captured, 'ai'), { recursive: true })
     resource.aiDirectory = path.join(captured, 'ai')
   }
-  const snapshot = async root => Object.fromEntries(await Promise.all((await runtime.listMemoryDocuments(root)).map(async item => [item.path, (await runtime.readCreativeMemory(root, item.path)).content])))
+  const snapshot = pool => pool.query('/memory', async tx => {
+    const topics = {}
+    for await (const entry of tx.walk('/memory')) {
+      if (entry.kind === 'file') topics[entry.path] = entry.content
+    }
+    return topics
+  })
   let failures = 0
   try {
     for (const item of cases) for (const [variant, resource] of Object.entries(variants)) {
@@ -88,7 +94,7 @@ async function main() {
         }
       })
       if (item.memory) await runtime.editMemory(root, Object.entries(item.memory).map(([address, content]) => ({ path: address, digest: null, content })))
-      const evidence = { id: item.id, variant, model: modelId, endpoint: url.origin, prompt, aiDirectory, memoryAction: item.memoryAction, initial: await snapshot(root), turns: [] }
+      const evidence = { id: item.id, variant, model: modelId, endpoint: url.origin, prompt, aiDirectory, memoryAction: item.memoryAction, initial: await snapshot(pool), turns: [] }
       const turn = async (sessionId, content, number) => {
         requests = 0
         const requestId = `${item.id}-${variant}-${number}`, events = []
@@ -103,12 +109,12 @@ async function main() {
       }
       try {
         for (const [number, message] of item.messages.entries()) await turn('learn', message, number)
-        evidence.saved = await snapshot(root)
+        evidence.saved = await snapshot(pool)
         runtime.releaseProjectConversations(root)
         if (item.recall !== undefined) await turn('fresh-recall', item.recall, item.messages.length)
       } catch (error) { evidence.error = error.message; failures++ }
       finally { runtime.releaseProjectConversations(root) }
-      evidence.final = await snapshot(root)
+      evidence.final = await snapshot(pool)
       fs.writeFileSync(path.join(reportDir, `${item.id}-${variant}.json`), JSON.stringify(evidence, null, 2))
       console.log(`${item.id}/${variant}: ${evidence.error ? 'incomplete' : 'recorded; semantic review required'}`)
     }

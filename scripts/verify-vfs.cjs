@@ -9,7 +9,7 @@ const { Resource } = require('../src/main/project/vfs/resource.ts')
 const { changeResources, configureProjectVfs, getProjectVfs, releaseProjectVfs, updateBundledSkills } = require('../src/main/project/project-vfs.ts')
 const { readManuscript, refreshManuscript, saveManuscript, searchManuscripts } = require('../src/main/project/manuscript-service.ts')
 const { createTreeEntry, moveTreeEntry, projectTree, renameTreeEntry, reorderFiles } = require('../src/main/project/file-tree-service.ts')
-const { listMemoryDocuments, readCreativeMemory, readMemoryForPrompt, saveCreativeMemory } = require('../src/main/project/memory-service.ts')
+const { readMemoryForPrompt } = require('../src/main/project/memory-service.ts')
 const { setVfsSkillEnabled, listVfsSkills } = require('../src/main/project/skill-service.ts')
 const { beginTurnChanges, clearTurnChanges, getTurnChangeSummary, readTurnChangeFile } = require('../src/main/project/turn-change-store.ts')
 const { revertTurnChanges } = require('../src/main/project/revert-turn-changes.ts')
@@ -167,7 +167,7 @@ async function verifyWorkspaceFolders() {
     }
     const results = await searchManuscripts(root, 'Folder text', area)
     assert.deepEqual(results.results.map(hit => hit.path), [address])
-    assert.equal((await reorderFiles(root, base, [base + '/notes.md', base + '/book'])).value.success, true)
+    assert.equal((await reorderFiles(root, base, ['notes.md', 'book'])).value.success, true)
     assert.equal((await moveTreeEntry(root, base + '/notes.md', address)).value.success, true)
     assert.equal((await renameTreeEntry(root, address + '/scene.md', 'opening.md')).value.success, true)
     await releaseProjectVfs(root)
@@ -234,7 +234,7 @@ async function verifyCacheCleanup() {
   await releaseProjectVfs(root)
 }
 
-async function verifySearchDoesNotHoldWrites() {
+async function verifyWorkersDoNotHoldWrites() {
   const root = folder('search-and-save')
   const first = '/fiction/first.md'
   const second = '/fiction/second.md'
@@ -242,35 +242,49 @@ async function verifySearchDoesNotHoldWrites() {
     assert.equal((await createTreeEntry(root, '/fiction', name, 'file')).value.success, true)
     fs.writeFileSync(path.join(root, 'vfs/fiction', name), 'needle')
   }
-  const initial = await readManuscript(root, second)
-  const post = Worker.prototype.postMessage
-  let entered, resume, search, save, timeout
-  const paused = new Promise(resolve => { entered = resolve })
-  Worker.prototype.postMessage = function (message, ...args) {
-    if (message?.address !== first || resume) return post.call(this, message, ...args)
-    resume = () => post.call(this, message, ...args)
-    entered()
+  async function saveWhilePaused(matches, start, content, checkSaved) {
+    const initial = await readManuscript(root, second)
+    const post = Worker.prototype.postMessage
+    let entered, resume, task, save, timeout
+    const paused = new Promise(resolve => { entered = resolve })
+    Worker.prototype.postMessage = function (message, ...args) {
+      if (!matches(message) || resume) return post.call(this, message, ...args)
+      resume = () => post.call(this, message, ...args)
+      entered()
+    }
+    try {
+      task = start()
+      await Promise.race([paused, task.then(() => { throw new Error('Worker was not reached') })])
+      save = saveManuscript(root, second, content, initial.digest)
+      await Promise.race([save.then(() => checkSaved?.()), new Promise((_, reject) => {
+        timeout = setTimeout(() => reject(new Error('Background Worker blocked a manuscript save')), 5000)
+      })])
+      assert.equal(raw(root, 'vfs/fiction/second.md'), content)
+    } finally {
+      clearTimeout(timeout)
+      Worker.prototype.postMessage = post
+      resume?.()
+      await Promise.allSettled([task, save])
+    }
+    return task
   }
   try {
-    search = searchManuscripts(root, 'needle')
-    await Promise.race([paused, search.then(() => { throw new Error('Search Worker was not reached') })])
-    save = saveManuscript(root, second, 'updated', initial.digest)
-    await Promise.race([save, new Promise((_, reject) => {
-      timeout = setTimeout(() => reject(new Error('The search Worker blocked a manuscript save')), 5000)
-    })])
-    assert.equal(raw(root, 'vfs/fiction/second.md'), 'updated')
-    resume()
-    resume = undefined
-    assert.deepEqual((await search).results.map(item => item.path), [first, second], 'A search uses the captured committed text')
+    const search = await saveWhilePaused(message => message?.address === first, () => searchManuscripts(root, 'needle'), 'updated')
+    assert.deepEqual(search.results.map(item => item.path), [first, second], 'A search uses the captured committed text')
+
+    const counts = await saveWhilePaused(message => message === 'needle', () => {
+      const task = getProjectWritingStatistics(root)
+      assert.equal(getProjectWritingStatistics(root), task, 'Concurrent requests share the pending snapshot')
+      return task
+    }, 'revised-text', async () => {
+      assert.deepEqual(await getProjectWritingStatistics(root), { total: 18, files: { [first]: 6, [second]: 12 } })
+    })
+    assert.deepEqual(counts, { total: 13, files: { [first]: 6, [second]: 7 } }, 'Statistics use the captured committed text')
 
     assert.equal((await createTreeEntry(root, '/fiction', 'unreadable.md', 'file')).value.success, true)
     fs.writeFileSync(path.join(root, 'vfs/fiction/unreadable.md'), Buffer.from([0xff]))
-    assert.deepEqual(await getProjectWritingStatistics(root, [second]), { total: 7, files: { [second]: 7 } })
+    assert.deepEqual(await getProjectWritingStatistics(root, [second]), { total: 12, files: { [second]: 12 } })
   } finally {
-    clearTimeout(timeout)
-    Worker.prototype.postMessage = post
-    resume?.()
-    await Promise.allSettled([search, save])
     await releaseWritingStatistics(root)
     await releaseProjectVfs(root)
   }
@@ -345,7 +359,7 @@ async function verifyProject() {
   await reject(() => saveManuscript(root, chapter, 'stale', initial.digest), 'CONFLICT')
   await Promise.all(['A', 'B', 'C'].map(content => call('write', { path: chapter, mode: 'append', content })))
   assert.match((await readManuscript(root, chapter)).content, /ABC$/)
-  assert.deepEqual((await projectTree(root, '/fiction')).map(item => [item.id, item.path]), [[chapter, chapter]])
+  assert.deepEqual(await projectTree(root, '/fiction'), [{ path: chapter, parentPath: '/fiction', name: 'chapter.md', isDirectory: false }])
   assert.deepEqual(await getProjectWritingStatistics(root), { total: 16, files: { [chapter]: 16 } })
   assert.deepEqual(await getProjectWritingStatistics(root, [chapter]), { total: 16, files: { [chapter]: 16 } })
   assert.equal(await (await getProjectVfs(second)).exist(chapter), false)
@@ -393,8 +407,8 @@ async function verifyProject() {
   assert.equal((await readMemoryForPrompt(root)).value, '')
   await call('write', { path: memory, mode: 'overwrite', content: 'needle memory' })
   const memoryBody = '---\r\ncustom: { tags: [one, two] }\r\n---\r\nneedle memory'
-  await saveCreativeMemory(root, memory, memoryBody, (await readCreativeMemory(root, memory)).digest)
-  assert.equal((await readCreativeMemory(root, memory)).content, memoryBody)
+  await saveManuscript(root, memory, memoryBody, (await readManuscript(root, memory)).digest)
+  assert.equal((await readManuscript(root, memory)).content, memoryBody)
   assert.equal((await reopened.query(memory, tx => tx.snapshot(memory))).attributes.custom, undefined)
   assert.equal(new Resource(raw(root, 'vfs/memory/memory.md')).content, memoryBody)
   await call('write', { path: memory, mode: 'overwrite', content: memoryBody })
@@ -403,7 +417,7 @@ async function verifyProject() {
   assert.equal(rawMemory.content, 'needle memory')
   const headerAtEof = memoryBody.slice(0, -'\r\nneedle memory'.length)
   await call('write', { path: memory, mode: 'overwrite', content: headerAtEof })
-  await saveCreativeMemory(root, memory, 'needle memory', (await readCreativeMemory(root, memory)).digest)
+  await saveManuscript(root, memory, 'needle memory', (await readManuscript(root, memory)).digest)
   assert.equal((await reopened.query(memory, tx => tx.snapshot(memory))).raw, memoryBody)
   await changeResources(root, ['/memory'], async tx => {
     await tx.declare('/memory/sub', 'directory')
@@ -412,7 +426,9 @@ async function verifyProject() {
     await tx.edit('/memory/sub/fact.md', 'nested')
   })
   assert.equal((await reopened.query('/memory/sub', tx => tx.snapshot('/memory/sub'))).content, directoryBody)
-  assert.equal((await listMemoryDocuments(root)).length, 2)
+  const topics = await projectTree(root, '/memory')
+  assert.deepEqual(topics.map(item => item.path), [memory, '/memory/sub'])
+  assert.equal(topics[1].children[0].path, '/memory/sub/fact.md')
   await call('move', { from: memory, to: '/memory/backup.md' })
   assert.equal(await reopened.exist(memory), false)
   assert.equal((await readMemoryForPrompt(root)).value, memoryBody)
@@ -426,11 +442,12 @@ async function verifyProject() {
   const directSearch = await call('search', { path: directory, query: '本卷' })
   assert.deepEqual(directSearch.details.receipt.data.hits, [directoryHit])
   assert.match(directSearch.content[0].text, /<resource path="\/memory\/sub">\n<hit line="3">本卷的结构概览。<\/hit>/)
-  const recursivePage = (await call('search', { path: '/', query: '本卷|needle text', offset: 3, limit: 1 })).details.receipt.data
+  // Anchor the fixture heading so unrelated mentions in bundled Skills do not change pagination.
+  const query = '^本卷|needle text'
+  const recursivePage = (await call('search', { path: '/', query, offset: 3, limit: 1 })).details.receipt.data
   assert.deepEqual(recursivePage.hits, [directoryHit])
   assert.deepEqual(recursivePage.pagination, { total: 3, offset: 3, limit: 1, reached_end: true })
   assert.deepEqual((await call('search', { path: directory, query: 'fact\\.md' })).details.receipt.data.hits, [])
-  const query = '本卷|needle text'
   const fictionSearch = (await call('search', { path: '/fiction', query })).details.receipt.data
   const slashSearch = await call('search', { path: '/fiction/', query })
   assert.equal(slashSearch.details.receipt.data.path, '/fiction')
@@ -559,7 +576,10 @@ async function verifyRenameOrder() {
     assert.equal((await createTreeEntry(root, '/fiction', name, 'file')).value.success, true)
   }
   const customOrder = ['/fiction/c.md', '/fiction/b.md', '/fiction/a.md']
-  assert.equal((await reorderFiles(root, '/fiction', customOrder)).value.success, true)
+  assert.equal((await reorderFiles(root, '/fiction', ['c.md', 'b.md', 'a.md'])).value.success, true)
+  for (const invalid of [['a.md'], ['a.md', 'a.md', 'c.md'], ['a.md', 'c.md', '../b.md']]) {
+    assert.equal((await reorderFiles(root, '/fiction', invalid)).value.success, false)
+  }
   assert.equal((await renameTreeEntry(root, '/fiction/b.md', 'a.md')).value.success, false)
   assert.deepEqual((await projectTree(root, '/fiction')).map(item => item.path), customOrder)
   assert.equal((await renameTreeEntry(root, '/fiction/b.md', 'chapter.md')).value.success, true)
@@ -747,12 +767,12 @@ async function main() {
   await verifyRenameOrder()
   await verifyWorkspaceFolders()
   await verifyCacheCleanup()
-  await verifySearchDoesNotHoldWrites()
+  await verifyWorkersDoNotHoldWrites()
   await verifyProject()
   await verifyRecovery()
   await verifyMovePublication()
   await verifyRevertDetachedFile()
-  console.log('Verified disk-backed resource reads, declared membership, cache cleanup, search and save concurrency, turn comparisons and reversal, Skill lifecycle and writing statistics.')
+  console.log('Verified disk-backed resource reads, declared membership, cache cleanup, concurrent saves during search and counting, turn comparisons and reversal, Skill lifecycle and writing statistics.')
 }
 main().catch(error => { console.error(error); process.exitCode = 1 }).finally(() => {
   assert.equal(path.dirname(path.resolve(sandbox)), path.resolve(temp))

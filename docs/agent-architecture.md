@@ -12,7 +12,7 @@
 | `resources/ai/tool-descriptions/`、`src/main/llm/tools/` | 调用说明、参数 schema、执行授权、结果投影与提交 |
 | `resources/ai/skills/` | 内置任务方法、按需加载的资料与模型输入格式 |
 | `src/main/llm/subagents/` | 执行一次性只读子会话，记录报告、步骤和实际模型用量 |
-| `src/main/project/memory-service.ts` | 完整简报与专题记忆的读写。每个用户轮次从 `/memory/memory.md` 获取当前简报 |
+| `src/main/project/memory-service.ts` | 记忆批量编辑与完整简报读取。每个用户轮次从 `/memory/memory.md` 获取当前简报 |
 
 主会话负责作者讨论、创作、项目资源保存和审阅。提示指导设计确认、取证和信息边界。宿主的目录、格式、容量和写入权限由资源与运行时执行。 [工具设计](tool-output-design.md)
 

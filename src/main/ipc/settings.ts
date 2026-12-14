@@ -1,10 +1,9 @@
 import { handleTrustedIpc } from '../desktop/window'
 import { getTokenUsageRecords } from '../project/token-usage-store'
-import { logError } from '../desktop/debug-log'
 import { requireOpenedProjectPath } from '../desktop/project-context'
 import { readProjectUIState, patchProjectEditorViewState, patchProjectUIState } from '../project/project-ui-state-store'
 import type { PersistedEditorViewState, ProjectUIState } from '../../shared/project-ui-state'
-import { deleteApiKey, getApiKey, hasApiKey, readAISettings, readProjectModelCatalog, readProviderModelConfig, saveAISettings, saveProviderApiKey, updateModelConfig } from '../llm/models/model-settings'
+import { deleteApiKey, getApiKey, readAISettings, readProjectModelCatalog, readProviderModelConfig, saveAISettings, saveProviderApiKey, updateModelConfig } from '../llm/models/model-settings'
 import { shell } from 'electron'
 import { getChatGPTState, signInChatGPT, cancelChatGPTSignIn, selectChatGPTAccount, signOutChatGPT } from '../llm/models/chatgpt-auth'
 
@@ -22,10 +21,6 @@ export function registerSettingsHandlers(): void {
   handleTrustedIpc('settings:chatGPTSelect', (_event, root: string, id: string) => selectChatGPTAccount(requireOpenedProjectPath(root), id))
   handleTrustedIpc('settings:chatGPTSignOut', (_event, root: string, id: string) => signOutChatGPT(requireOpenedProjectPath(root), id))
   handleTrustedIpc('settings:chatGPTUsage', (_event, root: string) => { requireOpenedProjectPath(root); return shell.openExternal('https://chatgpt.com/settings/usage') })
-  handleTrustedIpc('app:reportError', (_event, area: string, message: string) => {
-    if (typeof area !== 'string' || typeof message !== 'string') return
-    logError('renderer', new Error(message.slice(0, 4000)), { area: area.slice(0, 100) })
-  })
   handleTrustedIpc('settings:getTokenUsage', (_event, root: string) => getTokenUsageRecords(requireOpenedProjectPath(root)))
   handleTrustedIpc('settings:getAISettings', (_event, root: string) => readAISettings(requireOpenedProjectPath(root)))
   handleTrustedIpc('settings:getModelCatalog', (_event, root: string, mode: 'local' | 'automatic' | 'refresh') => readProjectModelCatalog(requireOpenedProjectPath(root), mode))
@@ -44,9 +39,5 @@ export function registerSettingsHandlers(): void {
 
   handleTrustedIpc('settings:deleteApiKey', async (_event, root: string | null, endpoint: string) => {
     return root ? deleteApiKey(endpoint, requireOpenedProjectPath(root)) : false;
-  });
-
-  handleTrustedIpc('settings:hasApiKey', async (_event, root: string | null, endpoint: string) => {
-    return root ? hasApiKey(endpoint, requireOpenedProjectPath(root)) : false;
   });
 }

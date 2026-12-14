@@ -38,8 +38,9 @@ async function main() {
     export { initializeToolRegistryConfiguration } from './src/main/llm/registry/tool-registry';
     export { setProjectName } from './src/main/project/project-ui-state-store';
     export { mountProjectResources } from './src/main/project/project-lifecycle';
-    export { configureProjectVfs } from './src/main/project/project-vfs';
-    export { readMemoryForPrompt, readCreativeMemory, saveCreativeMemory } from './src/main/project/memory-service';
+    export { configureProjectVfs, MEMORY_ENTRY } from './src/main/project/project-vfs';
+    export { readManuscript, saveManuscript } from './src/main/project/manuscript-service';
+    export { readMemoryForPrompt } from './src/main/project/memory-service';
   `, 'prompt-export', {
     '../models/model-resolver': 'export const resolveClientConfig = async () => globalThis.__qingsFixtureModel;',
   })
@@ -56,8 +57,8 @@ async function main() {
     await runtime.mountProjectResources(root)
     if (memory) {
       await runtime.readMemoryForPrompt(root)
-      const current = await runtime.readCreativeMemory(root)
-      await runtime.saveCreativeMemory(root, current.path, memory, current.digest)
+      const current = await runtime.readManuscript(root, runtime.MEMORY_ENTRY)
+      await runtime.saveManuscript(root, runtime.MEMORY_ENTRY, memory, current.digest)
     }
     const result = await runtime.chat(root, {
       sessionId: 'prompt-export', userMessageId: 'mock-user', requestId: 'mock-export',

@@ -44,6 +44,8 @@ async function main() {
 
     const a = await invoke('project:setCurrentPath', first)
     assert.match(a, /^project_[a-f0-9-]{36}$/)
+    assert.equal(await invoke('project:setCurrentPath', first), a)
+    assert.equal(await invoke('project:setCurrentPath', a), a)
     assert.deepEqual(await invoke('fs:getDirectoryTree', a, '/fiction'), [])
     const roots = await invoke('fs:listResourceDirectory', a, '/')
     assert.deepEqual(roots.map(entry => entry.path).sort(), ['/backstage', '/fiction', '/memory', '/skill'])
@@ -128,9 +130,15 @@ async function main() {
     const topic = '/memory/topic.md'
     const beforeMemory = events.length
     await invoke('project:editMemory', a, [{ path: topic, digest: null, content: '资料正文' }])
-    assert.equal((await invoke('project:readCreativeMemory', a, topic)).content, '资料正文')
+    const topicSnapshot = await invoke('manuscript:read', topic, a)
+    assert.equal(topicSnapshot.content, '资料正文')
+    assert.equal(topicSnapshot.revision, events.at(-1).payload.revision)
     assert.deepEqual(events.at(-1).payload.resourceIds, [topic])
-    await assert.rejects(invoke('project:editMemory', a, [{ path: topic, digest: 'stale', content: '过期修改' }]), /版本/)
+    await assert.rejects(invoke('project:editMemory', a, [
+      { path: topic, digest: topicSnapshot.digest, content: '回滚' },
+      { path: topic, digest: 'stale', content: '过期修改' },
+    ]), /版本/)
+    assert.deepEqual(await invoke('manuscript:read', topic, a), topicSnapshot, 'A stale edit must roll back the full batch')
     assert.equal(events.length, beforeMemory + 1, 'Only the successful memory commit may publish a change')
 
     const captured = { path: address, before: prefix + 'A', after: prefix + '正文A' }
@@ -188,6 +196,8 @@ async function main() {
     assert.equal(snapshot.content, '正文A')
     assert.equal(snapshot.resourceId, initial.resourceId)
     assert.equal(snapshot.projectRef, reopened)
+    assert.equal(snapshot.revision, 0, 'A reopened project must start a fresh notification sequence')
+    await assert.rejects(invoke('manuscript:read', address, a), /项目尚未打开/)
     assert.deepEqual(await invoke('ai:turnChangeFile', reopened, 'turn-a', address), captured)
     await invoke('manuscript:saveDraft', { rootPath: reopened, path: address, draft: { content: '恢复稿', digest: snapshot.digest, baseline: '旧基线' } })
     await invoke('manuscript:saveDraft', { rootPath: reopened, path: address, draft: { content: '恢复稿', digest: snapshot.digest, baseline: '当前基线' } })

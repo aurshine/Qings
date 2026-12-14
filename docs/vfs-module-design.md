@@ -39,7 +39,7 @@ children:
 | `src/main/project/vfs/resource.ts` | 资源原文解析、属性修改、正文替换与原始行切分 |
 | `src/main/project/project-vfs.ts` | `getProjectVfs` 装配项目资源队列。`changeResources` 应用业务校验、挂接 AI 捕获与持久提交，返回 `{ value, changed }` |
 | `src/main/project/project-lifecycle.ts` | 恢复提交后挂载资源，释放时取消搜索与统计，排空提交并关闭 VFS |
-| `src/main/project/file-tree-service.ts` | 树查询、创建、排序、改名、移动、复制、删除和安全定位 |
+| `src/main/project/file-tree-service.ts` | 树查询、创建、排序、改名、移动、复制、删除和安全定位。树节点以虚拟路径标识，排序提交父目录路径和有序成员名，由 VFS 校验完整性和唯一性 |
 | `src/main/project/manuscript-service.ts` | 正文快照、按原文摘要读取及保存、字面量搜索、另存 |
 | `src/main/project/memory-service.ts`、`src/main/project/skill-service.ts` | 领域数据投影、操作与约束 |
 

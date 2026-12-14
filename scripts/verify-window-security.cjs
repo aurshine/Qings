@@ -12,8 +12,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('app:showWhenReady', () => undefined)
   ipcMain.handle('project:getLastPath', () => null)
   ipcMain.handle('project:setCurrentPath', () => undefined)
-  ipcMain.handle('manuscript:readDraft', () => null)
-  ipcMain.handle('settings:hasApiKey', () => false)
+  ipcMain.handle('app:updateState', () => ({ supported: false, checked: false, availableVersion: null, downloadProgress: null, readyVersion: null }))
   serveRenderer(rendererEntry)
 
   const window = new BrowserWindow({

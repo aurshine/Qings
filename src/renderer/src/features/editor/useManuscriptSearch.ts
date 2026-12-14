@@ -1,6 +1,7 @@
 import type { WorkspaceArea } from '../../../../shared/workspace-area'
 import { useEffect, useMemo, useState } from 'react'
 import type { ManuscriptSearchResponse } from '../../../../shared/manuscript'
+import { changedWorkspacePaths } from './useWorkspaceResources'
 import { formatDiagnosticMessage } from '../../../../shared/diagnostic-text'
 
 type Request = { key: string; revision: number }
@@ -29,12 +30,8 @@ export function useManuscriptSearch(rootPath: string | null, query: string, area
 
   useEffect(() => {
     if (!rootPath) return;
-    const partition = '/' + area;
-    const affectsSearch = (path: string) => path === '/' || path === partition || path.startsWith(partition + '/');
     return window.electronAPI.onAiResourceChanged(event => {
-      if (event.projectRef !== rootPath || event.scope !== 'workspace' || event.kind === 'metadata') return;
-      const paths = event.resourceIds ?? [event.path ?? event.resourceId];
-      if (paths.some(affectsSearch) || (event.previousPath && affectsSearch(event.previousPath))) retry();
+      if (changedWorkspacePaths(event, rootPath, area).length) retry();
     });
   }, [rootPath, area]);
 

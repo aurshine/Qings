@@ -15,8 +15,18 @@ async function main() {
   const draftIO = { read: async () => raw, write: async value => { recoveries++; raw = value } }
   const session = new DocumentSession(root, 'file', { value: '---\ntype: chapter\n---\n基线 😀', version: 'initial' }, async value => { writes++; return { value, version: value } }, undefined, draftIO, 20)
   await session.whenReady()
-  assert.equal(session.baselineCount, characterCount(session.value), 'The session must count its complete body, including YAML-like text')
-  assert.equal(session.contentCount, session.baselineCount)
+  async function checkCleanFlush() {
+    const previous = { writes, recoveries }
+    let notifications = 0
+    const unsubscribe = session.subscribe(() => { notifications++ })
+    await session.flush()
+    await session.persist()
+    unsubscribe()
+    assert.deepEqual({ writes, recoveries }, previous, 'Leaving a clean document should not write or clear drafts')
+    assert.equal(notifications, 0, 'A clean document should not flash saving or cause redraws')
+  }
+  await checkCleanFlush()
+  assert.equal(session.contentCount, characterCount(session.value), 'The session must count its complete body, including YAML-like text')
   session.change('---\ntype: a longer category\n---\n基线 😀')
   assert.equal(session.contentCount, characterCount(session.value), 'Editing YAML-like body text must update the count')
   for (let i = 0; i < 100; i++) {
@@ -30,6 +40,14 @@ async function main() {
   assert.equal(recoveries, 2, 'One latest recovery snapshot and one cleanup')
   assert.equal(session.editRevision, 101)
   assert.equal(session.status, 'clean')
+  await checkCleanFlush()
+  session.change('temporary edit')
+  await session.persist()
+  assert.equal(JSON.parse(raw).value, 'temporary edit')
+  session.change(session.baseline.value)
+  await session.flush()
+  assert.equal(raw, null, 'Undoing to the baseline must still clear an earlier recovery draft')
+  assert.equal(writes, 1)
   session.write = async value => { writes++; await new Promise(resolve => { release = resolve }); return { value: value.trim(), version: value } }
   session.change(' first ')
   const saving = session.flush()
@@ -188,6 +206,6 @@ async function main() {
   fs.writeFileSync(object, 'corrupt')
   assert.throws(() => readDocumentDraft(root, '/fiction/capacity.md'), /损坏/)
   assert.throws(() => saveDocumentDraft(root, '/fiction/capacity.md', { content: 'x', digest: 'v', baselineRef: '../../outside' }), /引用无效/)
-  console.log('Verified DocumentSession: 100 inputs -> 1 formal write + 1 recovery snapshot + 1 cleanup; edit revisions, composition, edits during save, conflicts, cached baseline count, 32 MiB worst-escaped recovery, baseline reference reuse, atomic failures and corruption rejection.')
+  console.log('Verified DocumentSession: 100 inputs -> 1 formal write + 1 recovery snapshot + 1 cleanup; edit revisions, composition, edits during save, conflicts, cached content count, clean flushes and reverted draft cleanup, 32 MiB worst-escaped recovery, baseline reference reuse, atomic failures and corruption rejection.')
 }
 main().catch(error => { console.error(error); process.exitCode = 1 }).finally(() => fs.rmSync(root, { recursive: true, force: true }))

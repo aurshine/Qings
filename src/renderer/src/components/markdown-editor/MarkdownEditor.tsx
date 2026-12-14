@@ -60,7 +60,7 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
   useLayoutEffect(() => { editor.current?.update(props) })
   useEffect(() => { if (props.command) editor.current?.run(props.command) }, [props.command, identity])
 
-  return <div className={`markdown-editor${props.bgImage ? ' has-bg' : ''}`} data-editor-identity={identity} style={writingLayoutStyle(props.content, props.preferences)} onClick={event => {
+  return <div className={`markdown-editor${props.bgImage ? ' has-bg' : ''}`} data-editor-identity={identity} style={writingLayoutStyle(props.preferences)} onClick={event => {
     const id = (event.target as Element).closest<HTMLElement>('[data-annotation]')?.dataset.annotation
     if (id && editor.current?.view.state.selection.main.empty) props.onShowAnnotation?.(id)
   }} onContextMenu={event => {

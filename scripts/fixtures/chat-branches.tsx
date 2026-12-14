@@ -44,7 +44,7 @@ export async function verifyChatBranches() {
     onAiChatStreamChunk: () => () => {},
     onAiChatStreamEnd: callback => { endings.add(callback); return () => { endings.delete(callback) } },
     getModelCatalog: async () => [{ id: 'fixture', name: 'Fixture', configured: true, isCustom: true, models: [{ id: 'fixture', name: 'Fixture', api: 'openai-completions', baseUrl: 'http://fixture.invalid', thinkingLevels: ['off'], isCustom: true }] }],
-    getProjectUIState: async () => ({}), hasApiKey: async () => true,
+    getProjectUIState: async () => ({}),
     getDirectoryTree: async () => [],
     listResourceDirectory: async () => [],
     chatLoadSession: async () => structuredClone(snapshots.get(active)!),

@@ -2,6 +2,8 @@ import { createRoot } from 'react-dom/client'
 import { flushSync } from 'react-dom'
 import { WorkbenchCompanion } from '../../src/renderer/src/components/WorkbenchCompanion'
 import { BackstageReader } from '../../src/renderer/src/features/editor/BackstageReader'
+import { CodeMirrorAdapter } from '../../src/renderer/src/components/markdown-editor/CodeMirrorAdapter'
+import { DEFAULT_WRITING_PREFERENCES } from '../../src/shared/manuscript'
 import { characterCount } from '../../src/shared/character-count'
 import { writingSourceLineCount } from '../../src/renderer/src/components/writing-layout'
 import { applyAppTheme } from '../../src/renderer/src/themes/appThemes'
@@ -36,6 +38,36 @@ const until = async (condition: () => boolean, message: string) => {
   const start = performance.now()
   while (!condition()) { if (performance.now() - start > 8000) throw new Error(message); await tick() }
 }
+function measureEditorUpdates() {
+  const host = document.createElement('div')
+  document.body.append(host)
+  const props = {
+    content: ('正文段落。'.repeat(20) + '\r\n').repeat(5000),
+    preferences: DEFAULT_WRITING_PREFERENCES, rootPath: null, filePath: null, onChange: () => {},
+  }
+  const adapter = new CodeMirrorAdapter(host, props, () => {})
+  const doc = adapter.view.state.doc
+  const slice = doc.sliceString
+  let fullReads = 0
+  try {
+    adapter.update(props)
+    doc.sliceString = function (from, to, separator) {
+      if (from === 0 && to === doc.length) fullReads++
+      return slice.call(this, from, to, separator)
+    }
+    const updates = 30
+    const start = performance.now()
+    for (let i = 0; i < updates; i++) adapter.update({ ...props, onSelectionCount: () => {} })
+    const elapsedMs = +(performance.now() - start).toFixed(2)
+    if (fullReads) throw new Error('Unchanged editor updates serialized the document ' + fullReads + ' times')
+    return { codeUnits: props.content.length, updates, fullReads, elapsedMs }
+  } finally {
+    doc.sliceString = slice
+    adapter.destroy()
+    host.remove()
+  }
+}
+
 const app = createRoot(document.getElementById('root')!)
 window.verifyDisplayPerformance = async () => {
   applyAppTheme('cobalt-hour')
@@ -101,5 +133,5 @@ window.verifyDisplayPerformance = async () => {
     elapsed.sort((a, b) => a - b)
     counts.push({ codeUnits: content.length, p50Ms: +elapsed[15].toFixed(2), p95Ms: +elapsed[28].toFixed(2) })
   }
-  return { listedFiles: files.length, reads: readPaths.length, counts }
+  return { listedFiles: files.length, reads: readPaths.length, editor: measureEditorUpdates(), counts }
 }

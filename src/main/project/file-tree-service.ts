@@ -1,11 +1,10 @@
-import type { FileNode, ResourceDirectoryEntry } from '../../shared/app-contracts'
+import type { FileNode, ResourceDirectoryEntry, TreeOperationResult } from '../../shared/app-contracts'
 import type { ResourceChangeKind } from '../../shared/project-ref'
 import { changeResources, getProjectVfs } from './project-vfs'
 import { documentChange, type ResourceMutation } from './resource-mutation'
 import { directChild, workspaceArea } from './resource-validation'
 import { childPath, parentPath, VfsError, type ResourceTransaction } from './vfs'
 
-type TreeReply = { success: true; path: string; status: 'committed' | 'unchanged' } | { success: false; error: string }
 type View = Pick<ResourceTransaction, 'snapshot'>
 
 async function readChildren(tx: View, parent: string): Promise<FileNode[]> {
@@ -15,7 +14,7 @@ async function readChildren(tx: View, parent: string): Promise<FileNode[]> {
   for (const child of entry.children) {
     const path = childPath(parent, child.name)
     result.push({
-      id: path, parentId: parent, name: child.name, path, relativePath: path,
+      parentPath: parent, name: child.name, path,
       isDirectory: child.kind === 'directory',
       ...(child.kind === 'directory' && parent !== '/' ? { children: await readChildren(tx, path) } : {}),
     })
@@ -34,12 +33,12 @@ export async function listResourceDirectory(root: string, path: string): Promise
 }
 
 async function mutateTree(root: string, address: string, action: (tx: ResourceTransaction) => Promise<string>,
-  kind: ResourceChangeKind = 'structure', previousPath?: string): Promise<ResourceMutation<TreeReply>> {
+  kind: ResourceChangeKind = 'structure', previousPath?: string): Promise<ResourceMutation<TreeOperationResult>> {
   try {
     workspaceArea(address)
     const { value: path, changed } = await changeResources(root, [address], action)
     return {
-      value: { success: true, path, status: changed ? 'committed' : 'unchanged' },
+      value: { success: true, path },
       change: changed ? { ...documentChange('workspace', path, kind), ...(previousPath ? { previousPath } : {}) } : undefined,
     }
   } catch (error) {
@@ -55,11 +54,10 @@ export function createTreeEntry(root: string, parent: string, name: string, kind
   })
 }
 
-export function reorderFiles(root: string, parent: string, paths: readonly string[]) {
+export function reorderFiles(root: string, parent: string, names: readonly string[]) {
   return mutateTree(root, parent, async tx => {
-    if (!Array.isArray(paths)) throw new VfsError('INVALID_FORMAT', '排序清单无效')
-    const items = new Map((await tx.snapshot(parent)).children.map(child => [childPath(parent, child.name), child.name]))
-    await tx.order(parent, paths.map(address => items.get(address) ?? ''))
+    if (!Array.isArray(names)) throw new VfsError('INVALID_FORMAT', '排序清单无效')
+    await tx.order(parent, names)
     return parent
   })
 }

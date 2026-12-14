@@ -136,7 +136,7 @@ export function createWindow(): void {
   mainWindow.on('close', event => {
     if (rendererReady && !approvedClose.has(mainWindow.webContents.id)) {
       event.preventDefault()
-      mainWindow.webContents.send('manuscript:closeRequested')
+      mainWindow.webContents.send('app:closeRequested')
     }
   })
 

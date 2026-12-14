@@ -77,7 +77,7 @@ function HistoryPane({ text, view, preferences, label }: {
     return () => { view.current = null; instance.destroy() }
   }, [text, view, label])
   return <div className="writing-page history-pane">
-    <div className="markdown-editor" style={writingLayoutStyle(text, preferences)}>
+    <div className="markdown-editor" style={writingLayoutStyle(preferences)}>
       <div className="markdown-editor-host" ref={host} />
     </div>
   </div>

@@ -14,7 +14,7 @@ class TestWindow extends EventEmitter {
     this.webContents.id = windows.length + 1
     this.webContents.mainFrame = { url: 'qings://app/index.html' }
     this.webContents.setWindowOpenHandler = () => {}
-    this.webContents.send = channel => this.webContents.emit(channel)
+    this.webContents.send = (channel, ...args) => this.webContents.emit(channel, ...args)
     windows.push(this)
   }
   loadURL() { return Promise.resolve() }
@@ -39,7 +39,15 @@ try {
       protocol: { registerSchemesAsPrivileged: () => {} },
     }
     if (request === '@electron-toolkit/utils') return { is: { dev: false } }
-    if (request === './debug-log') return { logInfo() {}, logWarn() {}, logError() {} }
+    if (request === '../project/project-lifecycle') return { drainProjectResources: async () => events.push('drain') }
+    if (request === '../desktop/app-update') return { appUpdate: {
+      state: () => ({ readyVersion: 'fixture' }),
+      apply() {
+        events.push('apply')
+        if (updateFailure) throw new Error('simulated updater launch failure')
+      },
+    } }
+    if (request === '../desktop/debug-log' || request === './debug-log') return { logInfo() {}, logWarn() {}, logError() {} }
     if (request === '../llm/conversation') return { hasRunningChats: () => running }
     if (request === 'react') return {
       useEffect: effect => { cleanup = effect() },
@@ -61,6 +69,10 @@ try {
   ;({ useWorkspaceClose } = require('../src/renderer/src/workbench/useWorkspaceClose.ts'))
 } finally { Module._load = originalLoad }
 
+function invoke(window, channel, ...args) {
+  return handlers.get(channel)({ sender: window.webContents, senderFrame: window.webContents.mainFrame }, ...args)
+}
+
 function mountWorkspace() {
   cleanup?.()
   events.length = 0
@@ -69,18 +81,17 @@ function mountWorkspace() {
   window.webContents.emit('did-finish-load')
   globalThis.window = { electronAPI: {
     onCloseRequested: callback => {
-      window.webContents.on('manuscript:closeRequested', callback)
-      return () => window.webContents.off('manuscript:closeRequested', callback)
+      window.webContents.on('app:closeRequested', callback)
+      return () => window.webContents.off('app:closeRequested', callback)
     },
     hasRunningTasks: async () => {
       if (queryFailure) throw new Error('simulated query failure')
-      return handlers.get('app:hasRunningTasks')({ sender: window.webContents, senderFrame: window.webContents.mainFrame })
+      return invoke(window, 'app:hasRunningTasks')
     },
     completeClose: async reason => {
       completeReason = reason
       events.push('complete')
-      if (updateFailure) throw new Error('simulated updater launch failure')
-      desktop.completeWindowClose(window.webContents.id)
+      await invoke(window, 'app:completeClose', reason)
     },
   } }
   confirmation = useWorkspaceClose(() => false, value => events.push('lock:' + value))
@@ -89,6 +100,7 @@ function mountWorkspace() {
 const tick = () => new Promise(resolve => setImmediate(resolve))
 async function main() {
   const window = mountWorkspace()
+  await assert.rejects(invoke(window, 'app:completeClose', 'invalid'), /关闭请求无效/)
   assert.equal(window.close(), true)
   await tick()
   assert.equal(visible, true)
@@ -112,7 +124,7 @@ async function main() {
   window.close()
   await tick()
   assert.equal(prompts, 2, 'An idle window must close without a prompt')
-  assert.deepEqual(events, ['inputs', 'lock:true', 'chat', 'documents', 'config', 'complete', 'lock:false'])
+  assert.deepEqual(events, ['inputs', 'lock:true', 'chat', 'documents', 'config', 'complete', 'drain', 'lock:false'])
   assert.equal(window.isDestroyed(), true)
 
   running = true
@@ -161,13 +173,13 @@ async function main() {
   running = false
   const updateWindow = mountWorkspace()
   updateFailure = true
-  updateWindow.webContents.emit('manuscript:closeRequested', 'update')
+  invoke(updateWindow, 'app:requestUpdate')
   await tick()
   assert.equal(completeReason, 'update', 'Update intent must survive the save/close pipeline')
   assert.equal(updateWindow.isDestroyed(), false, 'Failed updater launch must keep saved workspace open')
-  assert.deepEqual(events, ['inputs', 'lock:true', 'chat', 'documents', 'config', 'complete', 'lock:false'])
+  assert.deepEqual(events, ['inputs', 'lock:true', 'chat', 'documents', 'config', 'complete', 'drain', 'apply', 'lock:false'])
   updateFailure = false
-  updateWindow.webContents.emit('manuscript:closeRequested', 'update')
+  invoke(updateWindow, 'app:requestUpdate')
   await tick()
   assert.equal(updateWindow.isDestroyed(), true)
   cleanup()

@@ -7,8 +7,8 @@ import { VfsError, type ResourceTransaction } from './vfs'
 
 const CACHE_LIMIT = 4096
 type Count = { digest: string; value: number }
-type Request = { controller: AbortController; result: Promise<ProjectWritingStatistics> }
-type ProjectStatistics = { cache: Map<string, Count>; active: Map<string, Request> }
+type Request = { key?: string; controller: AbortController }
+type ProjectStatistics = { cache: Map<string, Count>; active: Map<Request, Promise<ProjectWritingStatistics>> }
 const projects = new Map<string, ProjectStatistics>()
 
 export function getProjectWritingStatistics(root: string, addresses?: string[]): Promise<ProjectWritingStatistics> {
@@ -22,39 +22,48 @@ export function getProjectWritingStatistics(root: string, addresses?: string[]):
     stats = { cache: new Map(), active: new Map() }
     projects.set(root, stats)
   }
-  const active = stats.active.get(key)
-  if (active) return active.result
-  const controller = new AbortController()
+  for (const [request, result] of stats.active) {
+    if (request.key === key) return result
+  }
+  const request = { key, controller: new AbortController() }
   const state = stats
-  const result = calculate(root, state.cache, controller.signal, selected).finally(() => state.active.delete(key))
-  state.active.set(key, { controller, result })
+  const result = calculate(root, state.cache, request, selected).finally(() => state.active.delete(request))
+  state.active.set(request, result)
   return result
 }
 
-async function calculate(root: string, cache: Map<string, Count>, signal: AbortSignal, selected?: Set<string>) {
+async function calculate(root: string, cache: Map<string, Count>, request: Request, selected?: Set<string>) {
+  const { signal } = request.controller
   const pool = await getProjectVfs(root)
+  const sources = await pool.query('/fiction', async tx => {
+    const sources: { path: string; content: string }[] = []
+    const entries = selected ? selectedSnapshots(tx, selected) : tx.walk('/fiction')
+    for await (const entry of entries) {
+      if (entry.kind === 'file') sources.push({ path: entry.path, content: entry.content })
+    }
+    // A later request may follow a save while this snapshot is being counted.
+    request.key = undefined
+    return sources
+  }, signal)
+  const files: Record<string, number> = {}
+  let total = 0
   let worker: Worker | undefined
   try {
-    return await pool.query('/fiction', async tx => {
-      const files: Record<string, number> = {}
-      let total = 0
-      const entries = selected ? selectedSnapshots(tx, selected) : tx.walk('/fiction')
-      for await (const entry of entries) {
-        if (entry.kind !== 'file') continue
-        const digest = sha256Hex(entry.content)
-        let count = cache.get(entry.path)
-        if (count?.digest !== digest) {
-          worker ??= new Worker(workerPath, { workerData: { operation: 'count' } })
-          count = { digest, value: await countText(worker, entry.content, signal) }
-        }
-        cache.delete(entry.path)
-        cache.set(entry.path, count)
-        if (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value!)
-        files[entry.path] = count.value
-        total += count.value
+    for (const { path, content } of sources) {
+      signal.throwIfAborted()
+      const digest = sha256Hex(content)
+      let count = cache.get(path)
+      if (count?.digest !== digest) {
+        worker ??= new Worker(workerPath, { workerData: { operation: 'count' } })
+        count = { digest, value: await countText(worker, content, signal) }
       }
-      return { total, files }
-    }, signal)
+      cache.delete(path)
+      cache.set(path, count)
+      if (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value!)
+      files[path] = count.value
+      total += count.value
+    }
+    return { total, files }
   } finally {
     await worker?.terminate()
   }
@@ -91,7 +100,7 @@ function countText(worker: Worker, content: string, signal: AbortSignal): Promis
 export async function releaseWritingStatistics(root: string): Promise<void> {
   const state = projects.get(root)
   if (!state) return
-  for (const request of state.active.values()) request.controller.abort()
-  await Promise.allSettled([...state.active.values()].map(request => request.result))
+  for (const request of state.active.keys()) request.controller.abort()
+  await Promise.allSettled(state.active.values())
   if (projects.get(root) === state) projects.delete(root)
 }

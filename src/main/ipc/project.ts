@@ -1,10 +1,11 @@
 import { handleTrustedIpc } from '../desktop/window'
 import { app } from 'electron'
-import { getCurrentProjectPath, setCurrentProjectPath, releaseOpenedProject, requireOpenedProjectPath, projectSnapshot, publishProjectResourceChanged } from '../desktop/project-context'
+import { getCurrentProjectPath, setCurrentProjectPath, releaseOpenedProject, requireOpenedProjectPath, publishProjectResourceChanged } from '../desktop/project-context'
 import { readEditorDraft, saveEditorDraft } from '../project/editor-draft-store'
 import { readLastProjectPath } from '../desktop/last-project-store'
 import { getProjectName, setProjectName } from '../project/project-ui-state-store'
-import { readCreativeMemory, saveCreativeMemory, listMemoryDocuments, editMemory, type MemoryEdit } from '../project/memory-service'
+import type { MemoryEdit } from '../../shared/app-contracts'
+import { editMemory } from '../project/memory-service'
 import { readProjectBackground, writeProjectBackground, clearProjectBackground } from '../project/project-background-store'
 import { logError, logInfo } from '../desktop/debug-log'
 import { clearProjectCache } from '../project/project-cache-service'
@@ -36,10 +37,7 @@ export function registerProjectHandlers(): void {
     }
   })
   handleTrustedIpc('project:release', (_event, projectRef: string) => releaseOpenedProject(projectRef))
-  handleTrustedIpc('project:getName', (_event, projectRef: string) => {
-    const rootPath = requireOpenedProjectPath(projectRef)
-    return getProjectName(rootPath)
-  })
+  handleTrustedIpc('project:getName', (_event, projectRef: string) => getProjectName(requireOpenedProjectPath(projectRef)))
   handleTrustedIpc('project:setName', (event, projectRef: string, projectName: string) => {
     const rootPath = requireOpenedProjectPath(projectRef)
     const result = setProjectName(rootPath, projectName)
@@ -47,23 +45,8 @@ export function registerProjectHandlers(): void {
     logInfo('project.rename', { projectName })
     return result
   })
-  handleTrustedIpc('project:listMemory', async (_event, projectRef: string) => {
-    const root = requireOpenedProjectPath(projectRef)
-    return projectSnapshot(root, '/memory', { items: await listMemoryDocuments(root) })
-  })
   handleTrustedIpc('project:editMemory', async (event, projectRef: string, edits: MemoryEdit[]) => {
     const root = requireOpenedProjectPath(projectRef)
     publishResourceMutation(event, projectRef, await editMemory(root, edits))
-  })
-  handleTrustedIpc('project:readCreativeMemory', async (_event, projectRef: string, address = '/memory/memory.md') => {
-    const rootPath = requireOpenedProjectPath(projectRef)
-    const result = await readCreativeMemory(rootPath, address)
-    return projectSnapshot(rootPath, result.path, result)
-  })
-  handleTrustedIpc('project:saveCreativeMemory', async (event, content: string, digest: string, projectRoot: string, address: string) => {
-    const rootPath = requireOpenedProjectPath(projectRoot)
-    const result = publishResourceMutation(event, projectRoot, await saveCreativeMemory(rootPath, address, content, digest))
-    logInfo('project.memory.save', { length: content.length })
-    return projectSnapshot(rootPath, result.path, result)
   })
 }

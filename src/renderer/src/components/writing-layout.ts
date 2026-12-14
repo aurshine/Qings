@@ -25,45 +25,25 @@ export function writingSourceLineCount(content: string): number {
   return count
 }
 
-// The editor owns the document layout; reading only adapts these same rules to CSS.
-export function writingLayoutOptions(content: string, preferences: WritingPreferences, lineCount = writingSourceLineCount(content)) {
+export function writingLayoutStyle(preferences: WritingPreferences, lineCount = 1): CSSProperties {
+  const lineHeight = Math.round(preferences.fontSize * preferences.lineHeight) + 'px'
+  const gutterDigits = Math.max(3, String(lineCount).length)
   return {
+    ...writingCanvasStyle(preferences),
     fontSize: preferences.fontSize,
-    lineHeight: Math.round(preferences.fontSize * preferences.lineHeight),
+    lineHeight,
     fontFamily: writingFont(preferences.font).family,
     fontWeight: 'normal',
     letterSpacing: preferences.letterSpacing,
-    lineNumbers: preferences.showLineNumbers ? 'on' as const : 'off' as const,
-    lineNumbersMinChars: Math.max(3, String(lineCount).length),
-    lineDecorationsWidth: WRITING_GUTTER_GAP,
-    wordWrap: 'on' as const,
-    wrappingStrategy: 'advanced' as const,
-    wrappingIndent: 'none' as const,
     tabSize: 4,
-    padding: { top: 48, bottom: 64 },
-    scrollbar: { vertical: 'visible' as const, horizontal: 'hidden' as const, verticalScrollbarSize: WRITING_SCROLLBAR_WIDTH, verticalSliderSize: WRITING_SCROLLBAR_WIDTH, useShadows: false, verticalHasArrows: false }
-  }
-}
-
-export function writingLayoutStyle(content: string, preferences: WritingPreferences, lineCount?: number): CSSProperties {
-  const options = writingLayoutOptions(content, preferences, lineCount)
-  return {
-    ...writingCanvasStyle(preferences),
-    fontSize: options.fontSize,
-    lineHeight: `${options.lineHeight}px`,
-    fontFamily: options.fontFamily,
-    fontWeight: options.fontWeight,
-    letterSpacing: options.letterSpacing,
-    tabSize: options.tabSize,
-    '--writing-line-height': `${options.lineHeight}px`,
-    '--writing-padding-top': `${options.padding.top}px`,
-    '--writing-padding-bottom': `${options.padding.bottom}px`,
-    '--writing-gutter-gap': `${options.lineDecorationsWidth}px`,
-    '--writing-scrollbar-width': `${options.scrollbar.verticalScrollbarSize}px`,
-    '--writing-scrollbar-inset': `${WRITING_SCROLLBAR_INSET}px`,
-    '--writing-scrollbar-min-thumb': `${WRITING_SCROLLBAR_MIN_THUMB}px`,
-    '--writing-gutter-width': options.lineNumbers === 'on'
-      ? `calc(round(nearest, ${options.lineNumbersMinChars}ch, 1px) + ${options.lineDecorationsWidth}px)` : `${options.lineDecorationsWidth}px`,
-    '--writing-text-width': undefined
+    '--writing-line-height': lineHeight,
+    '--writing-padding-top': '48px',
+    '--writing-padding-bottom': '64px',
+    '--writing-gutter-gap': WRITING_GUTTER_GAP + 'px',
+    '--writing-scrollbar-width': WRITING_SCROLLBAR_WIDTH + 'px',
+    '--writing-scrollbar-inset': WRITING_SCROLLBAR_INSET + 'px',
+    '--writing-scrollbar-min-thumb': WRITING_SCROLLBAR_MIN_THUMB + 'px',
+    '--writing-gutter-width': preferences.showLineNumbers
+      ? `calc(round(nearest, ${gutterDigits}ch, 1px) + ${WRITING_GUTTER_GAP}px)` : `${WRITING_GUTTER_GAP}px`,
   } as CSSProperties
 }

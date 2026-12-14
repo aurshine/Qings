@@ -94,9 +94,11 @@ try {
   }
   require('../src/preload/index.ts')
 } finally { Module._load = originalLoad }
-assert.equal(Object.hasOwn(bridge, 'aiTestConnection'), false, 'Removed settings actions must not leave an exposed IPC entry')
+for (const removed of ['aiTestConnection', 'hasApiKey', 'listMemory', 'readCreativeMemory', 'saveCreativeMemory']) {
+  assert.equal(Object.hasOwn(bridge, removed), false, 'Removed IPC method still exposed: ' + removed)
+}
 for (const [method, channel] of [
-  ['onCloseRequested', 'manuscript:closeRequested'], ['onAiChatStreamChunk', 'ai:chat-stream:chunk'],
+  ['onCloseRequested', 'app:closeRequested'], ['onAiChatStreamChunk', 'ai:chat-stream:chunk'],
   ['onAiChatStreamEnd', 'ai:chat-stream:end'], ['onAiResourceChanged', 'ai:resource-changed'],
   ['onAppUpdateState', 'app:updateStateChanged'],
 ]) {

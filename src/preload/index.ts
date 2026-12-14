@@ -35,9 +35,9 @@ const electronAPI: ElectronAPI = {
   downloadAppUpdate: () => ipcRenderer.invoke('app:downloadUpdate'),
   requestAppUpdate: () => ipcRenderer.invoke('app:requestUpdate'),
   onAppUpdateState: callback => subscribe('app:updateStateChanged', callback),
-  onCloseRequested: callback => subscribe('manuscript:closeRequested', (reason: unknown) => callback(reason === 'update' ? 'update' : undefined)),
+  onCloseRequested: callback => subscribe('app:closeRequested', (reason: unknown) => callback(reason === 'update' ? 'update' : undefined)),
   hasRunningTasks: () => ipcRenderer.invoke('app:hasRunningTasks'),
-  completeClose: reason => ipcRenderer.invoke('manuscript:completeClose', reason),
+  completeClose: reason => ipcRenderer.invoke('app:completeClose', reason),
 
 
   // FS APIs
@@ -51,7 +51,7 @@ const electronAPI: ElectronAPI = {
   revealInExplorer: (itemPath, projectRef) => ipcRenderer.invoke('fs:revealInExplorer', projectRef, itemPath),
   duplicate: (itemPath, projectRef) => ipcRenderer.invoke('fs:duplicate', projectRef, itemPath),
   moveFile: (sourcePath, destDirPath, projectRef) => ipcRenderer.invoke('fs:moveFile', projectRef, { sourcePath, destDirPath }),
-  setFileTreeOrder: (rootPath, parentId, orderedIds) => ipcRenderer.invoke('fs:setFileTreeOrder', { rootPath, parentId, orderedIds }),
+  setFileTreeOrder: (projectRef, parent, names) => ipcRenderer.invoke('fs:setFileTreeOrder', projectRef, parent, names),
   readProjectBackground: projectRef => ipcRenderer.invoke('project:readBackground', projectRef),
   writeProjectBackground: (data, projectRef) => ipcRenderer.invoke('project:writeBackground', projectRef, data),
   clearProjectBackground: projectRef => ipcRenderer.invoke('project:clearBackground', projectRef),
@@ -68,7 +68,6 @@ const electronAPI: ElectronAPI = {
   getApiKey: (rootPath, endpoint) => ipcRenderer.invoke('settings:getApiKey', rootPath, endpoint),
   setApiKey: (rootPath, endpoint, key) => ipcRenderer.invoke('settings:setApiKey', rootPath, endpoint, key),
   deleteApiKey: (rootPath, endpoint) => ipcRenderer.invoke('settings:deleteApiKey', rootPath, endpoint),
-  hasApiKey: (rootPath, endpoint) => ipcRenderer.invoke('settings:hasApiKey', rootPath, endpoint),
   getTokenUsage: rootPath => ipcRenderer.invoke('settings:getTokenUsage', rootPath),
 
   // Project path tracking
@@ -78,10 +77,7 @@ const electronAPI: ElectronAPI = {
   getProjectName: (projectRef) => ipcRenderer.invoke('project:getName', projectRef),
   clearCacheData: (projectRef) => ipcRenderer.invoke('project:clearCacheData', projectRef),
   setProjectName: (projectName, projectRef) => ipcRenderer.invoke('project:setName', projectRef, projectName),
-  listMemory: projectRef => ipcRenderer.invoke('project:listMemory', projectRef),
   editMemory: (projectRef, edits) => ipcRenderer.invoke('project:editMemory', projectRef, edits),
-  readCreativeMemory: (projectRef, path) => ipcRenderer.invoke('project:readCreativeMemory', projectRef, path),
-  saveCreativeMemory: (content, digest, rootPath, path) => ipcRenderer.invoke('project:saveCreativeMemory', content, digest, rootPath, path),
   readEditorDraft: (rootPath, key) => ipcRenderer.invoke('project:readEditorDraft', rootPath, key),
   saveEditorDraft: (rootPath, key, content) => ipcRenderer.invoke('project:saveEditorDraft', rootPath, key, content),
 

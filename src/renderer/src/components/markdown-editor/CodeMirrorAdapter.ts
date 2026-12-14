@@ -1,4 +1,4 @@
-import { Annotation, Compartment, EditorState, EditorSelection, type Extension } from '@codemirror/state'
+import { Compartment, EditorState, EditorSelection, type Extension } from '@codemirror/state'
 import { EditorView, GutterMarker, gutter, keymap, drawSelection, highlightActiveLine } from '@codemirror/view'
 import { markdown } from '@codemirror/lang-markdown'
 import { GFM } from '@lezer/markdown'
@@ -16,7 +16,10 @@ import { annotationMarks, setAnnotations } from './annotation-state'
 import { mapReference, references, setReference } from './reference-state'
 import { editorSource, sourceLineEndings } from './source-text'
 
-const externalChange = Annotation.define<boolean>()
+function optionsKey({ readOnly, editorLabel, preferences }: MarkdownEditorProps) {
+  // Font and spacing changes also require CodeMirror to remeasure its gutters.
+  return JSON.stringify([!!readOnly, editorLabel, preferences])
+}
 
 class BodyLineNumber extends GutterMarker {
   constructor(readonly label: string) { super() }
@@ -57,15 +60,15 @@ export class CodeMirrorAdapter {
   private referenceProp: SelectedTextContext | null | undefined
   private mouseUp: () => void
   private props: MarkdownEditorProps
-  private optionsKey = ''
+  private optionsKey: string
   private linkClick: (event: MouseEvent) => void
   private tableFocus: (event: FocusEvent) => void
   private tableBlur: (event: FocusEvent) => void
 
   constructor(parent: HTMLElement, props: MarkdownEditorProps, private positionChanged: () => void) {
     this.props = props
-    const changeGuard = this.changeGuard()
-    this.view = new EditorView({ parent, state: this.createState(props, changeGuard) })
+    this.optionsKey = optionsKey(props)
+    this.view = new EditorView({ parent, state: this.createState(props) })
     this.mouseUp = () => {
       if (!this.destroyed) this.view.dispatch({ effects: setMouseSelecting.of(false) })
     }
@@ -116,24 +119,26 @@ export class CodeMirrorAdapter {
     ]
   }
 
-  private changeGuard() {
-    return EditorState.transactionFilter.of(transaction => {
-      if (!transaction.docChanged || transaction.annotation(externalChange)) return transaction
-      return transaction.startState.readOnly ? [] : transaction
-    })
+  private syncOptions() {
+    const next = optionsKey(this.props)
+    if (this.optionsKey === next) return
+    this.optionsKey = next
+    this.view.dispatch({ effects: this.configuration.reconfigure(this.options(this.props)) })
   }
 
-  private createState(props: MarkdownEditorProps, guard: Extension): EditorState {
+  private createState(props: MarkdownEditorProps): EditorState {
     return EditorState.create({ doc: props.content, extensions: [
       sourceLineEndings(props.content), markdown({ extensions: [GFM] }),
       collapseOnSelectionFacet.of(true), mouseSelectingField, livePreviewPlugin, markdownStylePlugin,
       editorTheme, tableEditorPlugin(), linkPlugin({ openInNewTab: false }), codeBlockField({ copyButton: true }), previewInteractions,
       history(), drawSelection(), highlightActiveLine(), EditorView.lineWrapping,
       search({ top: true, createPanel: view => new EditorSearchPanel(view) }), keymap.of([{ key: 'Mod-h', scope: 'editor search-panel', run: view => openEditorSearch(view, true) }, ...searchKeymap, ...historyKeymap, ...defaultKeymap]),
-      guard, references, annotationMarks, this.configuration.of(this.options(props)),
+      EditorState.transactionFilter.of(transaction => transaction.docChanged && transaction.startState.readOnly ? [] : transaction),
+      references, annotationMarks, this.configuration.of(this.options(props)),
       EditorView.updateListener.of(update => {
-        if (update.docChanged && update.startState.field(references).context !== update.state.field(references).context) this.props.onSelectedTextChange?.(update.state.field(references).context)
-        if (update.docChanged && !update.transactions.some(transaction => transaction.annotation(externalChange))) {
+        if (update.docChanged) {
+          const context = update.state.field(references).context
+          if (update.startState.field(references).context !== context) this.props.onSelectedTextChange?.(context)
           const content = editorSource(update.state)
           this.props.onChange(content)
           this.props.onTrackAnnotations?.(update.state.doc, update.changes, content)
@@ -158,14 +163,13 @@ export class CodeMirrorAdapter {
   }
 
   private finishComposition() {
-    if (this.destroyed) return
-    if (this.tableEditing) return
+    if (this.destroyed || this.tableEditing || !this.composing) return
     // CodeMirror processes the native final input before this task runs.
     this.props.onChange(editorSource(this.view.state))
     this.composing = false
     this.props.onComposingChange?.(false)
     if (this.props.annotations) this.view.dispatch({ effects: setAnnotations.of(this.props.annotations) })
-    this.view.dispatch({ effects: this.configuration.reconfigure(this.options(this.props)) })
+    this.syncOptions()
   }
 
   async settleInput() {
@@ -189,7 +193,7 @@ export class CodeMirrorAdapter {
     if (this.composing) return
     const changed = editorSource(this.view.state) !== props.content
     if (changed) {
-      const next = this.createState(props, this.changeGuard())
+      const next = this.createState(props)
       const oldState = this.view.state
       const changes = externalDocumentChanges(oldState, next.doc)
       this.props.onTrackAnnotations?.(next.doc, changes, props.content)
@@ -205,9 +209,8 @@ export class CodeMirrorAdapter {
       if (snapshot) this.view.dispatch({ effects: snapshot })
     }
     if (annotationsChanged || (changed && props.annotations?.length)) this.view.dispatch({ effects: setAnnotations.of(props.annotations ?? []) })
-    const optionsKey = JSON.stringify([props.readOnly, props.editorLabel, props.preferences])
-    if (!changed && optionsKey !== this.optionsKey) this.view.dispatch({ effects: this.configuration.reconfigure(this.options(props)) })
-    this.optionsKey = optionsKey
+    if (changed) this.optionsKey = optionsKey(props)
+    else this.syncOptions()
     if (referenceChanged) this.setReference(props.selectedTextContext ?? null)
     this.referenceProp = props.selectedTextContext
   }

@@ -10,13 +10,13 @@
 
 `src/shared/electron-api.ts` 定义跨进程方法和数据，`src/preload/index.ts` 暴露具名功能调用，事件订阅剥离 Electron 对象并返回清理函数。`src/main/ipc/` 的处理器在可信窗口检查后解析 ProjectRef，再将已授权的物理根传给领域方法。普通资源地址为虚拟地址，输入的物理路径仅在选择和切换项目等明确入口接受。
 
-`src/main/desktop/project-context.ts` 持有当前项目、挂载引用和通知 revision。打开路径先解析真实目录，由 `src/main/project/project-lifecycle.ts` 恢复待处理提交并挂载 VFS，再签发或复用 ProjectRef，记录上次目录。资源准备成功是签发条件。跨项目结果和通知携带身份，消费方依据项目与资源身份接纳。[VFS 设计](vfs-module-design.md)
+`src/main/desktop/project-context.ts` 以 ProjectRef 为键，在同一条挂载记录中保存真实目录、通知 revision 与在途释放任务。快照和变更通知使用原请求的 ProjectRef。打开路径先解析真实目录，由 `src/main/project/project-lifecycle.ts` 恢复待处理提交并挂载 VFS，再签发或复用 ProjectRef，记录上次目录。资源准备成功是签发条件。跨项目结果和通知携带身份，消费方依据项目与资源身份接纳。[VFS 设计](vfs-module-design.md)
 
 `src/renderer/src/workbench/project-lifecycle.ts` 切换后为旧项目排空聊天、文档、配置和缓存，再请求主进程释放。主进程确认该项目的聊天已结束，释放期间暂停接收新操作，等项目提交队列完成后关闭资源。释放成功时丢弃该项目的会话对象并撤销授权。同一项目的在途释放可以合并，重新打开等待在途释放。
 
 ## 关闭与更新
 
-桌面设施经窄桥请求关闭，由 `src/renderer/src/workbench/useWorkspaceClose.ts` 查询活跃任务并按需确认。确认后收尾编辑输入、停止聊天调度并等待已开始的工具、排空文档与配置，再通知主进程完成关闭。恢复稿为正式保存失败时提供耐久保障。在无法持久化编辑时保留窗口和重试入口。更新重启复用该流程，应用已校验的候选包后完成关闭。[安装与更新](packaging-design.md)
+窗口关闭和应用更新共用 `app:closeRequested` 事件。`src/main/ipc/app.ts` 处理更新请求和 `app:completeClose`，负责等待项目资源排空并在应用更新前复查活跃任务。关闭请求由 `src/renderer/src/workbench/useWorkspaceClose.ts` 查询活跃任务并按需确认。确认后收尾编辑输入、停止聊天调度并等待已开始的工具、排空文档与配置，再通知主进程完成关闭。恢复稿为正式保存失败时提供耐久保障。在无法持久化编辑时保留窗口和重试入口。更新重启复用该流程，应用已校验的候选包后完成关闭。[安装与更新](packaging-design.md)
 
 ## 文件、资产与日志
 

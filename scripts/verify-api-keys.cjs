@@ -36,10 +36,10 @@ new Function('require', 'module', 'exports', '__filename', '__dirname', output)(
   path.join(directory, 'secret-store-test.cjs'),
   directory,
 )
-const { setApiKey, getApiKey, hasApiKey, deleteApiKey, readChatGPTSecret, writeChatGPTSecret, getChatGPTHostId } = bundled.exports
+const { setApiKey, getApiKey, deleteApiKey, readChatGPTSecret, writeChatGPTSecret, getChatGPTHostId } = bundled.exports
 const setKey = (endpoint, key) => setApiKey(endpoint, key, projectA, 'https://example.test/v1')
 const getKey = endpoint => getApiKey(endpoint, projectA)
-const hasKey = endpoint => hasApiKey(endpoint, projectA)
+const hasKey = endpoint => Boolean(getKey(endpoint).key)
 const deleteKey = endpoint => deleteApiKey(endpoint, projectA)
 
 try {
@@ -57,7 +57,7 @@ try {
   assert.equal(setKey('provider-a', '$QINGS_VERIFY_API_KEY').ok, true)
   assert.deepEqual(getKey('provider-a'), { key: 'resolved-secret', encrypted: false })
   assert.equal(hasKey('provider-a'), true)
-  assert.equal(hasApiKey('provider-a', projectB), false, 'Projects must not share credentials')
+  assert.equal(getApiKey('provider-a', projectB).key, '', 'Projects must not share credentials')
   const secretFile = path.join(projectA, '.llm.yaml')
   assert.equal(fs.existsSync(path.join(directory, 'project-secrets')), false)
   assert.equal(fs.existsSync(path.join(directory, 'chatgpt-secrets')), false)

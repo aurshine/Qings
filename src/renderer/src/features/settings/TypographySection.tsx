@@ -27,7 +27,7 @@ export default function TypographySection({ rootPath }: { rootPath: string | nul
       <section className="aw-settings-card writing-preferences-preview" aria-label="排版实时预览">
         <h3 className="aw-settings-card-title">预览</h3>
         <div className="typography-sample">
-          {sample.map((line, index) => <p key={line} style={writingLayoutStyle(line, preferences)}>
+          {sample.map((line, index) => <p key={line} style={writingLayoutStyle(preferences)}>
             {preferences.showLineNumbers && <span aria-hidden="true">{index + 1}</span>}
             {line}
           </p>)}

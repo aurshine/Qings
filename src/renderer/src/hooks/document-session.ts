@@ -11,7 +11,6 @@ interface DraftPersistence<T = unknown> {
 type DocumentStatus = 'loading' | 'clean' | 'dirty' | 'saving' | 'conflict' | 'error'
 export class DocumentConflict extends Error {}
 const equal = (left: unknown, right: unknown) => typeof left === 'string' ? left === right : JSON.stringify(left) === JSON.stringify(right)
-const countBody = (value: unknown) => typeof value === 'string' ? characterCount(value) : 0
 // A session owns the working value and save task even when its recovery address changes.
 export class DocumentSession<T> {
   private countedValue: T | undefined
@@ -19,14 +18,13 @@ export class DocumentSession<T> {
   get contentCount(): number {
     if (this.countedValue !== this.value) {
       this.countedValue = this.value
-      this.countedCharacters = countBody(this.value)
+      this.countedCharacters = typeof this.value === 'string' ? characterCount(this.value) : 0
     }
     return this.countedCharacters
   }
   value: T
   baseline: SavedValue<T>
   editRevision = 0
-  baselineCount = 0
   error = ''
   conflict: string | null = null
   recoveryError = ''
@@ -52,7 +50,6 @@ export class DocumentSession<T> {
   }, private delay = 800, readonly recoveryOnly = false) {
     this.value = initial.value
     this.baseline = initial
-    this.countBaseline()
     this.ready = this.drafts.read().then(raw => {
       if (raw) {
         const recovered = this.drafts.decode ? this.drafts.decode(raw) : JSON.parse(raw)
@@ -62,10 +59,10 @@ export class DocumentSession<T> {
         this.baseline = equal(recovered.value, initial.value) ? initial : recovered.baseline
         this.editRevision = recovered.editRevision ?? 0
         if (!recoveryOnly && this.dirty && this.baseline.version !== initial.version) this.conflict = '已恢复草稿，磁盘内容也有变化，请处理冲突或另存为。'
-        this.countBaseline()
       }
       this.loaded = true
-      if (raw) this.persistedRevision = this.snapshotRevision
+      // The read establishes revision zero, even when no draft exists.
+      this.persistedRevision = 0
       this.notify()
     }).catch(error => { this.error = String(error); this.notify(); throw error })
     void this.ready.catch(() => {})
@@ -85,7 +82,6 @@ export class DocumentSession<T> {
   get status(): DocumentStatus { return !this.loaded ? (this.error ? 'error' : 'loading') : this.recoveryError ? 'error' : this.conflict ? 'conflict' : this.error ? 'error' : this.saving ? 'saving' : this.dirty && (!this.recoveryOnly || this.persistedRevision !== this.snapshotRevision) ? 'dirty' : 'clean' }
   whenReady() { return this.ready }
   subscribe(listener: () => void) { this.listeners.add(listener); return () => { this.listeners.delete(listener) } }
-  private countBaseline() { this.baselineCount = countBody(this.baseline.value) }
   private notify() {
     for (const listener of this.listeners) listener()
   }
@@ -122,6 +118,7 @@ export class DocumentSession<T> {
   }
   persist(): Promise<void> {
     if (this.persistence) return this.persistence
+    if (this.persistedRevision === this.snapshotRevision) return Promise.resolve()
     this.persistence = (async () => {
       await Promise.resolve()
       try {
@@ -165,7 +162,6 @@ export class DocumentSession<T> {
   markConflict(message: string) { this.conflict = message; this.schedule(); this.notify() }
   rebase(incoming: SavedValue<T>, discard = false) {
     this.baseline = incoming
-    this.countBaseline()
     if (discard) { this.value = incoming.value; this.editRevision++ }
     this.snapshotRevision++
     this.error = ''; this.conflict = null
@@ -175,6 +171,7 @@ export class DocumentSession<T> {
   flush(): Promise<void> {
     if (this.composing) return Promise.reject(new Error('请先完成输入法候选，再保存或切换文档'))
     if (this.pending) return this.pending
+    if (!this.persistence && this.persistedRevision === this.snapshotRevision && this.status === 'clean') return Promise.resolve()
     if (this.timer) clearTimeout(this.timer)
     this.timer = null
     this.pending = (async () => {
@@ -189,7 +186,6 @@ export class DocumentSession<T> {
           const revision = this.editRevision
           const result = await this.write(this.value, this.baseline.version, this)
           this.baseline = result
-          this.countBaseline()
           if (this.editRevision === revision) this.value = result.value
           this.snapshotRevision++
           await this.persist()
@@ -218,7 +214,7 @@ export class DocumentSession<T> {
     }
     this.ended = true
     this.baseline = { value: this.value, version: this.baseline.version }
-    this.countBaseline(); this.conflict = null; this.error = ''; this.notify()
+    this.conflict = null; this.error = ''; this.notify()
   }
   /** Stop future autosave timers after the owning project has reached a durable state. */
   suspend() {

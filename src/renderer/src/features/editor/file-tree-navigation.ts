@@ -3,7 +3,7 @@ import type { FileNode } from '../../global'
 export type TreePosition = 'before' | 'after'
 
 export function canMoveTreeEntry(source: FileNode, destination: string): boolean {
-  return destination !== source.parentId && destination !== source.path && !destination.startsWith(source.path + '/')
+  return destination !== source.parentPath && destination !== source.path && !destination.startsWith(source.path + '/')
 }
 
 export function findTreeSiblings(nodes: FileNode[], path: string): FileNode[] {

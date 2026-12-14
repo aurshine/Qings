@@ -15,7 +15,7 @@ async function main() {
   process.env.OPENAI_API_KEY = 'global-key-must-not-be-used'
   globalThis.__catalogKeys = new Map([[root, new Map([['opencode', 'project-zen-key']])]])
   const runtime = await loadPiFixture(`export { getModelCatalog, readLocalModelCatalog, createProjectModelRuntime } from './src/main/llm/models/project-model-runtime'; export { resolveClientConfig } from './src/main/llm/models/model-resolver'; export { readProjectModelCatalog, readProviderModelConfig, updateModelConfig } from './src/main/llm/models/model-settings';`, 'model-catalog', {
-    '../../desktop/secretStore': 'export const getApiKey = (provider, root) => ({ key: globalThis.__catalogKeys.get(root)?.get(provider) ?? "", encrypted: true }); export const setApiKey = () => { throw new Error("Unexpected key write") }; export const deleteApiKey = () => false; export const hasApiKey = (provider, root) => !!getApiKey(provider, root).key;',
+    '../../desktop/secretStore': 'export const getApiKey = (provider, root) => ({ key: globalThis.__catalogKeys.get(root)?.get(provider) ?? "", encrypted: true }); export const setApiKey = () => { throw new Error("Unexpected key write") }; export const deleteApiKey = () => false;',
   })
   const { opencodeProvider } = await import('@earendil-works/pi-ai/providers/opencode')
   const baseline = opencodeProvider().getModels()[0]

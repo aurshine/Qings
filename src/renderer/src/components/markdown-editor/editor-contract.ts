@@ -31,13 +31,14 @@ export interface MarkdownEditorProps {
 
 /** The source is the authority. Wrapping and hidden syntax do not create lines. */
 export function sourceLineRange(source: string, first: number, last: number) {
-  const lines: Array<{ start: number; end: number }> = []
-  let start = 0
-  for (const match of source.matchAll(/\r\n|\r|\n/g)) { lines.push({ start, end: match.index! }); start = match.index! + match[0].length }
-  lines.push({ start, end: source.length })
-  if (!Number.isSafeInteger(first) || !Number.isSafeInteger(last) || first < 1 || last < first || last > lines.length) return null
-  const startOffset = lines[first - 1].start
-  const endOffset = lines[last - 1].end
+  if (!Number.isSafeInteger(first) || !Number.isSafeInteger(last) || first < 1 || last < first) return null
+  let line = 1, startOffset = 0, endOffset = source.length
+  for (const match of source.matchAll(/\r\n|\r|\n/g)) {
+    if (line === last) { endOffset = match.index; break }
+    line++
+    if (line === first) startOffset = match.index + match[0].length
+  }
+  if (line < last) return null
   const text = source.slice(startOffset, endOffset)
   return { text, startOffset, endOffset, offset: first, limit: last - first + 1 }
 }

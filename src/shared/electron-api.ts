@@ -24,12 +24,12 @@ import type {
   ChatSession,
   ChatSessionMeta,
   FileNode,
+  TreeOperationResult,
   ResourceDirectoryEntry,
-  CreativeMemoryDocument,
+  MemoryEdit,
 } from './app-contracts'
 
-type OperationResult = { success: boolean; error?: string; status?: 'committed' | 'unchanged' | 'conflict' | 'invalid' | 'missing' | 'failed' | 'pending'; operationId?: string; committedPaths?: string[] }
-type PathOperationResult = OperationResult & { path?: string }
+type OperationResult = { success: boolean; error?: string }
 
 export interface ElectronAPI {
   getChatGPTState: (root: ProjectRef) => Promise<import('./chatgpt').ChatGPTStateView>
@@ -65,14 +65,14 @@ export interface ElectronAPI {
   selectDirectory: () => Promise<string | null>
   getDirectoryTree: (dirPath: string, projectRef: ProjectRef) => Promise<FileNode[]>
   listResourceDirectory: (path: string, projectRef: ProjectRef) => Promise<ResourceDirectoryEntry[]>
-  createFile: (dirPath: string, fileName: string, projectRef: ProjectRef) => Promise<PathOperationResult>
-  createDirectory: (dirPath: string, folderName: string, projectRef: ProjectRef) => Promise<PathOperationResult>
-  rename: (oldPath: string, newName: string, projectRef: ProjectRef) => Promise<PathOperationResult>
-  delete: (itemPath: string, projectRef: ProjectRef) => Promise<OperationResult>
+  createFile: (dirPath: string, fileName: string, projectRef: ProjectRef) => Promise<TreeOperationResult>
+  createDirectory: (dirPath: string, folderName: string, projectRef: ProjectRef) => Promise<TreeOperationResult>
+  rename: (oldPath: string, newName: string, projectRef: ProjectRef) => Promise<TreeOperationResult>
+  delete: (itemPath: string, projectRef: ProjectRef) => Promise<TreeOperationResult>
   revealInExplorer: (itemPath: string, projectRef: ProjectRef) => Promise<OperationResult>
-  duplicate: (itemPath: string, projectRef: ProjectRef) => Promise<PathOperationResult>
-  moveFile: (sourcePath: string, destDirPath: string, projectRef: ProjectRef) => Promise<PathOperationResult>
-  setFileTreeOrder: (rootPath: ProjectRef, parentId: string, orderedIds: string[]) => Promise<OperationResult>
+  duplicate: (itemPath: string, projectRef: ProjectRef) => Promise<TreeOperationResult>
+  moveFile: (sourcePath: string, destDirPath: string, projectRef: ProjectRef) => Promise<TreeOperationResult>
+  setFileTreeOrder: (projectRef: ProjectRef, parent: string, names: string[]) => Promise<TreeOperationResult>
   readProjectBackground: (projectRef: ProjectRef) => Promise<string | null>
   writeProjectBackground: (data: string, projectRef: ProjectRef) => Promise<OperationResult>
   clearProjectBackground: (projectRef: ProjectRef) => Promise<OperationResult>
@@ -87,7 +87,6 @@ export interface ElectronAPI {
   getApiKey: (rootPath: ProjectRef | null, endpoint: string) => Promise<{ key: string; encrypted: boolean }>
   setApiKey: (rootPath: ProjectRef | null, endpoint: string, key: string) => Promise<{ ok: boolean; encrypted: boolean; error?: string }>
   deleteApiKey: (rootPath: ProjectRef | null, endpoint: string) => Promise<boolean>
-  hasApiKey: (rootPath: ProjectRef | null, endpoint: string) => Promise<boolean>
   getTokenUsage: (rootPath: ProjectRef) => Promise<TokenUsageRecord[]>
   getLastProjectPath: () => Promise<string | null>
   setCurrentProjectPath: (rootPath: string) => Promise<ProjectRef | null>
@@ -95,10 +94,7 @@ export interface ElectronAPI {
   getProjectName: (projectRef: ProjectRef) => Promise<string>
   clearCacheData: (projectRef: ProjectRef) => Promise<{ removed: number; removedHistories: number; removedResources: number }>
   setProjectName: (projectName: string, projectRef: ProjectRef) => Promise<string>
-  listMemory: (projectRef: ProjectRef) => Promise<ProjectResourceSnapshot<{ items: import('./app-contracts').MemorySummary[] }>>
-  editMemory: (projectRef: ProjectRef, edits: Array<{ path: string; digest: string | null; content: string | null; destination?: string }>) => Promise<unknown>
-  readCreativeMemory: (projectRef: ProjectRef, path?: string) => Promise<ProjectResourceSnapshot<CreativeMemoryDocument>>
-  saveCreativeMemory: (content: string, digest: string, rootPath: ProjectRef, path: string) => Promise<ProjectResourceSnapshot<CreativeMemoryDocument>>
+  editMemory: (projectRef: ProjectRef, edits: MemoryEdit[]) => Promise<void>
   readEditorDraft: (rootPath: ProjectRef, key: string) => Promise<string | null>
   saveEditorDraft: (rootPath: ProjectRef, key: string, content: string | null) => Promise<void>
   aiGenerateChatTitle: (params: GenerateChatTitleParams) => Promise<GenerateChatTitleResult>

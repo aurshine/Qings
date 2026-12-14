@@ -54,7 +54,7 @@ export function MarkdownReading({ content, preferences, label, ...interactions }
     if (bodyRef.current) observer.observe(bodyRef.current)
     return () => observer.disconnect()
   }, [content, preferences])
-  return <div className="markdown-reading-surface" style={writingLayoutStyle(content, preferences, lineCount)}>
+  return <div className="markdown-reading-surface" style={writingLayoutStyle(preferences, lineCount)}>
     {interactionLayer}
     <article tabIndex={0} ref={scrollRef} id={contentId} onScroll={measure} className={`writing-reading${preferences.showLineNumbers ? ' with-line-numbers' : ''}`} aria-label={label}>
       <div ref={bodyRef}>

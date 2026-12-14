@@ -10,7 +10,7 @@ import { EditorView } from '@codemirror/view'
 import { SearchQuery, setSearchQuery, findNext } from '@codemirror/search'
 import type { MarkdownEditorProps } from '../../src/renderer/src/components/markdown-editor/editor-contract'
 import { appThemes, applyAppTheme } from '../../src/renderer/src/themes/appThemes'
-import { writingLayoutOptions, writingLayoutStyle } from '../../src/renderer/src/components/writing-layout'
+import { writingLayoutStyle } from '../../src/renderer/src/components/writing-layout'
 import type { SelectedTextContext } from '../../src/renderer/src/global'
 import { createElement } from 'react'
 import { flushSync } from 'react-dom'
@@ -249,7 +249,7 @@ export async function verifyLineSpacing() {
     try {
       for (const showLineNumbers of [true, false]) for (const font of ['serif', 'sans'] as const) for (const lineHeight of [1.2, 2.5, 1.6]) {
         props = { ...props, preferences: { ...props.preferences, font, fontSize: 24, lineHeight, showLineNumbers } }
-        Object.assign(host.style, writingLayoutStyle(props.content, props.preferences), { width: '420px', height: '800px' })
+        Object.assign(host.style, writingLayoutStyle(props.preferences), { width: '420px', height: '800px' })
         adapter.update(props)
         await document.fonts.ready
         await tick()
@@ -280,8 +280,8 @@ export async function verifyGutterWidth() {
   const measurements: unknown[] = []
   for (const font of ['serif', 'sans'] as const) {
     const preferences = { ...DEFAULT_WRITING_PREFERENCES, font, fontSize: 30, showLineNumbers: true }
-    const layout = writingLayoutOptions('', preferences)
-    Object.assign(host.style, { fontSize: '30px', fontFamily: layout.fontFamily, lineHeight: `${layout.lineHeight}px`, height: '600px', width: '1000px' })
+    const layout = writingLayoutStyle(preferences)
+    Object.assign(host.style, { fontSize: '30px', fontFamily: layout.fontFamily, lineHeight: layout.lineHeight, height: '600px', width: '1000px' })
     let baseline: number[] | undefined
     for (const count of [2, 9, 10, 99, 100, 999, 1000, 9999]) for (const metadata of ['', '正文\n']) {
       const props: MarkdownEditorProps = { content: metadata + Array(count - (metadata ? 1 : 0)).fill('正文。').join('\n'), filePath: count % 2 ? '第1话 标题.md' : '第10话 标题.md', rootPath: null, preferences, onChange: () => {} }
@@ -353,8 +353,8 @@ export async function verifyPastedLines() {
   let lastProps: MarkdownEditorProps | undefined
   for (const separator of ['\n', '\r\n', '\r']) for (const metadata of [false, true]) for (const [index, text] of clipboardTexts.entries()) {
     const preferences = { ...DEFAULT_WRITING_PREFERENCES, font: index % 2 ? 'sans' as const : 'serif' as const, fontSize: index % 2 ? 19 : 30 }
-    const layout = writingLayoutOptions('', preferences)
-    Object.assign(host.style, { fontSize: `${layout.fontSize}px`, lineHeight: `${layout.lineHeight}px`, fontFamily: layout.fontFamily, width: index % 2 ? '1000px' : '320px', height: '2000px' })
+    const layout = writingLayoutStyle(preferences)
+    Object.assign(host.style, { fontSize: `${layout.fontSize}px`, lineHeight: layout.lineHeight, fontFamily: layout.fontFamily, width: index % 2 ? '1000px' : '320px', height: '2000px' })
     const prefix = metadata ? ['序言', '', '接续正文。', ''].join(separator) : ''
     const source = prefix + '原有前文。' + separator + '原有后文。' + separator
     const firstBodyLine = metadata ? 4 : 1

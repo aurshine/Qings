@@ -8,23 +8,16 @@ export interface ResourceDirectoryEntry {
 }
 
 export interface FileNode {
-  id: string
-  parentId: string
+  parentPath: string
   name: string
   path: string
-  relativePath: string
   isDirectory: boolean
   children?: FileNode[]
 }
 
-export interface CreativeMemoryDocument {
-  diagnostics?: string[]
-  path: string
-  exists: boolean
-  content: string
-  digest: string
-}
-export interface MemorySummary { path: string; name: string }
+export type TreeOperationResult = { success: true; path: string } | { success: false; error: string }
+
+export interface MemoryEdit { path: string; digest: string | null; content: string | null; destination?: string }
 
 export interface SkillManagerDraft { path: string; content: string; expectedDigest?: string; description?: string }
 export interface SkillDocument { path: string; content: string; digest: string; error?: string; description?: string }

@@ -5,7 +5,7 @@ import type { ProviderView } from '../../../shared/model-catalog'
 import type { ProviderConfiguration } from '../../../shared/model-configuration'
 import { createProjectModelRuntime, getModelCatalog, readLocalModelCatalog } from './project-model-runtime'
 
-export { deleteApiKey, getApiKey, hasApiKey } from '../../desktop/secretStore'
+export { deleteApiKey, getApiKey } from '../../desktop/secretStore'
 export { readAISettings, saveAISettings } from '../../project/ai-settings-store'
 export { updateModelConfig } from '../../project/model-config-store'
 

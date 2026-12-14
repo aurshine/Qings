@@ -1,4 +1,3 @@
-import path from 'path'
 import { randomUUID } from 'crypto'
 import fs from 'fs'
 import { app, type WebContents } from 'electron'
@@ -8,92 +7,79 @@ import { mountProjectResources, releaseProjectResources } from '../project/proje
 import { hasRunningChats, releaseProjectConversations } from '../llm/conversation'
 import type { ProjectRef, ResourceChange, ProjectResourceChange, ProjectResourceSnapshot } from '../../shared/project-ref'
 
-let currentRootPath: string | null = null
-const mounts = new Map<ProjectRef, string>()
-const roots = new Map<string, ProjectRef>()
-const revisions = new Map<ProjectRef, number>()
-const releases = new Map<string, Promise<void>>()
-
-export function getCurrentProjectPath(): string | null { return currentRootPath }
-configureLogProjectProvider(getCurrentProjectPath)
-
-function mountedProjectPath(projectRef: ProjectRef): string {
-  const root = mounts.get(projectRef)
-  if (!root) throw new Error('项目尚未打开或身份无效')
-  return root
+interface ProjectMount {
+  ref: ProjectRef
+  root: string
+  revision: number
+  release?: Promise<void>
 }
 
-export function requireOpenedProjectPath(projectRef: ProjectRef): string {
-  const root = mountedProjectPath(projectRef)
-  if (releases.has(root)) throw new Error('项目正在释放，请重新打开项目')
-  return root
+let current: ProjectMount | null = null
+const mounts = new Map<ProjectRef, ProjectMount>()
+
+export function getCurrentProjectPath(): string | null { return current?.root ?? null }
+configureLogProjectProvider(getCurrentProjectPath)
+
+function mountedProject(ref: ProjectRef): ProjectMount {
+  const mount = mounts.get(ref)
+  if (!mount) throw new Error('项目尚未打开或身份无效')
+  return mount
+}
+
+export function requireOpenedProjectPath(ref: ProjectRef): string {
+  const mount = mountedProject(ref)
+  if (mount.release) throw new Error('项目正在释放，请重新打开项目')
+  return mount.root
 }
 
 export async function setCurrentProjectPath(rootPath: string): Promise<ProjectRef | null> {
   if (!rootPath) {
-    currentRootPath = null;
+    current = null
     return null
   }
-  const nextRootPath = rootPath.startsWith('project_') ? mountedProjectPath(rootPath) : fs.realpathSync(rootPath)
-  if (!fs.statSync(nextRootPath).isDirectory()) throw new Error('项目路径不是目录')
-  await releases.get(nextRootPath)?.catch(() => {})
-  const durationsMs = await mountProjectResources(nextRootPath)
-  if (currentRootPath && path.resolve(currentRootPath) === path.resolve(nextRootPath)) return roots.get(nextRootPath)!
-  saveLastProjectPath(app.getPath('userData'), nextRootPath)
-  currentRootPath = nextRootPath
-  const ref = roots.get(nextRootPath) ?? `project_${randomUUID()}`
-  roots.set(nextRootPath, ref); mounts.set(ref, nextRootPath)
-  if (!revisions.has(ref)) revisions.set(ref, 0)
+  const root = rootPath.startsWith('project_') ? mountedProject(rootPath).root : fs.realpathSync(rootPath)
+  if (!fs.statSync(root).isDirectory()) throw new Error('项目路径不是目录')
+  const findMount = () => Array.from(mounts.values()).find(mount => mount.root === root)
+  await findMount()?.release?.catch(() => {})
+  const durationsMs = await mountProjectResources(root)
+  if (current?.root === root) return current.ref
+  saveLastProjectPath(app.getPath('userData'), root)
+  current = findMount() ?? { ref: `project_${randomUUID()}`, root, revision: 0 }
+  mounts.set(current.ref, current)
   logInfo('project.open.timings', { durationsMs })
-  return ref
+  return current.ref
 }
 
 /** Revoke an inactive mount only after its writes and project-scoped caches have settled. */
-export async function releaseOpenedProject(projectRef: ProjectRef): Promise<void> {
-  const root = mounts.get(projectRef)
-  if (!root) return
-  if (currentRootPath && path.resolve(currentRootPath) === path.resolve(root)) throw new Error('不能释放当前项目')
-  const pending = releases.get(root)
-  if (pending) return pending
+export async function releaseOpenedProject(ref: ProjectRef): Promise<void> {
+  const mount = mounts.get(ref)
+  if (!mount) return
+  if (current === mount) throw new Error('不能释放当前项目')
+  if (mount.release) return mount.release
+  const { root } = mount
   if (hasRunningChats(root)) throw new Error('请先停止此项目的生成任务')
-  const release = (async () => {
-    await releaseProjectResources(root, () => {
-      if (currentRootPath && path.resolve(currentRootPath) === path.resolve(root)) throw new Error('项目已重新激活，取消释放')
-    })
+  mount.release = releaseProjectResources(root, () => {
+    if (current === mount) throw new Error('项目已重新激活，取消释放')
+  }).then(() => {
     releaseProjectConversations(root)
-    mounts.delete(projectRef); roots.delete(root); revisions.delete(projectRef)
-  })()
-  releases.set(root, release)
-  try { await release } finally { releases.delete(root) }
-}
-
-export function projectSnapshot<T>(projectRef: ProjectRef, resourceId: string, value: T, revision = projectRevision(projectRef)): ProjectResourceSnapshot<T> {
-  projectRef = projectRefForRoot(projectRef)
-  return Object.assign({}, value, { projectRef, resourceId, revision })
-}
-
-function projectResourceChanged(projectRef: ProjectRef, change: ResourceChange): ProjectResourceChange {
-  projectRef = projectRefForRoot(projectRef)
-  const revision = revisions.get(projectRef)! + 1
-  revisions.set(projectRef, revision)
-  return { ...change, projectRef, revision }
+    mounts.delete(ref)
+  })
+  try { await mount.release } finally { mount.release = undefined }
 }
 
 export function projectRevision(projectRef: ProjectRef): number {
-  projectRef = projectRefForRoot(projectRef)
-  return revisions.get(projectRef)!
+  return mountedProject(projectRef).revision
+}
+
+export function projectSnapshot<T>(projectRef: ProjectRef, resourceId: string, value: T, revision?: number): ProjectResourceSnapshot<T> {
+  const mount = mountedProject(projectRef)
+  return Object.assign({}, value, { projectRef, resourceId, revision: revision ?? mount.revision })
 }
 
 /** A notification failure must not turn a committed write into an apparent failure. */
 export function publishProjectResourceChanged(sender: Pick<WebContents, 'send' | 'isDestroyed'>, projectRef: ProjectRef, change: ResourceChange): void {
-  const payload = projectResourceChanged(projectRef, change)
+  const mount = mountedProject(projectRef)
+  const payload: ProjectResourceChange = { ...change, projectRef, revision: ++mount.revision }
   try { if (!sender.isDestroyed()) sender.send('ai:resource-changed', payload) }
   catch (error) { logError('project.notification', error, { projectRef, resourceId: change.resourceId }) }
-}
-
-/** Host-only projection; never authorizes an incoming renderer value. */
-export function projectRefForRoot(root: string): ProjectRef {
-  const ref = roots.get(root) ?? (mounts.has(root) ? root : undefined)
-  if (!ref) throw new Error('项目尚未打开或身份无效')
-  return ref
 }

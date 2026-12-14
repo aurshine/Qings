@@ -1,13 +1,13 @@
 import { workspaceLabels, type WorkspaceArea } from '../../../../shared/workspace-area'
 import { Button, Input, IconButton, Select } from '../../components/ui/controls'
-import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef, useMemo } from 'react';
 import { FolderOpen, Plus, FolderPlus, Edit2, Trash2, Copy, ClipboardCopy, ExternalLink, Search, X, Save, FolderInput, ArrowUp, ArrowDown } from 'lucide-react';
 import { FileNode } from '../../global';
 import PromptDialog from '../../components/PromptDialog';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import { ContextMenu, useContextMenu } from '../../components/ui/ContextMenu';
 import { Dialog } from '../../components/ui/Dialog';
-import { useWorkspaceResources, refreshWorkspaceResources } from '../../hooks/workspace-resources';
+import { useWorkspaceResources } from './useWorkspaceResources';
 import { useManuscriptSearch } from './useManuscriptSearch';
 import { FileTree } from './FileTree';
 import { canMoveTreeEntry, filterFileTree, findTreeSiblings, treeMoveDestinations, type TreePosition } from './file-tree-navigation';
@@ -37,10 +37,9 @@ interface FileExplorerProps {
 const FileExplorer: React.FC<FileExplorerProps> = ({ ref, onFileSelect, onSaveAs, activeFilePath, area, rootPath: propsRootPath, projectName, onProjectNameChange, onRootPathChange, performMutation, onRelocate }) => {
   const rootPath = propsRootPath ?? null;
   const workspaceRoot = '/' + area;
-  const { tree: fileTree } = useWorkspaceResources(rootPath, area);
+  const { tree: fileTree, loading } = useWorkspaceResources(rootPath, area);
   const [focusedPath, setFocusedPath] = useState('');
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set());
-  const [loading, setLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const filtering = Boolean(searchQuery.trim());
   const [collapsed, setCollapsed] = useState(new Set<string>());
@@ -72,33 +71,18 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ ref, onFileSelect, onSaveAs
     if (scrollRef.current) scrollRef.current.scrollTop = filtering ? 0 : fileScroll.current;
   }, [searchQuery]);
   useLayoutEffect(() => {
-    if (filtering || !revealed || moveNode || lastRevealed.current === revealed) return;
+    if (loading || filtering || !revealed || moveNode || lastRevealed.current === revealed) return;
     const row = scrollRef.current?.querySelector<HTMLElement>(`[data-tree-path="${CSS.escape(revealed.path)}"]`);
     if (!row?.getClientRects().length) return;
     lastRevealed.current = revealed;
     row.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     if (revealed.focus) row.focus({ preventScroll: true });
-  }, [filtering, revealed, moveNode]);
+  }, [loading, filtering, revealed, moveNode, fileTree]);
   useEffect(() => {
-    if (!revealed) return;
+    if (!revealed || loading) return;
     const timer = setTimeout(() => setRevealed(null), 1600);
     return () => clearTimeout(timer);
-  }, [revealed]);
-
-  const treeRequest = useRef(0);
-  useEffect(() => () => { treeRequest.current++; }, [rootPath]);
-  const loadTree = useCallback(async (path: string) => {
-    const request = ++treeRequest.current;
-    setLoading(true);
-    try {
-      await refreshWorkspaceResources(path, area);
-    } catch (err) {
-      console.error('Failed to load file tree:', err);
-      showToast('error', '加载文件列表失败');
-    } finally {
-      if (request === treeRequest.current) setLoading(false);
-    }
-  }, [area]);
+  }, [revealed, loading]);
 
   const handleOpenProject = async () => {
     if (!onRootPathChange) return;
@@ -149,36 +133,32 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ ref, onFileSelect, onSaveAs
       if (!result) return false;
       if (!result.success) throw new Error(result.error);
       const path = result.path;
-      if (path) {
-        onRelocate(source.path, path);
-        setExpandedFolders(current => {
-          const next = new Set(Array.from(current, folder => folder === source.path || folder.startsWith(source.path + '/')
-            ? path + folder.slice(source.path.length) : folder));
-          for (let parent = target; parent.startsWith(workspaceRoot + '/'); parent = parent.slice(0, parent.lastIndexOf('/'))) next.add(parent);
-          return next;
-        });
-        setFocusedPath(path);
-      }
-      await loadTree(rootPath);
-      if (path) setRevealed({ path, focus });
+      onRelocate(source.path, path);
+      setExpandedFolders(current => {
+        const next = new Set(Array.from(current, folder => folder === source.path || folder.startsWith(source.path + '/')
+          ? path + folder.slice(source.path.length) : folder));
+        for (let parent = target; parent.startsWith(workspaceRoot + '/'); parent = parent.slice(0, parent.lastIndexOf('/'))) next.add(parent);
+        return next;
+      });
+      setFocusedPath(path);
+      setRevealed({ path, focus });
       return true;
     });
   };
 
   const reorderEntry = (siblings: FileNode[], source: FileNode, target: FileNode, position: TreePosition, focus = false) => {
-    if (!rootPath || source.path === target.path || source.parentId !== target.parentId) return;
+    if (!rootPath || source.path === target.path || source.parentPath !== target.parentPath) return;
     const from = siblings.findIndex(node => node.path === source.path);
     const near = siblings.findIndex(node => node.path === target.path);
     if (from < 0 || near < 0) return;
     const to = near + Number(position === 'after') - Number(from < near);
     if (from === to) return;
     void arrange('保存排序失败', async () => {
-      const ids = siblings.map(node => node.id);
-      const [id] = ids.splice(from, 1);
-      ids.splice(to, 0, id);
-      const result = await window.electronAPI.setFileTreeOrder(rootPath, source.parentId, ids);
+      const names = siblings.map(node => node.name);
+      const [name] = names.splice(from, 1);
+      names.splice(to, 0, name);
+      const result = await window.electronAPI.setFileTreeOrder(rootPath, source.parentPath, names);
       if (!result.success) throw new Error(result.error);
-      await loadTree(rootPath);
       setFocusedPath(source.path);
       setRevealed({ path: source.path, focus });
       return true;
@@ -204,9 +184,8 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ ref, onFileSelect, onSaveAs
           ? await window.electronAPI.createDirectory(parentPath, name, rootPath!)
           : await window.electronAPI.createFile(parentPath, name.endsWith('.md') ? name : `${name}.md`, rootPath!);
         if (!result.success) { showError(`创建${label}失败`, result.error); return; }
-        if (rootPath) void loadTree(rootPath);
         setExpandedFolders(current => new Set(current).add(parentPath));
-        if (result.path) onFileSelect(result.path);
+        onFileSelect(result.path);
       },
     });
   };
@@ -237,12 +216,8 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ ref, onFileSelect, onSaveAs
           const finalName = node.isDirectory ? name : (name.endsWith(originalExt) ? name : `${name}${originalExt}`);
           const result = await performMutation(() => window.electronAPI.rename(node.path, finalName, rootPath!));
           if (!result) return;
-          if (result.success) {
-            if (result.path) onRelocate(node.path, result.path);
-            loadTree(rootPath);
-          } else {
-            showError('重命名失败', result.error);
-          }
+          if (result.success) onRelocate(node.path, result.path);
+          else showError('重命名失败', result.error);
         }
       },
     });
@@ -263,12 +238,8 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ ref, onFileSelect, onSaveAs
 
     const result = await performMutation(() => window.electronAPI.delete(path, rootPath!));
     if (!result) return;
-    if (result.success) {
-      onRelocate(path);
-      if (rootPath) loadTree(rootPath);
-    } else {
-      showError('删除失败', result.error);
-    }
+    if (result.success) onRelocate(path);
+    else showError('删除失败', result.error);
   };
 
   const handleDuplicate = async () => {
@@ -276,11 +247,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ ref, onFileSelect, onSaveAs
     const nodePath = contextNode.path;
     const result = await performMutation(() => window.electronAPI.duplicate(nodePath, rootPath!));
     if (!result) return;
-    if (result.success) {
-      loadTree(rootPath);
-    } else {
-      showError('创建副本失败', result.error);
-    }
+    if (!result.success) showError('创建副本失败', result.error);
     menu.close();
   };
 
@@ -381,7 +348,7 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ ref, onFileSelect, onSaveAs
             {searchPending && !visibleTree.length && <p className="explorer-search-notice" role="status">搜索中…</p>}
             {searchResults && !searchResults.complete && <p className="explorer-search-notice" role="status">部分正文未能检索。</p>}
             {visibleTree.length > 0 ? (
-              <FileTree fileTree={visibleTree} activeFilePath={activeFilePath} revealedPath={revealed?.path} arranging={arranging || filtering}
+              <FileTree fileTree={visibleTree} activeFilePath={activeFilePath} revealedPath={revealed?.path} arranging={arranging || loading || filtering}
                 search={filtering ? { query: searchQuery, groups: searchGroups, pending: searchPending } : undefined}
                 expandedFolders={filtered?.expanded ?? expandedFolders} toggleFolder={toggleFolder} focusedPath={focusedPath} setFocusedPath={setFocusedPath}
                 onFileSelect={onFileSelect} onMove={(source, target) => void moveEntry(source, target)} onReorder={reorderEntry}
