@@ -4,8 +4,6 @@ import React, { useEffect, useRef, useState } from 'react'
 import { FileText, FilePlus2, FolderOpen, PanelRightOpen } from 'lucide-react'
 import { Landscape } from '../../components/Landscape'
 import type { EditorView } from '@codemirror/view'
-import type { Comparison } from '../../workbench/comparison'
-import { ManuscriptComparison } from './ManuscriptComparison'
 import type { Annotations } from './useAnnotations'
 import { annotationRange } from '../../components/markdown-editor/annotation-state'
 import { MarkdownEditor } from '../../components/markdown-editor/MarkdownEditor'
@@ -19,8 +17,7 @@ export type DocumentJump = EditorCommand & { action: 'jump'; path: string; line:
 
 interface Props {
   notes?: Annotations
-  comparison?: Comparison | null
-  onCloseComparison?: () => void
+  currentView: React.RefObject<EditorView | null>
   area?: WorkspaceArea
   manuscript: ReturnType<typeof useManuscript>
   rootPath: string | null
@@ -31,8 +28,7 @@ interface Props {
   onCompanionToggle: () => void
 }
 
-export function WritingWorkspace({ notes, comparison, onCloseComparison, area = 'fiction', manuscript: doc, rootPath, bgImage, jumpLine, onStartWriting, companionOpen, onCompanionToggle }: Props) {
-  const currentView = useRef<EditorView | null>(null)
+export function WritingWorkspace({ notes, currentView, area = 'fiction', manuscript: doc, rootPath, bgImage, jumpLine, onStartWriting, companionOpen, onCompanionToggle }: Props) {
   const addAnnotation = () => {
     const state = currentView.current?.state
     if (!state || !notes?.session?.loaded || !doc.activeFilePath) return
@@ -58,7 +54,7 @@ export function WritingWorkspace({ notes, comparison, onCloseComparison, area = 
   }, [companionOpen])
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
-      if ((event.target as HTMLElement)?.closest?.('.workbench-companion')) return
+      if ((event.target as HTMLElement)?.closest?.('.workbench-companion, .turn-diff-shell')) return
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
         event.preventDefault()
         if (!latest.current.activeFilePath) return
@@ -88,10 +84,6 @@ export function WritingWorkspace({ notes, comparison, onCloseComparison, area = 
       <Button className="writing-button" onClick={() => run(doc.saveAs)}>另存为…</Button>
     </div>}
     <div className="writing-body">
-      {comparison && comparison.path === doc.activeFilePath && rootPath && preferencesReady && onCloseComparison &&
-        <ManuscriptComparison key={comparison.requestId + doc.sessionId} request={comparison} root={rootPath}
-          current={currentView} content={doc.content} preferences={preferences} blocked={doc.busy || !!doc.conflict}
-          onClose={onCloseComparison} />}
       <div className="writing-page" data-full-width={!companionOpen}>
         {!doc.activeFilePath && <div className="writing-empty">
           <Landscape />

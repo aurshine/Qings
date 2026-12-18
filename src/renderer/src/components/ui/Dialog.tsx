@@ -41,7 +41,10 @@ export function useModalFocus(ref: React.RefObject<HTMLElement | null>, open: bo
     }
     const keydown = (event: KeyboardEvent) => {
       if (dialogStack.at(-1) !== surface || event.isComposing || event.keyCode === 229) return
-      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeRef.current(); return }
+      if (event.key === 'Escape') {
+        if (event.target instanceof Element && event.target.closest('[role="combobox"][aria-expanded="true"]')) return
+        event.preventDefault(); event.stopPropagation(); closeRef.current(); return
+      }
       if (event.key !== 'Tab') return
       const items = targets()
       const index = items.indexOf(document.activeElement as HTMLElement)
