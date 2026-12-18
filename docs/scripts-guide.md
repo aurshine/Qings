@@ -45,7 +45,7 @@
 | AI 设置页签、服务商工作区、模型表单 | `verify:model-management-ui`、`verify:ui-system`。覆盖宽窄布局、模型搜索、表单回填、保存失败后保留输入、思考档位的显式启用与关闭、下拉框键盘操作，以及账号和密钥操作。 |
 | 提示装配、工具目录、子 Agent | `verify:system-messages`、`verify:pi-conversation`、`verify:pi-schemas`、`verify:tool-descriptions`、`verify:pi-subagents`。子任务验证使用本地回环服务核对请求、工具授权、模型回退、报告归属、全部失败、用量和停止。检查主会话请求可用 `export:system-prompt`，评估 Skill 选用可用 `evaluate:skill-routing`。 |
 | Agent 资源读取与搜索 | `verify:vfs` 覆盖目录路径的末尾斜杠、目录正文、虚拟地址、分页和授权范围。工具说明和回执使用 `verify:tool-descriptions`、`verify:tool-result-projections`。 |
-| 工具结果、停止边界、本轮文件差异及撤回 | `verify:tool-lifecycle`、`verify:tool-runtime-boundary`、`verify:tool-result-projections`、`verify:pi-subagents`、`verify:tool-output-ui`、`verify:manuscript-diff-ui`、`verify:vfs`。对照检查覆盖跨轮选稿、中文段内恢复、过期差异和独立撤销。撤回检查涵盖确认、冲突反馈、目录声明、未保存草稿、批量提交失败和状态持久化。 |
+| 工具结果、停止边界、本轮文件差异及撤回 | `verify:tool-lifecycle`、`verify:tool-runtime-boundary`、`verify:tool-result-projections`、`verify:pi-subagents`、`verify:tool-output-ui`、`verify:manuscript-diff-ui`、`verify:vfs`。对照检查覆盖每轮一个版本、初始稿与新建文件、跨轮默认选择、两轮间另有编辑、快速切稿、两栏选择当前稿、宽窄布局、切换文件复用摘要、差异导航、中文段内增删替换、过期差异、冲突保护，以及侧栏和全屏聊天中的编辑与撤销。撤回检查涵盖确认、冲突反馈、目录声明、未保存草稿、批量提交失败和状态持久化。 |
 | 后台检查与侧栏更新入口 | `verify:app-update`、`verify:app-update-ui`、`verify:vfs-ui`。检查同版本跳过清单、并发检查合并、差分选择与回退、侧栏原地下载、环形进度、写作焦点和重启入口。 |
 | Windows 打包、更新与发布 | `verify:windows-installer`、`verify:app-update`、`verify:app-update-ui`、`verify:installer-paths`、`verify:github-release`、`verify:packaged-dependencies`、`verify:fuses`、`verify:branding`、`verify:velopack-engine` |
 

@@ -1,4 +1,5 @@
-import type { Comparison, OpenComparison } from './workbench/comparison';
+import { ComparisonContext } from './workbench/comparison';
+import type { EditorView } from '@codemirror/view';
 import qingsLogo from './assets/qings-mark.png';
 import React, { Suspense, useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { MessageSquareText, MessageSquare, Settings, LibraryBig, BookOpen, NotebookPen, Brain } from 'lucide-react';
@@ -112,29 +113,28 @@ function App() {
   const activeArea = workspaceAreas.find(area => area === sidebarTab) ?? (sidebarTab === 'project' ? 'fiction' : null);
   const visibleArea = useRef<WorkspaceArea | null>(null);
   useLayoutEffect(() => { visibleArea.current = showAppSettings ? null : activeArea; }, [activeArea, showAppSettings]);
-  const [comparison, setComparison] = useState<Comparison | null>(null);
-  const openComparison: OpenComparison = async request => {
-    const area = workspaceAreas.find(item => request.path.startsWith('/' + item + '/'));
-    if (!area || !await documents[area].open(request.path) || !isCurrentProject()) return false;
-    openSidebarTab(area === 'fiction' ? 'project' : area);
-    setIsCompanionOpen(false);
-    setComparison(request);
-    return true;
+  const editorView = useRef<EditorView | null>(null);
+  const comparison = {
+    async open(path: string) {
+      const area = workspaceAreas.find(item => path.startsWith('/' + item + '/'));
+      return !!area && await documents[area].open(path) && isCurrentProject();
+    },
+    draft(path: string) {
+      const area = workspaceAreas.find(item => path.startsWith('/' + item + '/'));
+      if (!area || documents[area].activeFilePath !== path) return;
+      const doc = documents[area];
+      return {
+        content: doc.content, busy: doc.busy, conflict: !!doc.conflict, status: doc.status,
+        view: area === activeArea ? editorView : undefined, change: doc.change,
+        setComposing: doc.setComposing, flush: doc.flush,
+      };
+    },
   };
   const currentDocument = activeArea ? documents[activeArea] : manuscript;
   const closeConfirmation = useWorkspaceClose(
     () => manuscript.isTransitionBlocked() || Boolean(activeRoot.current && (backstage.isTransitionBlocked() || memory.isTransitionBlocked())),
     value => { manuscript.lock(value); backstage.lock(value); memory.lock(value); },
   );
-  useEffect(() => {
-    if (comparison && (!activeArea || currentDocument.activeFilePath !== comparison.path)) setComparison(null);
-  }, [comparison, activeArea, currentDocument.activeFilePath]);
-  useEffect(() => {
-    setComparison(null);
-    return window.electronAPI.onAiResourceChanged(event => {
-      if (event.projectRef === rootPath && event.resourceId === 'turn-change-history') setComparison(null);
-    });
-  }, [rootPath]);
   useStartupWindow(manuscript.startupReady, rootPath, settingsReadyRoot);
   const { activeFilePath } = currentDocument;
   const titleContext = activeFilePath?.split(/[\\/]/).pop()?.replace(/\.md$/i, '') || projectName || '未打开作品';
@@ -227,7 +227,7 @@ function App() {
         ) : activeArea ? (
           <div className="workbench-writing"><ErrorBoundary><WritingWorkspace
             notes={activeArea === 'fiction' ? notes : undefined}
-            comparison={comparison} onCloseComparison={() => setComparison(null)} key={activeArea} area={activeArea} manuscript={currentDocument}
+            currentView={editorView} key={activeArea} area={activeArea} manuscript={currentDocument}
             rootPath={rootPath}
             bgImage={bgImage}
             jumpLine={jumpLine}
@@ -238,12 +238,12 @@ function App() {
         ) : null}
         </Suspense>
       </main>
+      <ComparisonContext.Provider value={comparison}>
       <WorkbenchCompanion value={visibleView} onChange={setCompanion} visible={companionVisible} fullPage={fullPageView} collapsed={manuscriptView && !isCompanionOpen} onCollapse={() => setIsCompanionOpen(false)} panels={[
-        { id: 'chat', label: '写作助手', icon: <MessageSquare size={15} />, content: <Suspense fallback={<div role="status" className="p-4">正在加载助手…</div>}><ChatDialog annotationBatch={attachedNotes} onAnnotationBatchChange={setAnnotationBatch} onCompare={openComparison} key={rootPath} variant={fullPageView ? 'full' : 'sidebar'} rootPath={rootPath} appSettings={appSettings} onSettingsPatch={handleSettingsPatch} {...chat.dialog} /></Suspense> },
+        { id: 'chat', label: '写作助手', icon: <MessageSquare size={15} />, content: <Suspense fallback={<div role="status" className="p-4">正在加载助手…</div>}><ChatDialog annotationBatch={attachedNotes} onAnnotationBatchChange={setAnnotationBatch} key={rootPath} variant={fullPageView ? 'full' : 'sidebar'} rootPath={rootPath} appSettings={appSettings} onSettingsPatch={handleSettingsPatch} {...chat.dialog} /></Suspense> },
         { id: 'annotations', label: '批注', icon: <MessageSquareText size={15} />, content: rootPath && <AnnotationPanel open={manuscriptView && isCompanionOpen && visibleView === 'annotations'} key={rootPath} notes={notes} path={manuscript.activeFilePath}
           onJump={async item => {
             if (!await manuscript.open(item.path) || !isCurrentProject()) return;
-            setComparison(null);
             setJumpLine({ action: 'jump', path: item.path, line: item.line, annotationId: item.id, request: Date.now() });
           }}
           onAttach={items => {
@@ -252,6 +252,7 @@ function App() {
           }} /> },
         { id: 'backstage', label: '幕后企划', icon: <NotebookPen size={15} />, content: rootPath && manuscriptView && isCompanionOpen && visibleView === 'backstage' ? <BackstageReader key={rootPath} rootPath={rootPath} /> : null },
       ]} />
+      </ComparisonContext.Provider>
       <WorkspaceCloseDialog {...closeConfirmation} />
       <ToastPortal />
     </div>

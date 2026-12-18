@@ -1,4 +1,3 @@
-import type { OpenComparison } from '../../workbench/comparison'
 import { prepareChatTurnContext } from './chat-turn-context';
 import { useChatPosition } from './useChatPosition';
 import { ReasoningSelect } from './ReasoningSelect';
@@ -33,7 +32,6 @@ import { useChatSessionList } from './useChatSessionList';
 
 
 export interface ChatDialogProps extends AnnotationAttachments {
-  onCompare?: OpenComparison;
   rootPath: string | null;
   appSettings: AppSettingsState;
   onSettingsPatch?: (patch: Partial<AppSettingsState>) => void;
@@ -60,7 +58,6 @@ export const ChatDialog: React.FC<ChatDialogProps> = ({
   onSettingsPatch,
   selectedTextContext = null,
   annotationBatch, onAnnotationBatchChange,
-  onCompare,
   variant = 'full',
   sessionCommand,
   onActiveSessionChange,
@@ -99,7 +96,7 @@ export const ChatDialog: React.FC<ChatDialogProps> = ({
   const { activeTurnId, showScrollToBottom, listRef, shouldAutoScrollRef, messageElementsRef, handleMessageListScroll, handleMessageListWheel, handleJumpToTurn, handleScrollToBottom } = useChatPosition(session, userTurns);
   const turns = useMemo(() => session.messages.filter(message => message.role === 'user')
     .flatMap((message, index) => message.requestId ? [{
-      id: message.requestId, label: '第 ' + (index + 1) + ' 轮 · ' + getMessageText(message).trim().slice(0, 24),
+      id: message.requestId, number: index + 1,
     }] : []), [session.messages]);
   const reviewAnchors = useMemo(() => turnReviewAnchors(session.messages), [session.messages]);
   const referenceMessages = useMemo(() => {
@@ -464,7 +461,7 @@ export const ChatDialog: React.FC<ChatDialogProps> = ({
                 {message.role === 'error' && isChatGPTUsageLimit(message.message) && <ChatGPTUsageLink rootPath={rootPath} />}
                 {reviewAnchors.has(message.id) && (
                   <div className="mt-3" data-turn-review>
-                    <TurnChanges turns={turns} onCompare={onCompare} rootPath={rootPath!} requestId={reviewAnchors.get(message.id)!} themeId={appSettings.themeId} />
+                    <TurnChanges turns={turns} rootPath={rootPath!} requestId={reviewAnchors.get(message.id)!} themeId={appSettings.themeId} />
                   </div>
                 )}
               </div>
