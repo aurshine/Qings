@@ -248,7 +248,7 @@ export async function verifyChatLifecycle() {
   renderCard({ ...toolMessage, toolName: 'search', input: { query: '确切搜索词' }, status: 'success', displayDetails: JSON.stringify({ hits: [], pagination: { total: 0 } }) })
   assert(document.body.textContent?.includes('确切搜索词'), 'Current search lost invocation keyword')
   const diagnostic = 'AI 回复失败：opencode API error (403): {"type":"FreeTierError","message":"OpenCode\'s free tier can only be used from within OpenCode"}\n附加诊断：' + 'long-diagnostic-'.repeat(80)
-  flushSync(() => cards.render(<div style={{ width: 280 }}><ChatMessage message={{ id: 'error', role: 'error', message: diagnostic, timestamp: 1 }} onCopyMessage={() => {}} onRetryMessage={() => {}} onEditMessage={() => {}} /></div>))
+  flushSync(() => cards.render(<div style={{ width: 280 }}><ChatMessage message={{ id: 'error', role: 'error', message: diagnostic, timestamp: 1 }} onRetryMessage={() => {}} onEditMessage={() => {}} /></div>))
   assert(document.getElementById('root')?.textContent === '', 'Historical diagnostics must not render inline in the chat')
   flushSync(() => cards.unmount())
   return 'Verified real React chat lifecycle: duplicate sends, batched chunks, retries, model output rate, usage, stale callbacks, titles, project changes, persistence failures and subscription cleanup.'

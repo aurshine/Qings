@@ -1,5 +1,5 @@
 import { requireOpenedProjectPath } from '../desktop/project-context'
-import { deleteChatSession, forkChatBranch, listChatSessions, loadChatSession, readChatToolText, saveChatAssets, selectChatBranch, setChatSessionTitle } from '../llm/conversation'
+import { branchChatSession, deleteChatSession, forkChatBranch, listChatSessions, loadChatSession, readChatToolText, saveChatAssets, selectChatBranch, setChatSessionTitle } from '../llm/conversation'
 import { handleTrustedIpc } from '../desktop/window'
 import { logInfo, logWarn, withProjectLogContext } from '../desktop/debug-log'
 
@@ -12,6 +12,8 @@ export function registerSessionHandlers(): void {
     const projectRoot = requireOpenedProjectPath(projectRef)
     return withProjectLogContext(projectRoot, () => work(projectRoot))
   }
+  handleTrustedIpc('chat:branchSession', (_event, rootPath: string, sessionId: string, point: string) =>
+    branchChatSession(requireOpenedProjectPath(rootPath), sessionId, point))
   handleTrustedIpc('chat:forkBranch', (_event, rootPath: string, sessionId: string, userId: string) => forkChatBranch(requireOpenedProjectPath(rootPath), sessionId, userId))
   handleTrustedIpc('chat:selectBranch', (_event, rootPath: string, sessionId: string, branchId: string) => selectChatBranch(requireOpenedProjectPath(rootPath), sessionId, branchId))
   handleTrustedIpc('chat:listSessions', async (_event, rootPath: string) => listChatSessions(requireOpenedProjectPath(rootPath)))

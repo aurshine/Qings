@@ -67,6 +67,7 @@ type ChatModelEvent =
   | { type: 'tool_execution_end'; toolCallId: string; isError: boolean; result: { content: ChatTextContent[]; details?: unknown; subagentModel?: ProjectModelRef; subagentSteps?: SubagentStep[] } }
   | { type: 'compaction_start' }
 export type ChatStreamChunk =
+  | { type: 'steering_delivered'; id: string }
   | { type: 'session_event'; event: ChatModelEvent; presentation?: { toolDisplayName?: string; toolDescription?: string } }
   | { type: 'usage'; usage: UsageReport }
   | ({ type: 'context_usage' } & ContextUsage)
@@ -83,6 +84,15 @@ export interface ChatInputMetadata {
   images?: Omit<import('./app-contracts').ChatImageAttachment, 'dataUrl'>[]
   bodyParts?: import('./app-contracts').ChatBodyPart[]
   attachedImageIds?: string[]
+}
+
+export interface ChatSteeringInput {
+  projectPath: ProjectRef
+  sessionId: string
+  requestId: string
+  id: string
+  input: ChatTurnInput
+  inputMetadata?: ChatInputMetadata
 }
 
 export interface AiChatParams {

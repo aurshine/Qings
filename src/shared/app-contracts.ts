@@ -48,9 +48,10 @@ export interface ChatImageAttachment {
 
 export type ChatBodyPart = { type: 'text'; text: string } | { type: 'image_reference'; assetId: string }
 
-interface UserMessage {
+export interface UserMessage {
   id: string
   role: 'user'
+  steeringId?: string
   requestId?: string
   content: string
   resolvedContext?: string
@@ -72,6 +73,7 @@ export interface ThinkingMessage {
 interface AssistantMessage {
   id: string
   role: 'assistant'
+  branchPointId?: string
   content: string
   timestamp: number
   isStreaming?: boolean

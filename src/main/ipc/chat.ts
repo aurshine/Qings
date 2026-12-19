@@ -1,9 +1,9 @@
 import { getTurnChangeSummary, readTurnChangeFile } from '../project/turn-change-store'
 import { revertTurnChanges } from '../project/revert-turn-changes'
-import type { AiChatParams } from '../../shared/ai-contracts'
+import type { AiChatParams, ChatSteeringInput } from '../../shared/ai-contracts'
 import type { TurnChangeRevertResult } from '../../shared/turn-changes'
 import { handleTrustedIpc } from '../desktop/window'
-import { abortChat, chat, generateChatTitle } from '../llm/conversation'
+import { abortChat, chat, generateChatTitle, steerChat } from '../llm/conversation'
 import { requireOpenedProjectPath, publishProjectResourceChanged } from '../desktop/project-context'
 import { recordTokenUsage } from '../project/token-usage-store'
 import { randomUUID } from 'crypto'
@@ -47,5 +47,7 @@ export function registerChatHandlers(): void {
       safelyRecordUsage(projectRoot, { id, occurredAt: Date.now(), ...model, source: 'chat', usage })
     }))
   })
+  handleTrustedIpc('ai:chat:steer', (_event, params: ChatSteeringInput) =>
+    steerChat(requireOpenedProjectPath(params.projectPath), params))
   handleTrustedIpc('ai:chat:abort', (_event, requestId: string) => abortChat(requestId))
 }

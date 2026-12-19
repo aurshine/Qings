@@ -1,3 +1,4 @@
+import type { ChatSteeringInput } from '../../../shared/ai-contracts'
 import type { ChatSession } from '../../../shared/app-contracts'
 import { ConversationSession } from './conversation-session'
 
@@ -12,6 +13,14 @@ export async function loadChatSession(root: string, sessionId: string): Promise<
 
 export async function readChatToolText(root: string, sessionId: string, toolCallId: string, index: number, offset: number, childCallId?: string) {
   return (await ConversationSession.open(root, sessionId)).readToolText(toolCallId, index, offset, childCallId)
+}
+
+export async function steerChat(root: string, params: ChatSteeringInput): Promise<void> {
+  return (await ConversationSession.open(root, params.sessionId)).steer(params)
+}
+
+export async function branchChatSession(root: string, sessionId: string, point: string): Promise<ChatSession> {
+  return (await ConversationSession.open(root, sessionId)).branchSession(point)
 }
 
 export async function forkChatBranch(root: string, sessionId: string, userId: string): Promise<ChatSession> {

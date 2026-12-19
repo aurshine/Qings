@@ -106,8 +106,15 @@ async function verify() {
       images: ordered.map(({ dataUrl, ...image }) => image) })
     const fixture = await modelFixture()
     const calls = []
+    let hold
     const model = await projectModelFixture(fixture.descriptor, context => {
       calls.push(context.messages.findLast(message => message.role === 'user').content)
+      if (hold) {
+        const first = hold
+        hold = undefined
+        first.started.resolve()
+        return first.stream
+      }
       return fixture.stream(fixture.assistant('已收到'))
     })
     const turn = async (request, bodyParts, attached, ordered) => {
@@ -137,6 +144,10 @@ async function verify() {
     assert.equal(sibling.content, '')
     assert.equal(sibling.images[0].name, '图 3')
     assert.deepEqual(calls.at(-1).map(block => block.type), ['text', 'image'], 'Image-only input added an empty model text block')
+    const copy = await structured.branchSession((await structured.load()).messages.at(-1).branchPointId)
+    assert.equal(copy.nextImageNumber, 4)
+    assert.equal(copy.messages[0].images[0].name, '图 3', 'Fork renumbered a sparse image label')
+    assert.equal(fs.existsSync(path.join(root, 'chat/assets', copy.id, 'red.png')), false)
     assert.equal((await structured.select(retried.id)).nextImageNumber, 4)
     await assert.rejects(structured.start('other-branch', { content: [asset(green)] }, presentation([ref(green)], [green], [green])), /当前会话分支/)
     await assert.rejects(structured.start('mismatched-order', { content: [asset(red), asset(blue)] }, presentation(parts, [], [blue, red])), /不匹配/)
@@ -145,6 +156,32 @@ async function verify() {
       { type: 'image', mimeType: 'image/png', data: '' }] }, [], undefined, undefined, { promptSkills: [], imageLabels: ['图 2'] }), /图片处理失败/)
     assert.equal(calls.length, beforeFailure, 'A turn with an omitted image went to the model')
     await structured.delete()
+    runtime.releaseProjectConversations(root)
+    const independent = await runtime.ConversationSession.open(root, copy.id)
+    assert.equal((await independent.load()).messages[0].images[0].dataUrl, green.dataUrl)
+    const start = await independent.start('image-steering', { content: [asset(green)] }, presentation([ref(green)], [], [green]))
+    const { createAssistantMessageEventStream } = await import('@earendil-works/pi-ai')
+    const waiting = hold = { stream: createAssistantMessageEventStream(), started: Promise.withResolvers() }
+    const running = independent.runTurn({ model, prompt: { text: '图片', skills: [] }, projectMemory: '', input: start, tools: [] })
+    await waiting.started.promise
+    await independent.steer({ sessionId: copy.id, requestId: 'image-steering', id: 'steered-picture',
+      input: { content: [asset(green)] }, inputMetadata: presentation([text('补充'), ref(green)], [], [green]) })
+    const answer = fixture.assistant('第一张图片')
+    waiting.stream.push({ type: 'done', reason: 'stop', message: answer })
+    waiting.stream.end(answer)
+    await running
+    independent.finish('completed')
+    const extra = (await independent.load()).messages.find(message => message.steeringId === 'steered-picture')
+    assert.equal(extra.content, '补充〔图 3〕')
+    assert.equal(extra.images[0].dataUrl, green.dataUrl)
+    assert.deepEqual(calls.at(-1).map(block => block.type === 'text' ? block.text : block.type), ['补充〔图 3〕', '〔图 3〕', 'image'])
+    const missingPoint = (await independent.load()).messages.at(-1).branchPointId
+    const files = () => fs.readdirSync(path.join(root, 'pi/sessions')).sort()
+    const beforeCopy = files()
+    fs.unlinkSync(path.join(root, 'chat/assets', copy.id, 'green.png'))
+    await assert.rejects(independent.branchSession(missingPoint))
+    assert.deepEqual(files(), beforeCopy, 'Missing image left an incomplete copy')
+    assert.equal(independent.manager.getLeafId(), missingPoint)
     console.log('Verified assets, same-name image bindings and bytes at the model, journal replay, stable branch labels and omission rejection.')
   } finally { fs.rmSync(root, { recursive: true, force: true }) }
 }

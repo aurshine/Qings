@@ -12,7 +12,7 @@ export function turnReviewAnchors(messages: ChatMessageType[]): Map<string, stri
   let requestId: string | undefined
   let lastMessageId: string | undefined
   for (const message of messages) {
-    if (message.role === 'user') {
+    if (message.role === 'user' && !message.steeringId) {
       if (requestId && lastMessageId) anchors.set(lastMessageId, requestId)
       requestId = message.requestId
     }

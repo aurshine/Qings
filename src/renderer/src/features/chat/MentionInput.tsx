@@ -12,8 +12,9 @@ import Mention from '@tiptap/extension-mention';
 import HardBreak from '@tiptap/extension-hard-break';
 import Placeholder from '@tiptap/extension-placeholder';
 import { UndoRedo } from '@tiptap/extensions/undo-redo';
-import { ArrowLeft, ArrowUp, ChevronRight, File, Folder, ImagePlus, Loader2, Plus, TextSelect, Square, X } from 'lucide-react';
-import type { ChatImageAttachment, SelectedTextContext } from '../../global';
+import { ArrowLeft, ArrowUp, ChevronRight, File, Folder, ImagePlus, Loader2, Pencil, Plus, TextSelect, Square, X } from 'lucide-react';
+import type { PendingInput } from './useChatStream';
+import type { ChatMessage, ChatImageAttachment, SelectedTextContext } from '../../global';
 import type { ChatBodyPart } from '../../../../shared/app-contracts';
 import { chatImageLabel, nameNewChatImages } from '../../../../shared/chat-image-references';
 import type { Editor, JSONContent } from '@tiptap/core';
@@ -48,6 +49,13 @@ function formatAnnotation(item: ManuscriptAnnotation, index: number) {
   ].filter(Boolean).join('\n')
 }
 
+export interface ComposerDraft {
+  document: JSONContent
+  images: ChatImageAttachment[]
+  references: string[]
+  annotations: string[]
+}
+
 interface MentionInputProps extends AnnotationAttachments {
   projectRef: string | null;
   selectedTextContext: SelectedTextContext | null;
@@ -55,6 +63,13 @@ interface MentionInputProps extends AnnotationAttachments {
   nextImageNumber?: number;
   disabled?: boolean;
   isStreaming?: boolean;
+  pending?: PendingInput[];
+  steeringRequestId?: string;
+  canAppend?: boolean;
+  onDiscardPending?: (id: string) => void;
+  onRestorePending?: (message: Extract<ChatMessage, { role: 'user' }>) => void;
+  onCancelEdit?: () => void;
+  savedDraft?: React.RefObject<ComposerDraft | null>;
   draftText?: string;
   draftResetKey?: number;
   draftImages?: ChatImageAttachment[];
@@ -192,8 +207,8 @@ export const MentionInput: React.FC<MentionInputProps> = ({
   previousImages,
   nextImageNumber = 1,
   disabled,
-  isStreaming,
-  draftText,
+  isStreaming, steeringRequestId, canAppend, pending = [], onDiscardPending, onRestorePending,
+  savedDraft, onCancelEdit, draftText,
   draftResetKey,
   draftImages,
   draftBodyParts,
@@ -202,6 +217,7 @@ export const MentionInput: React.FC<MentionInputProps> = ({
   onSend,
   onAbort,
 }) => {
+  const restored = React.useRef(savedDraft?.current);
   const [query, setQuery] = useState<string | null>(null);
   const [addMenu, setAddMenu] = useState<string | null>(null);
   const addTrigger = React.useRef<HTMLButtonElement>(null);
@@ -325,7 +341,6 @@ export const MentionInput: React.FC<MentionInputProps> = ({
           setQuery(null);
           return true;
         }
-        if (event.key === 'Enter' && event.ctrlKey && isStreaming) return true;
         if (query !== null && items.length > 0) {
           if (event.key === 'ArrowDown') {
             event.preventDefault();
@@ -371,21 +386,34 @@ export const MentionInput: React.FC<MentionInputProps> = ({
 
   useLayoutEffect(() => {
     if (!editor || editor.isDestroyed || draftText === undefined) return;
-    editor.commands.setContent(textToDocument(draftText, draftBodyParts, [...previousImages, ...(draftImages ?? [])]));
+    const snapshot = restored.current;
+    editor.commands.setContent(snapshot?.document ?? textToDocument(draftText, draftBodyParts, [...previousImages, ...(draftImages ?? [])]));
     editor.commands.focus('end');
-    setHasText(Boolean(draftText.trim()));
-    setPendingImages(draftImages ?? []);
+    setHasText(Boolean(editor.getText().trim()));
+    setPendingImages(snapshot?.images ?? draftImages ?? []);
+    restored.current = null;
   // The candidate list can refresh while composing. Only an explicit draft change restores the editor.
   }, [draftImages, draftText, draftBodyParts, draftResetKey, editor]);
 
   useLayoutEffect(() => {
-    setReferences([]);
-    onAnnotationBatchChange?.([]);
+    setReferences(savedDraft?.current?.references ?? []);
+    onAnnotationBatchChange?.(savedDraft?.current?.annotations ?? []);
     setAddMenu(null);
     setIsReadingImages(false);
     setPreview(undefined);
     return () => { imageRead.current = null; };
   }, [draftResetKey, projectRef]);
+
+  // Keep separate snapshots when switching conversations or editing a previous message.
+  const attachments = React.useRef({ pendingImages, references, annotationBatch });
+  attachments.current = { pendingImages, references, annotationBatch };
+  useLayoutEffect(() => () => {
+    if (!savedDraft || !editor || editor.isDestroyed) return;
+    const { pendingImages: images, references, annotationBatch } = attachments.current;
+    savedDraft.current = editor.isEmpty && !images.length && !references.length && !annotationBatch.length ? null : {
+      document: editor.getJSON(), images, references, annotations: annotationBatch.map(item => item.id),
+    };
+  }, [editor, savedDraft]);
 
   useLayoutEffect(() => {
     if (!editor || editor.isDestroyed) return;
@@ -509,8 +537,11 @@ export const MentionInput: React.FC<MentionInputProps> = ({
     editor.commands.focus();
   };
 
+  const hasDraft = hasText || !!pendingImages.length || !!references.length || !!annotationBatch.length;
+  const showStop = isStreaming && !hasDraft;
+  const canSend = hasDraft && !disabled && !isReadingImages && (!isStreaming || canAppend);
   const send = () => {
-    if (!editor || disabled || isStreaming || imageRead.current) return;
+    if (!editor || !canSend || imageRead.current) return;
     // Each paragraph boundary is one visible line break in the composer.
     const draft = editor.getText({ blockSeparator: '\n' }).trim();
     const inline = parseMentions(draft);
@@ -532,6 +563,16 @@ export const MentionInput: React.FC<MentionInputProps> = ({
   return (
     <div className="chat-composer relative w-full min-w-0 px-4 py-4 sm:px-6">
       <div className="chat-composer-content relative mx-auto w-full min-w-0">
+      {!!pending.length && <div className="mb-2 max-h-24 overflow-auto text-xs" aria-label="追加消息列表">
+        {pending.map(({ message: item, requestId }) => <div key={item.id} className="flex items-center gap-2 py-1">
+          <span className="shrink-0 aw-text-muted">{requestId === steeringRequestId ? '待追加' : '未发送'}</span>
+          <span className="min-w-0 flex-1 truncate">{item.content || item.images?.map(image => image.originalName).join('、')}</span>
+          {requestId !== steeringRequestId && <>
+            <Button type="button" disabled={hasDraft || disabled || isReadingImages} onClick={() => onRestorePending?.(item)}>恢复到输入框</Button>
+            <Button type="button" aria-label="移除未发送消息" onClick={() => onDiscardPending?.(item.id)}><X size={13} /></Button>
+          </>}
+        </div>)}
+      </div>}
       {query !== null && (items.length > 0 || listing?.failed || browsingImages) && (
         <div ref={mentionListRef} className="aw-popover absolute bottom-full left-0 right-0 z-20 mb-2 max-h-56 overflow-y-auto p-1.5 text-sm">
           {listing?.failed && <div role="status" className="px-3 py-2 text-xs aw-text-muted">无法加载目录</div>}
@@ -575,6 +616,10 @@ export const MentionInput: React.FC<MentionInputProps> = ({
       )}
 
         <div className="chat-composer-surface">
+          {onCancelEdit && <div className="chat-edit-bar">
+            <Pencil size={14} aria-hidden />正在编辑消息
+            <Button type="button" disabled={disabled} onClick={onCancelEdit}>取消编辑</Button>
+          </div>}
           {(references.length > 0 || annotationBatch.length > 0) && <div className="chat-reference-list">
             {annotationBatch.map((item, index) => <div key={item.id} className="chat-reference chat-annotation">
               <details>
@@ -665,15 +710,10 @@ export const MentionInput: React.FC<MentionInputProps> = ({
                 </>}
               </MenuSurface></ViewportPortal>}
               <div className="chat-composer-controls">{controls}</div>
-              <Button variant="primary"
-                type="button"
-                onClick={isStreaming ? onAbort : send}
-                disabled={!isStreaming && (disabled || isReadingImages || (!hasText && !pendingImages.length && !references.length && !annotationBatch.length))}
-                className="chat-composer-submit"
-                data-streaming={isStreaming || undefined}
-                aria-label={isStreaming ? '停止生成' : '发送消息'}
-              >
-                {isStreaming ? <Square size={12} fill="currentColor" aria-hidden="true" /> : <ArrowUp size={18} aria-hidden="true" />}
+              <Button variant="primary" type="button" className="chat-composer-submit"
+                data-streaming={showStop || undefined} aria-label={showStop ? '停止生成' : '发送消息'}
+                disabled={!showStop && !canSend} onClick={showStop ? onAbort : send}>
+                {showStop ? <Square size={12} fill="currentColor" aria-hidden="true" /> : <ArrowUp size={18} aria-hidden="true" />}
               </Button>
             </div>
           </div>

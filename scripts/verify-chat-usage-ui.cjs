@@ -276,6 +276,7 @@ app.whenReady().then(async () => {
     assert.deepEqual(await js("[...document.querySelectorAll('.chat-timeline-entry')].map(e=>e.dataset.role)"), ['user', 'assistant', 'tool', 'tool', 'tool', 'tool', 'assistant'])
     assert.equal(await js("document.querySelector('.chat-quoted-selection summary span').textContent"), '第二章 · 灯塔来信.md')
     assert.equal(await js("document.querySelector('.chat-composer .chat-model-control') !== null"), true)
+    await js("document.querySelector('#chat-message-reply .chat-branch-action').scrollIntoView({block:'end',behavior:'instant'})")
     await shot('ai-chat-full.png')
     await js('usageLayout(true)')
     await waitFor("!document.querySelector('[aria-label=切换会话]').disabled", 'Companion session control is unavailable')
@@ -306,6 +307,10 @@ app.whenReady().then(async () => {
     }
     assert.ok(portrait, 'Companion screenshot did not paint the dark theme')
     fs.writeFileSync(path.join(output, 'ai-chat-companion.png'), portrait.toPNG())
+    await js("document.querySelector('#chat-message-reply .chat-branch-action').scrollIntoView({block:'end',behavior:'instant'})")
+    await frame()
+    const actions = await window.webContents.capturePage(clip, { stayHidden: true, stayAwake: true })
+    fs.writeFileSync(path.join(output, 'ai-chat-actions.png'), actions.toPNG())
     assert.equal(await js("document.querySelector('[aria-label=插入引用]')"), null, 'The composer does not need a separate mention button')
     await js("document.querySelector('.mention-input').focus(); document.execCommand('insertText', false, '@')")
     await waitFor("document.querySelector('.chat-mention-candidate') !== null", 'Typing @ did not open reference suggestions')
@@ -313,7 +318,9 @@ app.whenReady().then(async () => {
     await waitFor("document.querySelector('[aria-label=停止生成]') && !document.querySelector('.chat-output-rate')", 'Starting a turn kept the old rate')
     await waitFor("document.querySelector('.mention-input').isContentEditable && !document.querySelector('.mention-input').textContent", 'Accepted turn did not release the draft')
     await js("document.querySelector('.mention-input').focus(); document.execCommand('insertText', false, '下一轮的草稿')")
-    await js("document.querySelector('.mention-input').dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', ctrlKey:true, bubbles:true, cancelable:true}))")
+    await waitFor("document.querySelector('[aria-label=发送消息]')?.disabled === false && !document.querySelector('[aria-label=停止生成]')", 'Draft could not be appended during a run')
+    await fit()
+    await shot('ai-chat-steering.png')
     const updateRetry = (attempt, status) => js(`emitChatChunk(${JSON.stringify({ type: 'session_event',
       event: { type: 'model_retry', message: { id: 'model-retry', role: 'model_retry', attempt, maxAttempts: 2, status, timestamp: 1 } } })})`)
     const retrySelector = '.chat-timeline .chat-model-retry-card'
@@ -321,17 +328,20 @@ app.whenReady().then(async () => {
     await updateRetry(1, 'running')
     assert.equal(await retryText(), '模型请求重试1/2重试中')
     assert.equal(await js("document.querySelector('.chat-run-status').textContent.includes('重试')"), false, 'Retry is duplicated in the chat header')
-    assert.equal(await js("document.querySelector('[aria-label=停止生成]').disabled"), false, 'Retry disabled the stop control')
+    assert.equal(await js("document.querySelector('[aria-label=发送消息]').disabled"), false, 'Retry disabled sending a draft')
     await updateRetry(2, 'running')
     assert.equal(await retryText(), '模型请求重试2/2重试中')
     assert.equal(await js(`document.querySelectorAll('${retrySelector}').length`), 1, 'Retries grew the timeline')
     await js(`document.querySelector('${retrySelector}').scrollIntoView({block:'nearest', behavior:'instant'})`)
     await frame()
-    assert.equal(await js(`(() => {
+    const retryBounds = await js(`(() => {
       const card = document.querySelector('${retrySelector}').getBoundingClientRect()
       const timeline = document.querySelector('[aria-label=对话内容]').getBoundingClientRect()
-      return card.left >= timeline.left && card.right <= timeline.right && card.top >= timeline.top && card.bottom <= timeline.bottom
-    })()`), true, 'Retry card does not fit the companion timeline')
+      return { card: card.toJSON(), timeline: timeline.toJSON() }
+    })()`)
+    const { card, timeline } = retryBounds
+    assert.ok(card.left >= timeline.left && card.right <= timeline.right && card.top >= timeline.top && card.bottom <= timeline.bottom,
+      'Retry card does not fit the companion timeline: ' + JSON.stringify(retryBounds))
     const retryImage = await window.webContents.capturePage(clip, { stayHidden: true, stayAwake: true })
     fs.writeFileSync(path.join(output, 'ai-chat-model-retry.png'), retryImage.toPNG())
     await js("emitChatChunk({type:'session_event',event:{type:'assistant_end',failed:false,outputTokensPerSecond:18.5}})")
@@ -350,9 +360,12 @@ app.whenReady().then(async () => {
     await waitFor("document.querySelector('.chat-usage-popup [role=progressbar]')", 'An open context popup did not refresh after the next response')
     await js("document.querySelector('[aria-label=\"关闭用量详情\"]').click()")
     assert.equal(await retryText(), '模型请求重试2/2已恢复')
+    assert.equal(await js("document.querySelector('.mention-input').textContent"), '下一轮的草稿')
+    await js("document.querySelector('.mention-input').focus(); document.execCommand('selectAll'); document.execCommand('delete')")
+    await waitFor("document.querySelector('[aria-label=停止生成]')?.disabled === false && !document.querySelector('[aria-label=发送消息]')", 'Clearing the draft did not restore stop')
     await js("document.querySelector('[aria-label=停止生成]').click()")
     await waitFor("document.querySelector('[aria-label=发送消息]')", 'Stop did not restore the composer')
-    assert.equal(await js("document.querySelector('.mention-input').textContent"), '下一轮的草稿')
+    assert.equal(await js("document.querySelector('[aria-label=发送消息]').disabled"), true)
     assert.deepEqual(errors, [])
     console.log('Verified ChatDialog composer statistics, anchored details, stream and model updates, compact layout, focus restoration and timeline navigation. Screenshots: out/verification/chat-{usage,navigation}-*.png')
   } finally { window?.destroy(); clearTimeout(watchdog) }

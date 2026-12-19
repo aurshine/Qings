@@ -25,9 +25,14 @@ const cases = {
   token: 'https://example.com/' + 'abcdefghijklmnop'.repeat(300)
 }
 window.changeTheme('ia-dark')
-createRoot(document.getElementById('root')).render(<main style={{ padding: 20, height: '100vh', overflow: 'auto', display: 'grid', alignContent: 'start', gap: 20 }}>
+createRoot(document.getElementById('root')).render(<main className="chat-workspace" style={{ padding: 20, height: '100vh', overflow: 'auto', display: 'grid', alignContent: 'start', gap: 20 }}>
   {Object.entries(cases).map(([id, content]) => <section data-case={id} key={id}>
-    <ChatMessage message={{ role: 'user', id, content, timestamp: 0 }} onCopyMessage={() => {}} onRetryMessage={() => {}} onEditMessage={() => {}} />
+    <ChatMessage message={{ role: 'user', id, content, timestamp: 0,
+      versions: id === 'short' ? { current: 2, branchIds: ['one', 'two'] } : undefined }} onRetryMessage={() => {}} onEditMessage={() => {}} />
+    {id === 'short' && <div style={{ marginTop: 18 }}>
+      <ChatMessage message={{ role: 'assistant', id: 'reply', content: '可以把最后一句改成「我和你一样，也是神明」。', timestamp: 0, branchPointId: 'point' }}
+        onBranchSession={() => {}} onRetryMessage={() => {}} onEditMessage={() => {}} />
+    </div>}
   </section>)}
 </main>)
 `
@@ -55,6 +60,24 @@ app.whenReady().then(async () => {
         await js(`changeTheme(${JSON.stringify(theme)})`)
         await settle()
         assert.equal(await js("Boolean(document.querySelector('[data-case=short] .chat-user-message-toggle'))"), false, 'Short messages need no toggle')
+        const actions = await js(`(() => {
+          const sample = document.querySelector('[data-case=short]')
+          const branch = sample.querySelector('.chat-branch-action')
+          const fits = [...sample.querySelectorAll('.chat-message-actions')].every(row => {
+            const content = row.previousElementSibling.getBoundingClientRect()
+            const bounds = row.getBoundingClientRect()
+            const style = getComputedStyle(row)
+            return bounds.top > content.bottom && style.opacity === '1' && style.pointerEvents !== 'none'
+              && bounds.left >= 0 && bounds.right <= innerWidth && row.scrollWidth <= row.clientWidth + 1
+              && [...row.querySelectorAll('button')].every(button => button.offsetHeight >= 28)
+          })
+          return fits && !sample.querySelector('.chat-message-byline button') &&
+            !!sample.querySelector('.chat-author .chat-message-actions .chat-message-versions') &&
+            [...sample.querySelectorAll('.chat-message-actions button')].every(button =>
+              button.ariaLabel && !button.innerText.trim() && button.querySelector('svg')) &&
+            branch?.ariaLabel === '从此处新建分支会话' && branch.offsetWidth >= 28
+        })()`)
+        assert.ok(actions, 'Message actions must remain visible below the message at ' + width + 'px in ' + theme)
         for (const id of ['long', 'token']) {
           const selector = `[data-case=${id}] .chat-user-message-toggle`
           assert.equal(await js(`document.querySelector('${selector}').textContent.trim()`), '展开全文')
@@ -95,7 +118,7 @@ app.whenReady().then(async () => {
       await settle()
     }
     assert.deepEqual(errors, [])
-    console.log(`Verified message toggles in ${themes.length} themes at 320/520/1000px: short messages, long text, unbroken URLs, scrollbar separation, keyboard activation and collapse scroll reset.`)
+    console.log(`Verified visible message footers, branch controls and toggles in ${themes.length} themes at 320/520/1000px: short messages, long text, unbroken URLs, scrollbar separation, keyboard activation and collapse scroll reset.`)
   } finally {
     window?.destroy()
     clearTimeout(watchdog)

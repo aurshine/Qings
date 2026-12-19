@@ -29,7 +29,7 @@ const chapterRun = 'chapter-run'
 const timestamp = new Date(2026, 10, 30, 14, 20).getTime()
 const recordedUsage = { ...emptyUsage(), input: 66000, cacheRead: 73200, cacheWrite: 7200, output: 40000, totalTokens: 186400 }
 const demoMessages: ChatMessage[] = [
-  { id: 'author', role: 'user', timestamp, content: `先读第二章，查找前文中雾角的约定，再调整开篇。把延迟的秒数记进设定。\n<SelectedText path="${chapter}" offset="1" limit="1">\n潮水在凌晨四点退去。\n</SelectedText>` },
+  { id: 'author', role: 'user', versions: { current: 2, branchIds: ['first', 'second'] }, timestamp, content: `先读第二章，查找前文中雾角的约定，再调整开篇。把延迟的秒数记进设定。\n<SelectedText path="${chapter}" offset="1" limit="1">\n潮水在凌晨四点退去。\n</SelectedText>` },
   { id: 'plan', role: 'assistant', timestamp, content: '我先核对约定，再把雾角的异常放在来信出现之后。' },
   ...([
     ['read', { requests: [{ path: chapter }] }, { items: [{ kind: 'file', path: chapter, text: '潮水在凌晨四点退去。\n林澈在灯塔台阶上拾起一封信。', pagination: { offset: 1, limit: 24, total: 24 } }] }],
@@ -37,7 +37,7 @@ const demoMessages: ChatMessage[] = [
     ['edit', { path: chapter, old_text: '第二声雾角按时响起。', new_text: '第二声雾角迟了三秒。' }, { path: chapter, changed: true }],
     ['write', { path: settings, mode: 'append', content: '灯塔附近的第二声雾角延迟三秒。' }, { path: settings, changed: true }],
   ] as const).map(([toolName, input, result], i): ChatMessage => ({ id: `tool-${i}`, role: 'tool', toolName, toolCallId: `tool-${i}`, timestamp, status: 'success', input, displayDetails: JSON.stringify(compactToolDetails(toolName, result)) })),
-  { id: 'reply', role: 'assistant', timestamp, content: '已调整第二章开篇，并将雾角的设定补进幕后企划。**信件仍是开篇的第一个悬念。**' },
+  { id: 'reply', role: 'assistant', branchPointId: 'chapter-completed', timestamp, content: '已调整第二章开篇，并将雾角的设定补进幕后企划。**信件仍是开篇的第一个悬念。**' },
 ]
 window.electronAPI = {
   getProjectUIState: async () => ({}),

@@ -7,6 +7,7 @@ import type { PersistedEditorViewState, ProjectUIState } from './project-ui-stat
 import type { ProviderView } from './model-catalog'
 import type {
   AiChatParams,
+  ChatSteeringInput,
   UsageReport,
   AiChatResult,
   AiChatStreamEndData,
@@ -101,6 +102,7 @@ export interface ElectronAPI {
   aiChat: (params: AiChatParams) => Promise<AiChatResult>
   onAiChatStreamChunk: (callback: (data: AiChatStreamEventData) => void) => () => void
   onAiChatStreamEnd: (callback: (data: AiChatStreamEndData) => void) => () => void
+  aiChatSteer: (params: ChatSteeringInput) => Promise<void>
   aiChatAbort: (requestId: string) => Promise<UsageReport | undefined>
   onAiResourceChanged: (callback: (payload: ResourceChangedPayload) => void) => () => void
   listManagedSkills: (projectRef: ProjectRef) => Promise<ProjectResourceSnapshot<SkillManagerPayload>>
@@ -110,6 +112,7 @@ export interface ElectronAPI {
   skillStructureVersion: (path: string, projectRef: ProjectRef) => Promise<string>
   setManagedSkillEnabled: (name: string, enabled: boolean, projectRef: ProjectRef) => Promise<{ skillName: string; enabled: boolean }>
   deleteManagedSkill: (path: string, projectRef: ProjectRef, expectedDigest: string) => Promise<{ skillName: string }>
+  chatBranchSession: (rootPath: ProjectRef, sessionId: string, branchPointId: string) => Promise<ChatSession>
   chatForkBranch: (rootPath: ProjectRef, sessionId: string, userId: string) => Promise<ChatSession>
   chatSelectBranch: (rootPath: ProjectRef, sessionId: string, branchId: string) => Promise<ChatSession>
   chatListSessions: (rootPath: ProjectRef) => Promise<ChatSessionMeta[]>

@@ -6,7 +6,7 @@ import type { UsageReport } from '../../shared/ai-contracts'
 import { toolDisplayDetails, toolTextPage } from '../../shared/tool-display'
 import { formatDiagnosticMessage, redactDiagnostic } from '../../shared/diagnostic-text'
 import { loadChatImageAttachment } from './chat-image-assets'
-import { indexChatImages } from './chat-image-references'
+import { indexChatImages, nextImageNumber } from './chat-image-references'
 import type { InputMetadata } from './chat-input-schema'
 import type { ToolResultDetails } from '../../shared/tool-result'
 
@@ -79,6 +79,11 @@ function projectBranchMessages(branch: SessionEntry[], root: string, id: string,
   let modelErrorId: string | undefined
   for (const [index, entry] of branch.entries()) {
     if (entry.type === 'custom' && entry.customType === 'qings.input') { metadata = entry.data as InputMetadata; modelErrorId = undefined; continue }
+    if (entry.type === 'custom' && entry.customType === 'qings.run') {
+      const last = messages.at(-1)
+      if (last?.role === 'assistant' && (entry.data as { status: string }).status === 'completed') last.branchPointId = entry.id
+      continue
+    }
     if (entry.type === 'custom' && entry.customType === 'qings.model_retry') {
       const retry = entry.data as ModelRetryMessage | undefined
       if (retry?.role === 'model_retry') {
@@ -118,7 +123,7 @@ function projectBranchMessages(branch: SessionEntry[], root: string, id: string,
         mimeType: block.mimeType as ChatImageAttachment['mimeType'], size: Buffer.from(block.data, 'base64').length,
         dataUrl: 'data:' + block.mimeType + ';base64,' + block.data }))
       messages.push({ id: entry.id, role: 'user', content: metadata?.sourceText ?? text,
-        requestId: metadata?.requestId, resolvedContext: metadata?.resolvedContext, timestamp,
+        requestId: metadata?.steeringId ? undefined : metadata?.requestId, steeringId: metadata?.steeringId, resolvedContext: metadata?.resolvedContext, timestamp,
         ...(metadata?.bodyParts ? { bodyParts: metadata.bodyParts, attachedImageIds: metadata.attachedImageIds } : {}),
         ...(images.length ? { images } : {}) })
       metadata = undefined
@@ -219,6 +224,6 @@ export function projectPiSession(manager: SessionManager, id: string, root: stri
   const latest = branch.findLast(entry => entry.type === 'message' && (entry.message.role === 'user' || entry.message.role === 'assistant'))
   const outputTokensPerSecond = latest?.type === 'message' && latest.message.role === 'assistant' ? modelOutputTokensPerSecond(latest.message) : undefined
   return { id, title: manager.getSessionName() ?? '新会话', createdAt: manager.getHeader()!.timestamp,
-    updatedAt: all.at(-1)!.timestamp, leafId: manager.getLeafId(), nextImageNumber: imageNames.size + 1,
+    updatedAt: all.at(-1)!.timestamp, leafId: manager.getLeafId(), nextImageNumber: nextImageNumber(imageNames),
     messages, runStatus: projectRunStatus(branch, activeUsers, running), outputTokensPerSecond, usage: projectSessionUsage(all), usageTurns: [] }
 }

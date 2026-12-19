@@ -1,6 +1,6 @@
 import type { SessionEntry } from '@earendil-works/pi-coding-agent'
 import type { UserMessage } from '@earendil-works/pi-ai'
-import { chatImageName, nameNewChatImages, renderChatBody } from '../../shared/chat-image-references'
+import { nameNewChatImages, renderChatBody } from '../../shared/chat-image-references'
 import type { ChatInputMetadata } from '../../shared/ai-contracts'
 
 export function indexChatImages(entries: SessionEntry[]) {
@@ -8,10 +8,17 @@ export function indexChatImages(entries: SessionEntry[]) {
   for (const entry of entries) {
     if (entry.type !== 'custom' || entry.customType !== 'qings.input') continue
     for (const image of (entry.data as ChatInputMetadata | undefined)?.images ?? []) {
-      if (!images.has(image.assetId)) images.set(image.assetId, chatImageName(images.size + 1))
+      if (!images.has(image.assetId)) images.set(image.assetId, image.name)
     }
   }
   return images
+}
+
+// A copied path may skip numbers that belonged to other versions.
+export function nextImageNumber(images: Map<string, string>) {
+  let next = 1
+  for (const name of images.values()) next = Math.max(next, Number(name.slice(2)) + 1)
+  return next
 }
 
 export function prepareChatImageReferences(message: UserMessage, assetIds: string[], metadata: ChatInputMetadata,
@@ -28,7 +35,7 @@ export function prepareChatImageReferences(message: UserMessage, assetIds: strin
   }
 
   const attachedIds = new Set(attached)
-  const newNames = nameNewChatImages(attached.filter(id => !known.has(id)), known.size + 1)
+  const newNames = nameNewChatImages(attached.filter(id => !known.has(id)), nextImageNumber(known))
   for (const image of attachments) {
     if (!visible.has(image.assetId) && (known.has(image.assetId) || !attachedIds.has(image.assetId))) throw new Error('引用的图片不在当前会话分支')
   }

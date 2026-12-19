@@ -6,10 +6,11 @@ import { logError } from '../../desktop/debug-log'
 import type { SessionManager, Skill, ToolDefinition } from '@earendil-works/pi-coding-agent'
 import type { TObject } from 'typebox'
 import type { ChatSession, ModelRetryMessage } from '../../../shared/app-contracts'
-import type { ChatStreamChunk, ChatTurnInput, AgentRunStatus, ContextBreakdown, UsageReport } from '../../../shared/ai-contracts'
+import type { ChatSteeringInput, ChatStreamChunk, ChatTurnInput, AgentRunStatus, ContextBreakdown, UsageReport } from '../../../shared/ai-contracts'
 import { openPiSession, deletePiSession } from '../../sessions/pi-session-store'
 import { validateSessionTitle } from '../../sessions/chat-session-store'
-import { resolveTurnInput, deleteChatImageAssets } from '../../sessions/chat-image-assets'
+import { TITLE_MAX_LENGTH } from '../../../shared/title-constants'
+import { resolveTurnInput, copyChatImageAssets, deleteChatImageAssets } from '../../sessions/chat-image-assets'
 import { projectPiSession, readRecordedToolText } from '../../sessions/pi-session-projection'
 import { indexChatImages, prepareChatImageReferences } from '../../sessions/chat-image-references'
 import { parseSchema } from '../../../shared/pi-schema'
@@ -19,7 +20,7 @@ import { contextPresentation, contextSystemFingerprint, projectContextUsage, rec
 import { redactDiagnostic } from '../../../shared/diagnostic-text'
 import type { ProjectModel } from '../models/model-resolver'
 import type { ProjectModelRef } from '../../../shared/model-catalog'
-import { runPiSession } from '../runtime/pi-agent-runtime'
+import { prepareSteeringMessage, runPiSession } from '../runtime/pi-agent-runtime'
 
 const owners = new Map<string, ConversationSession>()
 
@@ -49,6 +50,7 @@ interface ConversationRunOptions {
 export class ConversationSession {
   private requestId?: string
   private imageLabels?: string[]
+  private enqueue?: (params: ChatSteeringInput) => Promise<void>
   private constructor(readonly root: string, readonly id: string, private readonly manager: SessionManager) {}
 
   static async open(root: string, id: string): Promise<ConversationSession> {
@@ -83,11 +85,7 @@ export class ConversationSession {
     return prompt
   }
 
-  async start(requestId: string, input: ChatTurnInput, presentation?: Omit<InputMetadata, 'requestId'>, title?: string): Promise<UserMessage> {
-    if (this.requestId) throw new Error('此会话正在运行')
-    // Empty change sets are disposable; the native journal owns request identity.
-    if (this.manager.getEntries().some(entry => entry.type === 'custom' && entry.customType === 'qings.input'
-      && (entry.data as Partial<InputMetadata> | null)?.requestId === requestId)) throw new Error('请求已执行，不能重复运行')
+  private prepareInput(input: ChatTurnInput, presentation?: ChatSteeringInput['inputMetadata'], pending: Iterable<InputMetadata> = []) {
     let message = resolveTurnInput(this.root, this.id, input)
     const metadata = parseSchema(chatInputMetadataSchema, presentation ?? {})
     const assetIds = typeof input.content === 'string' ? [] : input.content.flatMap(block => block.type === 'image_asset' ? [block.assetId] : [])
@@ -99,7 +97,9 @@ export class ConversationSession {
       const forkSourceId = selection?.type === 'custom' && selection.customType === 'qings.selection'
         ? (selection.data as { forkSourceId?: string } | undefined)?.forkSourceId : undefined
       const visible = indexChatImages(forkSourceId ? this.manager.getBranch(forkSourceId) : branch)
-      const prepared = prepareChatImageReferences(message, assetIds, metadata, indexChatImages(this.manager.getEntries()), visible)
+      const known = indexChatImages(this.manager.getEntries())
+      for (const item of pending) for (const image of item.images ?? []) known.set(image.assetId, image.name)
+      const prepared = prepareChatImageReferences(message, assetIds, metadata, known, visible)
       message = prepared.message
       imageLabels = prepared.imageLabels
     }
@@ -107,6 +107,21 @@ export class ConversationSession {
     // Pi expands Skill commands into model input; the UI keeps the author's command.
     if (text.startsWith('/skill:')) metadata.sourceText ??= text
     else if (!metadata.bodyParts && metadata.sourceText === text) delete metadata.sourceText
+    return { message, metadata, imageLabels }
+  }
+
+  async steer(params: ChatSteeringInput): Promise<void> {
+    if (!this.enqueue || this.requestId !== params.requestId || this.id !== params.sessionId) throw new Error('当前任务已结束')
+    if (typeof params.id !== 'string' || !params.id || params.id.length > 128) throw new Error('追加消息标识无效')
+    await this.enqueue(params)
+  }
+
+  async start(requestId: string, input: ChatTurnInput, presentation?: ChatSteeringInput['inputMetadata'], title?: string): Promise<UserMessage> {
+    if (this.requestId) throw new Error('此会话正在运行')
+    // Empty change sets are disposable; the native journal owns request identity.
+    if (this.manager.getEntries().some(entry => entry.type === 'custom' && entry.customType === 'qings.input'
+      && (entry.data as Partial<InputMetadata> | null)?.requestId === requestId)) throw new Error('请求已执行，不能重复运行')
+    const { message, metadata, imageLabels } = this.prepareInput(input, presentation)
     if (!this.manager.getSessionName()) this.manager.appendSessionInfo(validateSessionTitle(title ?? '新会话'))
     this.manager.appendCustomEntry('qings.input', { ...metadata, requestId } satisfies InputMetadata)
     this.imageLabels = imageLabels
@@ -134,7 +149,30 @@ export class ConversationSession {
       this.manager.appendCustomEntry('qings.model_retry', message)
       onChunk?.({ type: 'session_event', event: { type: 'model_retry', message } })
     }
+    const requestId = this.requestId
+    const pending = new Map<UserMessage, InputMetadata>()
+    let send: ((message: UserMessage) => void) | undefined
+    let accepting = true
+    const enqueue = async (params: ChatSteeringInput) => {
+      if (!accepting || signal?.aborted) throw new Error('当前任务已结束')
+      const prepared = this.prepareInput(params.input, params.inputMetadata, pending.values())
+      const message = await prepareSteeringMessage(prepared.message, prepared.imageLabels ?? [], model.model, this.root, tools.some(tool => tool.name === 'read'))
+      if (!accepting || signal?.aborted || this.enqueue !== enqueue) throw new Error('当前任务已结束')
+      pending.set(message, { ...prepared.metadata, requestId, steeringId: params.id })
+      send?.(message)
+    }
+    this.enqueue = enqueue
     const result = await runPiSession(model, prompt.text, input, tools, (event, runtime) => {
+      // Pi emits message_end just before journaling the exact queued object.
+      if (event.type === 'message_end' && event.message.role === 'user') {
+        const metadata = pending.get(event.message)
+        if (metadata) {
+          pending.delete(event.message)
+          this.manager.appendCustomEntry('qings.input', metadata)
+          onChunk?.({ type: 'steering_delivered', id: metadata.steeringId! })
+        }
+      }
+      if (event.type === 'agent_end') accepting = event.willRetry
       if (event.type === 'auto_retry_start') {
         retry = { id: retry?.id ?? randomUUID(), timestamp: retry?.timestamp ?? Date.now(), role: 'model_retry',
           attempt: event.attempt, maxAttempts: event.maxAttempts, status: 'running' }
@@ -162,6 +200,11 @@ export class ConversationSession {
       sessionId: this.cacheId(), sessionManager: this.manager, cwd: this.root,
       promptSkills: prompt.skills, projectMemory,
       extraTools: delegation ? [delegation] : [],
+      onSession: session => {
+        session.agent.steeringMode = 'all'
+        send = message => session.agent.steer(message)
+        for (const message of pending.keys()) send(message)
+      },
       onUsage: reportUsage,
       reasoningEffort: model.reasoningEffort,
       imageLabels: this.imageLabels,
@@ -169,7 +212,7 @@ export class ConversationSession {
         const fingerprint = contextSystemFingerprint(messages)
         if (fingerprint) measurement = { fingerprint, count: Promise.resolve().then(() => countPromptTokens(payload)).catch(() => undefined) }
       }),
-    })
+    }).finally(() => { this.enqueue = undefined })
     const assistant = result.messages.findLast(message => message.role === 'assistant')
     if (measurement && assistant?.role === 'assistant' && !signal?.aborted) {
       const waiting = new AbortController()
@@ -201,13 +244,46 @@ export class ConversationSession {
 
   private assertIdle(): void { if (this.requestId) throw new Error('请先停止当前生成') }
 
+  async branchSession(point: string): Promise<ChatSession> {
+    const entry = this.manager.getBranch().find(item => item.id === point)
+    if (entry?.type !== 'custom' || entry.customType !== 'qings.run' || (entry.data as { status: string }).status !== 'completed') {
+      throw new Error('未找到已完成的回复')
+    }
+    // createBranchedSession replaces the manager's identity. Keep the live owner untouched.
+    const copy = openPiSession(this.root, this.id)
+    const title = Array.from('分支 · ' + (this.manager.getSessionName() ?? '新会话')).slice(0, TITLE_MAX_LENGTH).join('').trim()
+    const prompt = copy.getEntries().find(item => item.type === 'custom' && item.customType === 'qings.system_prompt')
+    try {
+      copy.createBranchedSession(point)
+      const path = copy.getBranch()
+      const assets = path.flatMap(item => item.type === 'custom' && item.customType === 'qings.input'
+        ? (item.data as InputMetadata).images ?? [] : [])
+      copyChatImageAssets(this.root, this.id, copy.getSessionId(), [...new Map(assets.map(image => [image.assetId, image])).values()])
+      if (prompt?.type === 'custom' && !copy.getEntry(prompt.id)) copy.appendCustomEntry(prompt.customType, prompt.data)
+      copy.appendSessionInfo(title)
+      const owner = await ConversationSession.open(this.root, copy.getSessionId())
+      const result = await owner.load()
+      if (!result) throw new Error('分支会话加载失败')
+      return result
+    } catch (error) {
+      const id = copy.getSessionId()
+      if (id !== this.id) {
+        owners.delete(this.root + '\0' + id)
+        deletePiSession(this.root, id)
+        await deleteChatImageAssets(this.root, id)
+      }
+      throw error
+    }
+  }
+
   async fork(userId: string): Promise<ChatSession> {
     this.assertIdle()
     const entry = this.manager.getEntry(userId)
     if (!entry || entry.type !== 'message' || entry.message.role !== 'user' || !this.manager.getBranch().some(item => item.id === userId)) throw new Error('未找到分支起点')
     let parent = entry.parentId ? this.manager.getEntry(entry.parentId) : undefined
     // The input metadata belongs to the replaced turn, not to its new sibling.
-    while (parent && parent.type !== 'message') {
+    // Pi can insert a system message between qings.input and the native user.
+    while (parent && (parent.type !== 'message' || parent.message.role === 'system')) {
       if (parent.type === 'custom' && parent.customType === 'qings.input') { parent = parent.parentId ? this.manager.getEntry(parent.parentId) : undefined; break }
       parent = parent.parentId ? this.manager.getEntry(parent.parentId) : undefined
     }

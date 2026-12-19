@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ChatSession } from '../../global'
 import type { ChatTurnSummary } from './ChatTurnNavigator'
 
@@ -15,12 +15,12 @@ export function useChatPosition(session: ChatSession, userTurns: ChatTurnSummary
   const listRef = useRef<HTMLDivElement | null>(null);
   const shouldAutoScrollRef = useRef(true);
   const messageElementsRef = useRef(new Map<string, HTMLDivElement>());
-  useEffect(() => {
-    if (shouldAutoScrollRef.current) {
-      listRef.current?.scrollTo({ top: listRef.current.scrollHeight });
-      setShowScrollToBottom(false);
-    }
-  }, [session.messages]);
+  const versionAnchor = useRef<{ id: string; bottom: number } | null>(null);
+
+  const preserveVersionPosition = (messageId: string, replacementId: string) => {
+    const entry = messageElementsRef.current.get(messageId);
+    if (entry) versionAnchor.current = { id: replacementId, bottom: entry.getBoundingClientRect().bottom };
+  };
 
   useEffect(() => {
     setActiveTurnId(userTurns.at(-1)?.id ?? null);
@@ -46,6 +46,22 @@ export function useChatPosition(session: ChatSession, userTurns: ChatTurnSummary
     setActiveTurnId(currentId);
   };
 
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    const anchor = versionAnchor.current;
+    versionAnchor.current = null;
+    if (!list) return;
+    const entry = anchor && messageElementsRef.current.get(anchor.id);
+    if (anchor && entry) {
+      // Align the version controls even when the new message has a different height.
+      list.scrollBy({ top: entry.getBoundingClientRect().bottom - anchor.bottom, behavior: 'instant' });
+      syncConversationPosition(list);
+    } else if (shouldAutoScrollRef.current) {
+      list.scrollTo({ top: list.scrollHeight });
+      setShowScrollToBottom(false);
+    }
+  }, [session.messages]);
+
   const handleMessageListScroll = (event: React.UIEvent<HTMLDivElement>) => {
     syncConversationPosition(event.currentTarget);
   };
@@ -70,5 +86,5 @@ export function useChatPosition(session: ChatSession, userTurns: ChatTurnSummary
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' });
   };
 
-  return { activeTurnId, showScrollToBottom, listRef, shouldAutoScrollRef, messageElementsRef, handleMessageListScroll, handleMessageListWheel, handleJumpToTurn, handleScrollToBottom }
+  return { activeTurnId, showScrollToBottom, listRef, shouldAutoScrollRef, messageElementsRef, preserveVersionPosition, handleMessageListScroll, handleMessageListWheel, handleJumpToTurn, handleScrollToBottom }
 }

@@ -331,6 +331,32 @@ export async function verifyChatMentionUi() {
     content.includes('第 3 行，第 2 列') && content.includes('第 8 行，第 2 列') && content.includes('犹豫') &&
     content.indexOf('犹豫') < content.indexOf('已经决定') && content.split('我知道了 @selectedText').length === 3,
     'Sent batch lost the instruction, positions or original excerpt when combined with a selection')
+  const streaming = (annotations: typeof batch) => flushSync(() => root.render(
+    <MentionInput projectRef="project" selectedTextContext={null} previousImages={[]} draftText="  " draftResetKey={8}
+      isStreaming canAppend annotationBatch={annotations} onSend={value => { payload = value }} />
+  ))
+  const action = (label: string) => assert(document.querySelectorAll('.chat-composer-submit').length === 1 &&
+    sendButton.ariaLabel === label && !sendButton.disabled, 'Expected single composer action ' + label)
+  streaming([])
+  await tick()
+  action('停止生成')
+  streaming(batch)
+  action('发送消息')
+  streaming([])
+  action('停止生成')
+  await openAdd()
+  await chooseContext('引用文件')
+  await chooseContext('fiction')
+  await chooseContext('有 空格.md')
+  action('发送消息')
+  document.querySelector<HTMLButtonElement>('.chat-reference button')!.click()
+  await tick()
+  action('停止生成')
+  await pasteImage(90, 160)
+  action('发送消息')
+  document.querySelector<HTMLButtonElement>('.chat-image-remove')!.click()
+  await tick()
+  action('停止生成')
   root.unmount()
   return 'Verified path navigation, clipboard attachments and preview, chat image folder navigation and same-name references, and draft restoration.'
 }

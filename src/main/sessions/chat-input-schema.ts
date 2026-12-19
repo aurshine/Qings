@@ -3,7 +3,7 @@ import { StringEnum } from '../../shared/pi-schema'
 import { MAX_TURN_IMAGES } from '../../shared/image-limits'
 import type { ChatInputMetadata } from '../../shared/ai-contracts'
 
-export interface InputMetadata extends ChatInputMetadata { requestId: string }
+export interface InputMetadata extends ChatInputMetadata { requestId: string; steeringId?: string }
 
 const assetId = Type.String({ pattern: '^[a-zA-Z0-9_-]+$', maxLength: 255 })
 

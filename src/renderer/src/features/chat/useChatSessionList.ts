@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ChatSessionMeta } from '../../global';
 import { CHAT_SESSIONS_UPDATED_EVENT } from '../../constants';
 import { showError } from '../../utils/toastManager';
 
-export function useChatSessionList(rootPath: string | null) {
+const noRuns: ChatSessionMeta[] = [];
+
+export function useChatSessionList(rootPath: string | null, running: ChatSessionMeta[] = noRuns) {
   const [sessions, setSessions] = useState<ChatSessionMeta[]>([]);
   const generation = useRef(0);
   const reload = useCallback(async () => {
@@ -26,5 +28,12 @@ export function useChatSessionList(rootPath: string | null) {
     };
   }, [reload]);
 
-  return { sessions, reload };
+  // A first response can still be streaming before Pi exposes a session file.
+  const { merged, ids } = useMemo(() => {
+    const ids = new Set(running.map(item => item.id));
+    const merged = [...running, ...sessions.filter(item => !ids.has(item.id))]
+      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+    return { merged, ids };
+  }, [running, sessions]);
+  return { sessions: merged, runningIds: ids, reload };
 }

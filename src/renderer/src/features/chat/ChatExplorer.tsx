@@ -12,6 +12,7 @@ import { useChatSessionList } from './useChatSessionList'
 interface ChatExplorerProps {
   rootPath: string | null
   activeSessionId: string
+  running?: ChatSessionMeta[]
   onSelectSession: (sessionId: string) => void
   onNewSession: () => void
   onSessionDeleted: (sessionId: string) => void
@@ -27,8 +28,8 @@ function formatSessionTime(value: string) {
   return date.toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' })
 }
 
-export const ChatExplorer: React.FC<ChatExplorerProps> = ({ rootPath, activeSessionId, onSelectSession, onNewSession, onSessionDeleted, onSessionTitleUpdated }) => {
-  const { sessions, reload } = useChatSessionList(rootPath)
+export const ChatExplorer: React.FC<ChatExplorerProps> = ({ rootPath, activeSessionId, running, onSelectSession, onNewSession, onSessionDeleted, onSessionTitleUpdated }) => {
+  const { sessions, runningIds, reload } = useChatSessionList(rootPath, running)
   const [query, setQuery] = useState('')
   const [deleteTarget, setDeleteTarget] = useState<ChatSessionMeta | null>(null)
   const [renameTarget, setRenameTarget] = useState<ChatSessionMeta | null>(null)
@@ -49,15 +50,13 @@ export const ChatExplorer: React.FC<ChatExplorerProps> = ({ rootPath, activeSess
   }
 
   const handleDelete = async () => {
-    if (!rootPath || !deleteTarget) return
+    if (!rootPath || !deleteTarget || runningIds.has(deleteTarget.id)) return
     const deletedId = deleteTarget.id
     setDeleteTarget(null)
     try {
       await window.electronAPI.chatDeleteSession(rootPath, deletedId)
       await reload()
-      if (activeSessionId === deletedId) {
-        onSessionDeleted(deletedId)
-      }
+      onSessionDeleted(deletedId)
       showToast('info', '会话已删除')
     } catch (error) {
       showError('删除会话失败', error)
@@ -107,7 +106,7 @@ export const ChatExplorer: React.FC<ChatExplorerProps> = ({ rootPath, activeSess
           <div key={item.id} className="group relative mb-1">
             <Button {...context.bind(item.id)} className="aw-list-item chat-session-item" aria-pressed={activeSessionId === item.id} onClick={() => handleSelect(item.id)}>
               <div className="truncate text-xs font-medium">{item.title}</div>
-              <div className="mt-1.5 text-xs aw-text-muted">{formatSessionTime(item.createdAt)}</div>
+              <div className="mt-1.5 text-xs aw-text-muted">{runningIds.has(item.id) ? <span className="text-accent">生成中</span> : formatSessionTime(item.createdAt)}</div>
             </Button>
           </div>
         ))}
@@ -118,7 +117,7 @@ export const ChatExplorer: React.FC<ChatExplorerProps> = ({ rootPath, activeSess
       {context.menu && menuTarget && <ContextMenu key={context.menu.instanceId} {...context.menu} title={menuTarget.title} label="会话操作" onClose={context.close}>
         <Button onClick={() => setRenameTarget(menuTarget)}><Pencil size={15} />修改会话标题</Button>
         <div role="separator" className="aw-menu-separator" />
-        <Button className="aw-menu-danger" onClick={() => setDeleteTarget(menuTarget)}><Trash2 size={15} />删除会话</Button>
+        <Button disabled={runningIds.has(menuTarget.id)} className="aw-menu-danger" onClick={() => setDeleteTarget(menuTarget)}><Trash2 size={15} />删除会话</Button>
       </ContextMenu>}
     </div>
   )

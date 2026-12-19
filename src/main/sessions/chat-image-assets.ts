@@ -50,6 +50,16 @@ export async function saveChatImageAssets(rootPath: string, sessionId: string, i
   })
 }
 
+export function copyChatImageAssets(root: string, source: string, target: string, images: Omit<ChatImageAttachment, 'dataUrl'>[]) {
+  if (!images.length) return
+  fs.mkdirSync(sessionAssetDir(root, target), { recursive: true })
+  for (const { assetId, mimeType } of images) {
+    const image = readImageAsset(root, assetPath(root, source, assetId, mimeType))
+    if (image.mimeType !== mimeType) throw new Error('图片资产格式不匹配')
+    fs.writeFileSync(assetPath(root, target, assetId, mimeType), image.data, { flag: 'wx' })
+  }
+}
+
 export async function deleteChatImageAssets(rootPath: string, sessionId: string): Promise<void> {
   return withProjectCommitQueue(rootPath, () => {
     const directory = sessionAssetDir(rootPath, sessionId)

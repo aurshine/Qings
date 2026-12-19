@@ -1,11 +1,17 @@
 import { showError } from '../../utils/toastManager'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { addTokenUsage } from '../../../../shared/token-usage'
-import type { TokenUsage } from '../../global'
+import type { ChatMessage, TokenUsage } from '../../global'
 import { applyChunk, cloneMessagesForUpdate, completeSessionTurn, genId } from './chat-state'
 import type { useChatSession } from './useChatSession'
 import { chatFailureMessage } from './chat-request'
 import { registerChatStopper, trackChatOperation } from './chat-shutdown'
+
+type SteeringMessage = Extract<ChatMessage, { role: 'user' }>
+export interface PendingInput {
+  message: SteeringMessage
+  requestId: string
+}
 
 interface ActiveRequest {
   id: string
@@ -16,6 +22,15 @@ interface ActiveRequest {
 export function useChatStream(root: string | null, { session, sessionRef, setSession, refreshSession }: ReturnType<typeof useChatSession>) {
   const project = root ?? '@temporary'
   const [request, publishRequest] = useState<ActiveRequest | null>(null)
+  const [pending, setPending] = useState<PendingInput[]>([])
+  const pendingRef = useRef(pending)
+  const updatePending = useCallback((items: PendingInput[]) => {
+    pendingRef.current = items
+    setPending(items)
+  }, [])
+  const removePending = useCallback((id: string) => {
+    updatePending(pendingRef.current.filter(item => item.message.id !== id))
+  }, [updatePending])
   const requestRef = useRef(request)
   const [isSettling, setSettling] = useState(false)
   const settlingRef = useRef(false)
@@ -44,9 +59,15 @@ export function useChatStream(root: string | null, { session, sessionRef, setSes
   const settleDisplay = useCallback(async (next: typeof session) => {
     settlingRef.current = true
     setSettling(true)
-    try { await refreshSession(next) }
-    finally { settlingRef.current = false; setSettling(false) }
-  }, [refreshSession])
+    try {
+      await refreshSession(next)
+      // A missed delivery notification must not offer to resend a persisted message.
+      if (pendingRef.current.length) {
+        const delivered = new Set(sessionRef.current.messages.flatMap(item => item.role === 'user' && item.steeringId ? [item.steeringId] : []))
+        updatePending(pendingRef.current.filter(item => !delivered.has(item.message.id)))
+      }
+    } finally { settlingRef.current = false; setSettling(false) }
+  }, [refreshSession, sessionRef, updatePending])
   const stopRequest = useCallback(async () => {
     const current = requestRef.current
     if (!current) { await endingOperation.current; return }
@@ -68,6 +89,14 @@ export function useChatStream(root: string | null, { session, sessionRef, setSes
       if (!current || current.id !== data.requestId) return
       const { chunk } = data
       if ('error' in chunk) showError(chatFailureMessage(chunk.message), chunk.message)
+      if ('type' in chunk && chunk.type === 'steering_delivered') {
+        const item = pendingRef.current.find(item => item.requestId === current.id && item.message.id === chunk.id)
+        if (item) {
+          removePending(chunk.id)
+          setSession(previous => ({ ...previous, messages: [...previous.messages, item.message] }))
+        }
+        return
+      }
       if ('type' in chunk && chunk.type === 'usage') {
         updateRequest({ ...current, usage: addTokenUsage(current.usage, chunk.usage) })
         return
@@ -94,7 +123,7 @@ export function useChatStream(root: string | null, { session, sessionRef, setSes
       if (!current) return
       const next = completeSessionTurn(sessionRef.current, { ...data, usage: data.usage ?? current.usage })
       setSession(next)
-      endingOperation.current = trackChatOperation(project, refreshSession(next))
+      endingOperation.current = trackChatOperation(project, settleDisplay(next))
       void endingOperation.current.catch(error => showError('刷新会话失败', error))
     })
     return () => {
@@ -109,9 +138,12 @@ export function useChatStream(root: string | null, { session, sessionRef, setSes
         await refreshSession(next)
       })()).catch(error => console.error('[Chat] settle on close failed:', error))
     }
-  }, [finishRequest, project, refreshSession, settleDisplay, sessionRef, setSession, updateRequest])
+  }, [finishRequest, project, refreshSession, settleDisplay, sessionRef, setSession, updateRequest, removePending])
 
   return {
+    pending, removePending,
+    addPending: (item: PendingInput) => updatePending([...pendingRef.current, item]),
+    steeringRequestId: request?.accepted ? request.id : undefined,
     isStreaming: request !== null || isSettling,
     isSubmitting: request !== null && !request.accepted,
     sessionTokenUsage: request?.usage ? addTokenUsage(session.usage, request.usage) : session.usage,

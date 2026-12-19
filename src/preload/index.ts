@@ -87,6 +87,7 @@ const electronAPI: ElectronAPI = {
   aiChat: (params) => ipcRenderer.invoke('ai:chat', params),
   onAiChatStreamChunk: callback => subscribe('ai:chat-stream:chunk', callback),
   onAiChatStreamEnd: callback => subscribe('ai:chat-stream:end', callback),
+  aiChatSteer: params => ipcRenderer.invoke('ai:chat:steer', params),
   aiChatAbort: (requestId) => ipcRenderer.invoke('ai:chat:abort', requestId),
   onAiResourceChanged: callback => subscribe('ai:resource-changed', callback),
   listManagedSkills: (projectRef) => ipcRenderer.invoke('skill:listManaged', projectRef),
@@ -97,6 +98,7 @@ const electronAPI: ElectronAPI = {
   readSkillDocument: (path, projectRef) => ipcRenderer.invoke('skill:readDocument', projectRef, path),
   skillStructureVersion: (path, projectRef) => ipcRenderer.invoke('skill:structureVersion', projectRef, path),
   // Chat persistence
+  chatBranchSession: (rootPath, sessionId, branchPointId) => ipcRenderer.invoke('chat:branchSession', rootPath, sessionId, branchPointId),
   chatForkBranch: (rootPath, sessionId, userId) => ipcRenderer.invoke('chat:forkBranch', rootPath, sessionId, userId),
   chatSelectBranch: (rootPath, sessionId, branchId) => ipcRenderer.invoke('chat:selectBranch', rootPath, sessionId, branchId),
   chatListSessions: (rootPath) => ipcRenderer.invoke('chat:listSessions', rootPath),

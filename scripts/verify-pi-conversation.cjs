@@ -8,9 +8,18 @@ async function main() {
   const pi = await import('@earendil-works/pi-ai')
   const fixture = await modelFixture()
   fixture.descriptor.contextWindow = 128000
+  let inject
   let mode = 'completed', calls = [], began
   globalThis.__qingsFixtureModel = await projectModelFixture(fixture.descriptor, (context, options) => {
     calls.push({ context, options })
+    if (inject) {
+      const deliver = inject
+      inject = undefined
+      deliver()
+      return fixture.stream(fixture.assistant('', { stopReason: 'toolUse', content: [
+        { type: 'toolCall', id: 'steer-read', name: 'read', arguments: { requests: [{ path: '/fiction' }] } },
+      ] }))
+    }
     if (mode === 'skill') {
       if (!context.messages.some(message => message.role === 'toolResult' && message.toolCallId === 'fixture-skill')) return fixture.stream(fixture.assistant('', { stopReason: 'toolUse', content: [{ type: 'toolCall', id: 'fixture-skill', name: 'read', arguments: { requests: [{ path: '/skill/custom-skill-creator/SKILL.md' }] } }] }))
       return fixture.stream(fixture.assistant('# 阅读结论\n\n同一上下文中的完整交付'))
@@ -341,6 +350,53 @@ async function main() {
     await pool.transaction('/memory/memory.md', tx => tx.content('/memory/memory.md', ''))
     assert.equal((await send(runtime, snapshotId, 'clear-memory-prompt')).error, undefined)
     assert.equal(lastPrompt(), withoutMemory(initial), 'Clearing memory left a stale briefing in the request')
+    const steering = await runtime.ConversationSession.open(root, 'steering')
+    const extra = { sessionId: steering.id, requestId: 'running', id: 'extra', input: { content: '保留人物语气' } }
+    const delivered = []
+    let admission
+    inject = () => {
+      admission = (async () => {
+        await assert.rejects(steering.steer({ ...extra, requestId: 'wrong' }))
+        await steering.steer(extra)
+        await steering.steer({ ...extra, id: 'second', input: { content: '只写两段' } })
+      })()
+    }
+    const count = calls.length
+    const end = Promise.withResolvers()
+    await runtime.chat(root, { ...lifecycleParams, sessionId: steering.id, requestId: 'running', userMessageId: 'start', stream: true }, (channel, data) => {
+      if (channel === 'ai:chat-stream:end') end.resolve(data)
+      if (data.chunk?.type === 'steering_delivered') delivered.push(data.chunk.id)
+    })
+    assert.equal((await end.promise).status, 'completed')
+    await admission
+    assert.deepEqual(delivered, ['extra', 'second'])
+    assert.equal(calls.length, count + 2)
+    assert.deepEqual(calls.at(-1).context.messages.slice(-3).map(m => m.role), ['toolResult','user','user'])
+    assert.deepEqual(calls.at(-1).context.messages.slice(-2).map(m => m.content[0].text), ['保留人物语气','只写两段'])
+    const history = await (await reopenedHost.ConversationSession.open(root, steering.id)).load()
+    assert.deepEqual(history.messages.filter(m => m.steeringId).map(m => m.content), ['保留人物语气','只写两段'])
+    assert.equal(history.messages.filter(m => m.requestId).length, 1)
+    await assert.rejects(steering.steer(extra))
+    // Hold one root call open, fork its completed history and run the copy concurrently.
+    mode = 'stopped'
+    const started = Promise.withResolvers()
+    began = started.resolve
+    const stopped = Promise.withResolvers()
+    await runtime.chat(root, { ...lifecycleParams, sessionId: steering.id, requestId: 'background', userMessageId: 'background', stream: true }, (channel, data) => {
+      if (channel === 'ai:chat-stream:end') stopped.resolve(data)
+    })
+    await started.promise
+    await steering.steer({ ...extra, id: 'undelivered', requestId: 'background' })
+    const copy = await steering.branchSession(history.messages.at(-1).branchPointId)
+    assert.equal(copy.messages.length, history.messages.length)
+    mode = 'completed'
+    assert.equal((await send(runtime, copy.id, 'independent')).error, undefined)
+    assert.equal(runtime.hasRunningChats(root), true)
+    await runtime.abortChat('background')
+    assert.equal((await stopped.promise).status, 'stopped')
+    assert.equal((await steering.load()).messages.some(item => item.steeringId === 'undelivered'), false)
+    assert.equal((await (await runtime.ConversationSession.open(root, copy.id)).load()).runStatus, 'completed')
+    assert.equal(runtime.hasRunningChats(root), false)
     console.log('Verified chat → Agent → Pi journal: fixed prompt, per-turn memory, tool receipt reload, shared settlement, failed notifications and awaited cancellation.')
   } finally {
     fs.rmSync(root, { recursive: true, force: true })

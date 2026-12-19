@@ -1,6 +1,6 @@
 import type { TObject } from 'typebox'
 import {
-  createAgentSession, DefaultResourceLoader, formatSkillsForPrompt, SessionManager, SettingsManager,
+  createAgentSession, resizeImage, DefaultResourceLoader, formatSkillsForPrompt, SessionManager, SettingsManager,
   type AgentSession, type ToolDefinition, type AgentSessionEvent, type Skill,
 } from '@earendil-works/pi-coding-agent'
 import type { UserMessage } from '@earendil-works/pi-ai'
@@ -34,6 +34,27 @@ interface PiSessionOptions {
   imageLabels?: string[]
   onSession?: (session: AgentSession) => void
   onRootPayload?: (payload: unknown, messages: readonly AgentMessage[]) => void
+}
+
+// Agent.steer receives a ready-to-use message, bypassing prompt image normalization.
+export async function prepareSteeringMessage(input: UserMessage, labels: string[], model: ProjectModel['model'], cwd: string, canRead: boolean): Promise<UserMessage> {
+  const blocks = typeof input.content === 'string' ? [{ type: 'text' as const, text: input.content }] : input.content
+  if (labels.length && !model.input.includes('image')) throw new Error('当前模型不支持图片')
+  const content: Exclude<UserMessage['content'], string> = []
+  let index = 0
+  for (const block of blocks) {
+    if (block.type === 'text') {
+      const text = block.text.startsWith('/skill:')
+        ? await (await ProjectSkillResources.load(cwd, canRead)).expandSkillCommand(block.text) : block.text
+      if (text) content.push({ type: 'text', text })
+      continue
+    }
+    const image = await resizeImage(Buffer.from(block.data, 'base64'), block.mimeType, model.inputLimits?.images?.resize)
+    if (!image) throw new Error('追加图片处理失败')
+    content.push({ type: 'text', text: chatImageLabel(labels[index++]) }, { type: 'image', data: image.data, mimeType: image.mimeType })
+  }
+  if (!content.length) throw new Error('追加消息不能为空')
+  return { ...input, content }
 }
 
 /** Pi AgentSession owns continuation, retry, cancellation and automatic compaction. */
@@ -86,8 +107,11 @@ export async function runPiSession(
   const loader = new DefaultResourceLoader({
     cwd, agentDir: cwd, settingsManager: settings,
     extensionFactories: [pi => {
+      let initialInput = true
       if (labels?.length) pi.on('message_end', ({ message }) => {
-        if (message.role !== 'user' || typeof message.content === 'string') return
+        if (message.role !== 'user' || !initialInput) return
+        initialInput = false
+        if (typeof message.content === 'string') return
         const normalized = message.content.filter(block => block.type === 'image')
         const textBlocks = message.content.filter(block => block.type === 'text' && block.text.length > 0)
         if (normalized.length !== labels.length) {

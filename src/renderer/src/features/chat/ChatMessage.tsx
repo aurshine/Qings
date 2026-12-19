@@ -1,23 +1,24 @@
 import { Button } from '../../components/ui/controls'
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { Brain, ChevronDown, ChevronLeft, ChevronRight, Copy, Feather, FileText, Pencil, RotateCcw } from 'lucide-react';
+import { Brain, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Feather, FileText, GitBranch, Loader2, Pencil, RotateCcw } from 'lucide-react';
 import type { ChatImageAttachment, ChatMessage as ChatMessageType } from '../../global';
 import { chatImageLabel } from '../../../../shared/chat-image-references';
 import { MarkdownContent } from '../../components/MarkdownContent';
 import { ToolMessage } from './ToolMessage';
 import { ModelRetryCard } from './ModelRetryCard';
-import { attachedChatImages } from './chat-state';
+import { showToast } from '../../utils/toastManager';
+import { attachedChatImages, getMessageText } from './chat-state';
 import { ChatImagePreview } from './ChatImagePreview';
 import { resourceName, type ReadToolPageLoader } from './ToolResourceDetails';
 
 interface ChatMessageProps {
   message: ChatMessageType;
-  onCopyMessage: (message: ChatMessageType) => void;
   onRetryMessage: (messageId: string) => void;
   onEditMessage: (messageId: string) => void;
-  versions?: Extract<ChatMessageType, { role: 'user' }>['versions'];
-  versionsDisabled?: boolean;
-  onSelectVersion?: (branchId: string) => void;
+  onBranchSession?: (point: string) => void;
+  creatingBranch?: string;
+  actionsDisabled?: boolean;
+  onSelectVersion?: (branchId: string, messageId: string) => void;
   loadReadPage?: ReadToolPageLoader;
 }
 
@@ -127,54 +128,81 @@ const UserMessageContent: React.FC<{ content: string; children?: React.ReactNode
   );
 };
 
-const MessageActions: React.FC<{
-  message: ChatMessageType;
-  canRetry?: boolean;
-  canEdit?: boolean;
-  onCopyMessage: (message: ChatMessageType) => void;
-  onRetryMessage: (messageId: string) => void;
-  onEditMessage: (messageId: string) => void;
-}> = ({ message, canRetry, canEdit, onCopyMessage, onRetryMessage, onEditMessage }) => (
-  <div className="chat-message-actions flex items-center gap-1">
-    <Button className="rounded-sm p-1 hover:bg-[var(--aw-hover-bg)] focus-visible:opacity-100" onClick={() => onCopyMessage(message)} aria-label="复制对话">
-      <Copy size={13} />
-    </Button>
-    {canRetry && (
-      <Button className="rounded-sm p-1 hover:bg-[var(--aw-hover-bg)] focus-visible:opacity-100" onClick={() => onRetryMessage(message.id)} aria-label="重新生成">
-        <RotateCcw size={13} />
-      </Button>
-    )}
-    {canEdit && (
-      <Button className="rounded-sm p-1 hover:bg-[var(--aw-hover-bg)] focus-visible:opacity-100" onClick={() => onEditMessage(message.id)} aria-label="修改对话内容">
-        <Pencil size={13} />
-      </Button>
-    )}
-  </div>
-);
+function CopyMessageButton({ message }: Pick<ChatMessageProps, 'message'>) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timeout = window.setTimeout(() => setCopied(false), 1600);
+    return () => window.clearTimeout(timeout);
+  }, [copied]);
 
-const MessageVersions: React.FC<Pick<ChatMessageProps, 'versions' | 'versionsDisabled' | 'onSelectVersion'>> = ({ versions, versionsDisabled, onSelectVersion }) => {
-  if (!versions || versions.branchIds.length < 2) return null;
+  const copy = async () => {
+    const text = getMessageText(message);
+    if (!text) return showToast('warning', '当前对话没有可复制内容');
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+    } catch {
+      showToast('error', '复制对话失败');
+    }
+  };
+
   return (
-    <div className="chat-message-versions flex items-center gap-1 text-xs aw-text-muted" role="group" aria-label="消息版本">
-      <Button type="button" className="rounded-sm p-1 hover:bg-[var(--aw-hover-bg)]" aria-label="上一个版本" disabled={versionsDisabled || versions.current <= 1} onClick={() => onSelectVersion?.(versions.branchIds[versions.current - 2])}><ChevronLeft size={14} /></Button>
-      <span className="min-w-9 text-center tabular-nums" aria-live="polite">{versions.current} / {versions.branchIds.length}</span>
-      <Button type="button" className="rounded-sm p-1 hover:bg-[var(--aw-hover-bg)]" aria-label="下一个版本" disabled={versionsDisabled || versions.current >= versions.branchIds.length} onClick={() => onSelectVersion?.(versions.branchIds[versions.current])}><ChevronRight size={14} /></Button>
+    <Button className="chat-copy-message" onClick={copy} aria-label={copied ? '已复制' : '复制对话'} data-copied={copied || undefined}>
+      {copied ? <Check size={16} aria-hidden /> : <Copy size={16} aria-hidden />}
+    </Button>
+  );
+}
+
+function MessageActions({ message, onRetryMessage, onEditMessage, onBranchSession, creatingBranch, actionsDisabled, onSelectVersion }: ChatMessageProps) {
+  const versions = message.role === 'user' ? message.versions : undefined;
+  const point = message.role === 'assistant' ? message.branchPointId : undefined;
+  const creating = !!point && point === creatingBranch;
+  const canRetry = message.role === 'user' || (message.role === 'assistant' && !message.isStreaming);
+  return (
+    <div className="chat-message-actions" role="group" aria-label="消息操作">
+      <CopyMessageButton message={message} />
+      {message.role === 'user' && (
+        <Button onClick={() => onEditMessage(message.id)} disabled={actionsDisabled} aria-label="修改对话内容">
+          <Pencil size={16} aria-hidden />
+        </Button>
+      )}
+      {canRetry && (
+        <Button onClick={() => onRetryMessage(message.id)} disabled={actionsDisabled} aria-label="重新生成">
+          <RotateCcw size={16} aria-hidden />
+        </Button>
+      )}
+      {point && onBranchSession && (
+        <Button className="chat-branch-action" onClick={() => onBranchSession(point)} disabled={!!creatingBranch}
+          aria-label="从此处新建分支会话" aria-busy={creating}>
+          {creating ? <Loader2 className="animate-spin" size={16} aria-hidden /> : <GitBranch size={17} aria-hidden />}
+        </Button>
+      )}
+      {versions && versions.branchIds.length > 1 && (
+        <div className="chat-message-versions" role="group" aria-label="消息版本">
+          <Button aria-label="上一个版本" disabled={actionsDisabled || versions.current <= 1}
+            onClick={() => onSelectVersion?.(versions.branchIds[versions.current - 2], message.id)}><ChevronLeft size={16} aria-hidden /></Button>
+          <span aria-live="polite">{versions.current} / {versions.branchIds.length}</span>
+          <Button aria-label="下一个版本" disabled={actionsDisabled || versions.current >= versions.branchIds.length}
+            onClick={() => onSelectVersion?.(versions.branchIds[versions.current], message.id)}><ChevronRight size={16} aria-hidden /></Button>
+        </div>
+      )}
     </div>
   );
-};
+}
 
-export const ChatMessage: React.FC<ChatMessageProps> = ({ message, onCopyMessage, onRetryMessage, onEditMessage, versions, versionsDisabled, onSelectVersion, loadReadPage }) => {
+export const ChatMessage: React.FC<ChatMessageProps> = props => {
+  const { message, loadReadPage } = props;
   const [preview, setPreview] = useState<ChatImageAttachment>();
   if (message.role === 'user') {
     const attached = attachedChatImages(message);
     return (
-      <div className="chat-author group/message">
+      <div className="chat-author">
         <div className="chat-author-content">
           <div className="chat-author-note">
             <div className="chat-message-byline">
-              <strong>你</strong>
+              <strong>{message.steeringId ? '你 · 追加' : '你'}</strong>
               <time dateTime={new Date(message.timestamp).toISOString()}>{formatMessageTime(message.timestamp)}</time>
-              <MessageActions message={message} canRetry canEdit onCopyMessage={onCopyMessage} onRetryMessage={onRetryMessage} onEditMessage={onEditMessage} />
             </div>
             {!!attached.length && (
               <div className="mb-2 flex max-w-full flex-wrap justify-end gap-2">
@@ -195,7 +223,7 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({ message, onCopyMessage
             </UserMessageContent>}
           </div>
           <ChatImagePreview image={preview} onClose={() => setPreview(undefined)} />
-          <MessageVersions versions={versions} versionsDisabled={versionsDisabled} onSelectVersion={onSelectVersion} />
+          <MessageActions {...props} />
         </div>
       </div>
     );
@@ -203,28 +231,26 @@ export const ChatMessage: React.FC<ChatMessageProps> = ({ message, onCopyMessage
 
   if (message.role === 'assistant') {
     return (
-      <div className="chat-assistant group/message min-w-0">
-        <div className="min-w-0">
-          <div className="chat-message-byline">
-            <span className="chat-assistant-mark"><Feather size={14} aria-hidden="true" /></span>
-            <strong>Qings</strong>
-            <time dateTime={new Date(message.timestamp).toISOString()}>{formatMessageTime(message.timestamp)}</time>
-            {message.isStreaming && <span className="flex items-center gap-1 text-xs text-accent"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />生成中</span>}
-            <MessageActions message={message} canRetry={!message.isStreaming} onCopyMessage={onCopyMessage} onRetryMessage={onRetryMessage} onEditMessage={onEditMessage} />
-          </div>
-          <div className="chat-assistant-response">
-            <MarkdownContent content={message.content} isStreaming={message.isStreaming} />
-          </div>
+      <div className="chat-assistant min-w-0">
+        <div className="chat-message-byline">
+          <span className="chat-assistant-mark"><Feather size={14} aria-hidden="true" /></span>
+          <strong>Qings</strong>
+          <time dateTime={new Date(message.timestamp).toISOString()}>{formatMessageTime(message.timestamp)}</time>
+          {message.isStreaming && <span className="flex items-center gap-1 text-xs text-accent"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />生成中</span>}
         </div>
+        <div className="chat-assistant-response">
+          <MarkdownContent content={message.content} isStreaming={message.isStreaming} />
+        </div>
+        <MessageActions {...props} />
       </div>
     );
   }
 
   if (message.role === 'thinking') {
     return (
-      <div className="group/message">
+      <div>
         <ThinkingMessage message={message} />
-        <MessageActions message={message} onCopyMessage={onCopyMessage} onRetryMessage={onRetryMessage} onEditMessage={onEditMessage} />
+        <MessageActions {...props} />
       </div>
     );
   }
