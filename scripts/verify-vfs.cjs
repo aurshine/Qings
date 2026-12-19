@@ -590,6 +590,20 @@ async function verifyRenameOrder() {
   assert.equal((await createTreeEntry(root, '/fiction/volume', 'opening.md', 'file')).value.success, true)
   assert.equal((await moveTreeEntry(root, '/fiction/chapter.md', '/fiction/volume')).value.success, true)
   assert.deepEqual((await projectTree(root, '/fiction/volume')).map(item => item.name), ['opening.md', 'chapter.md'])
+  const chapter = '/fiction/volume/chapter.md'
+  const rootNames = async () => (await projectTree(root, '/fiction')).map(item => item.name)
+  const stale = await moveTreeEntry(root, chapter, '/fiction', ['chapter.md', 'volume'])
+  assert.equal(stale.value.success, false)
+  assert.equal(stale.change, undefined)
+  assert.deepEqual(await rootNames(), ['c.md', 'a.md', 'volume'])
+  assert.deepEqual((await projectTree(root, '/fiction/volume')).map(item => item.name), ['opening.md', 'chapter.md'])
+  const positioned = ['c.md', 'chapter.md', 'a.md', 'volume']
+  const moved = await moveTreeEntry(root, chapter, '/fiction', positioned)
+  assert.equal(moved.value.success, true)
+  assert.equal(moved.change.previousPath, chapter)
+  await releaseProjectVfs(root)
+  assert.deepEqual(await rootNames(), positioned)
+  assert.deepEqual((await projectTree(root, '/fiction/volume')).map(item => item.name), ['opening.md'])
   await releaseProjectVfs(root)
 }
 

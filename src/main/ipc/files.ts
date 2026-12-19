@@ -23,8 +23,8 @@ export function registerFileHandlers(): void {
     publishResourceMutation(event, ref, await reorderFiles(requireOpenedProjectPath(ref), parent, names)))
   handleTrustedIpc('fs:rename', async (event, ref, { oldPath, newName }) =>
     publishResourceMutation(event, ref, await renameTreeEntry(requireOpenedProjectPath(ref), oldPath, newName)))
-  handleTrustedIpc('fs:moveFile', async (event, ref, { sourcePath, destDirPath }) =>
-    publishResourceMutation(event, ref, await moveTreeEntry(requireOpenedProjectPath(ref), sourcePath, destDirPath)))
+  handleTrustedIpc('fs:moveFile', async (event, ref, { sourcePath, destDirPath, destinationOrder }) =>
+    publishResourceMutation(event, ref, await moveTreeEntry(requireOpenedProjectPath(ref), sourcePath, destDirPath, destinationOrder)))
   handleTrustedIpc('fs:delete', async (event, ref, path) =>
     publishResourceMutation(event, ref, await deleteTreeEntry(requireOpenedProjectPath(ref), path)))
   handleTrustedIpc('fs:duplicate', async (event, ref, path) =>

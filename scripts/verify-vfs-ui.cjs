@@ -882,13 +882,14 @@ async function main() {
   await until(`${searchField}.value === '' && !${activeExplorer}.querySelector('.explorer-search-hit')`)
   await until(`Boolean(${fileRow('附录.md')}) && ${fileRow('第二章.md')}.draggable`)
   await run('window.__fileTreeDrag = new DataTransfer()')
-  const drag = (name, type, ratio = 0.03) => run(`(() => {
-    const row = ${fileRow(name)}
+  const dragAt = (element, type, ratio = 0.03) => run(`(() => {
+    const row = ${element}
     const bounds = row.getBoundingClientRect()
     row.dispatchEvent(new DragEvent('${type}', {
       bubbles: true, cancelable: true, dataTransfer: window.__fileTreeDrag, clientY: bounds.top + bounds.height * ${ratio},
     }))
   })()`)
+  const drag = (name, type, ratio) => dragAt(fileRow(name), type, ratio)
   await drag('第二章.md', 'dragstart')
   await drag('第一章.md', 'dragover')
   await until(`${fileRow('第一章.md')}.parentElement.dataset.insert === 'before'`)
@@ -935,6 +936,63 @@ async function main() {
   await drag('收纳验证卷', 'drop', 0.5)
   await until(`${fileRow('附录.md')}?.dataset.treePath === '${collapsed}/附录.md' && ${fileRow('附录.md')}.dataset.revealed === 'true'`)
   assert.equal(await run(`${fileRow('收纳验证卷')}.getAttribute('aria-expanded')`), 'true')
+  const startAppendixDrag = async () => {
+    await until(`${fileRow('附录.md')}?.draggable`)
+    await run('window.__fileTreeDrag = new DataTransfer()')
+    await drag('附录.md', 'dragstart')
+  }
+  const insertAppendix = async (name, position, targetPath) => {
+    await startAppendixDrag()
+    await until(`${fileRow('附录.md')}.classList.contains('is-dragging')`)
+    const ratio = position === 'before' ? -0.05 : 0.9
+    assert.equal(await run(`(() => {
+      const row = ${fileRow(name)}
+      row.scrollIntoView({ block: 'center' })
+      const rect = row.getBoundingClientRect()
+      return document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height * ${ratio})?.closest('.file-tree-row') === row
+    })()`), true, 'The inter-row gap and row edges must be reachable during a drag')
+    await drag(name, 'dragover', ratio)
+    await until(`${fileRow(name)}.parentElement.dataset.insert === '${position}'`)
+    const reads = fictionTreeReads
+    await drag(name, 'drop', ratio)
+    await until(`${fileRow('附录.md')}?.dataset.treePath === '${targetPath}' && ${fileRow('附录.md')}.draggable`)
+    assert.equal(fictionTreeReads - reads, 1)
+  }
+  await insertAppendix('验证子章1.md', 'before', branch + '/附录.md')
+  const branchNames = async () => (await vfs.listDirectory(branch)).map(child => child.name)
+  assert.deepEqual((await branchNames()).slice(0, 3), ['验证子章0.md', '附录.md', '验证子章1.md'])
+  await insertAppendix('拖放验证卷', 'before', appendix)
+  assert.equal(await run(`${fileRow('附录.md')}.parentElement.nextElementSibling.firstElementChild.dataset.treePath`), branch)
+  await insertAppendix('验证子章1.md', 'after', branch + '/附录.md')
+  assert.deepEqual((await branchNames()).slice(1, 4), ['验证子章1.md', '附录.md', '验证子章2.md'])
+  await startAppendixDrag()
+  const rootEnd = `${explorerScroll}.querySelector('.file-tree-root-end')`
+  await until(`Boolean(${rootEnd})`)
+  const checkRootDropArea = async () => {
+    assert.equal(await run(`(() => {
+      const scroll = ${explorerScroll}
+      scroll.scrollTop = scroll.scrollHeight
+      const rect = scroll.getBoundingClientRect()
+      return document.elementFromPoint(rect.left + rect.width / 2, rect.bottom - 28) === ${rootEnd}
+    })()`), true, 'The bottom of the tree must accept a drop at the partition root')
+  }
+  await checkRootDropArea()
+  await dragAt(rootEnd, 'dragover', 0.5)
+  await until(`${fileRow('收纳验证卷')}.parentElement.dataset.insert === 'after'`)
+  await dragAt(rootEnd, 'drop', 0.5)
+  await until(`${fileRow('附录.md')}?.dataset.treePath === '${appendix}'`)
+  assert.equal((await vfs.listDirectory('/fiction')).at(-1).name, '附录.md')
+  assert.equal((await vfs.read(appendix)).text, appendixBody)
+  await startAppendixDrag()
+  await drag('收纳验证卷', 'drop', 0.5)
+  await until(`${fileRow('附录.md')}?.dataset.treePath === '${collapsed}/附录.md' && ${fileRow('附录.md')}.draggable`)
+  await run(`${fileRow('拖放验证卷')}.querySelector('.file-tree-row-icon--folder').click()`)
+  await until(`!${fileRow('验证子章1.md')}`)
+  await startAppendixDrag()
+  await until(`Boolean(${rootEnd})`)
+  await checkRootDropArea()
+  await drag('附录.md', 'dragend')
+  await until(`!${rootEnd}`)
   await openFileMenu('附录.md')
   await until(`Boolean(${button('移动到…')})`)
   await run(button('移动到…') + '.click()')

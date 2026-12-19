@@ -72,7 +72,7 @@ export interface ElectronAPI {
   delete: (itemPath: string, projectRef: ProjectRef) => Promise<TreeOperationResult>
   revealInExplorer: (itemPath: string, projectRef: ProjectRef) => Promise<OperationResult>
   duplicate: (itemPath: string, projectRef: ProjectRef) => Promise<TreeOperationResult>
-  moveFile: (sourcePath: string, destDirPath: string, projectRef: ProjectRef) => Promise<TreeOperationResult>
+  moveFile: (sourcePath: string, destDirPath: string, projectRef: ProjectRef, destinationOrder?: string[]) => Promise<TreeOperationResult>
   setFileTreeOrder: (projectRef: ProjectRef, parent: string, names: string[]) => Promise<TreeOperationResult>
   readProjectBackground: (projectRef: ProjectRef) => Promise<string | null>
   writeProjectBackground: (data: string, projectRef: ProjectRef) => Promise<OperationResult>

@@ -126,10 +126,10 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ ref, onFileSelect, onSaveAs
     }
   };
 
-  const moveEntry = (source: FileNode, target: string, focus = false) => {
+  const moveEntry = (source: FileNode, target: string, focus = false, destinationOrder?: string[]) => {
     if (!rootPath || !canMoveTreeEntry(source, target)) return Promise.resolve(false);
     return arrange('移动失败', async () => {
-      const result = await performMutation(() => window.electronAPI.moveFile(source.path, target, rootPath));
+      const result = await performMutation(() => window.electronAPI.moveFile(source.path, target, rootPath, destinationOrder));
       if (!result) return false;
       if (!result.success) throw new Error(result.error);
       const path = result.path;
@@ -147,14 +147,21 @@ const FileExplorer: React.FC<FileExplorerProps> = ({ ref, onFileSelect, onSaveAs
   };
 
   const reorderEntry = (siblings: FileNode[], source: FileNode, target: FileNode, position: TreePosition, focus = false) => {
-    if (!rootPath || source.path === target.path || source.parentPath !== target.parentPath) return;
-    const from = siblings.findIndex(node => node.path === source.path);
+    if (!rootPath || source.path === target.path) return;
     const near = siblings.findIndex(node => node.path === target.path);
-    if (from < 0 || near < 0) return;
-    const to = near + Number(position === 'after') - Number(from < near);
+    if (near < 0) return;
+    const names = siblings.map(node => node.name);
+    const insertAt = near + Number(position === 'after');
+    if (source.parentPath !== target.parentPath) {
+      names.splice(insertAt, 0, source.name);
+      void moveEntry(source, target.parentPath, focus, names);
+      return;
+    }
+    const from = siblings.findIndex(node => node.path === source.path);
+    if (from < 0) return;
+    const to = insertAt - Number(from < near);
     if (from === to) return;
     void arrange('保存排序失败', async () => {
-      const names = siblings.map(node => node.name);
       const [name] = names.splice(from, 1);
       names.splice(to, 0, name);
       const result = await window.electronAPI.setFileTreeOrder(rootPath, source.parentPath, names);

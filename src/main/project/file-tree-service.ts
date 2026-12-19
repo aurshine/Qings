@@ -54,10 +54,14 @@ export function createTreeEntry(root: string, parent: string, name: string, kind
   })
 }
 
+function applyTreeOrder(tx: ResourceTransaction, parent: string, names: readonly string[]) {
+  if (!Array.isArray(names)) throw new VfsError('INVALID_FORMAT', '排序清单无效')
+  return tx.order(parent, names)
+}
+
 export function reorderFiles(root: string, parent: string, names: readonly string[]) {
   return mutateTree(root, parent, async tx => {
-    if (!Array.isArray(names)) throw new VfsError('INVALID_FORMAT', '排序清单无效')
-    await tx.order(parent, names)
+    await applyTreeOrder(tx, parent, names)
     return parent
   })
 }
@@ -70,11 +74,12 @@ export function renameTreeEntry(root: string, source: string, name: string) {
   }, 'structure', source)
 }
 
-export function moveTreeEntry(root: string, source: string, parent: string) {
+export function moveTreeEntry(root: string, source: string, parent: string, destinationOrder?: readonly string[]) {
   return mutateTree(root, source, async tx => {
     if (workspaceArea(parent) !== workspaceArea(source)) throw new VfsError('INVALID_PATH', '只能在当前分区内移动')
     const target = directChild(parent, source.split('/').at(-1)!)
     await tx.move(source, target)
+    if (destinationOrder !== undefined) await applyTreeOrder(tx, parent, destinationOrder)
     return target
   }, 'structure', source)
 }

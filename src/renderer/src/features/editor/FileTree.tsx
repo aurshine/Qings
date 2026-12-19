@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react'
+import React, { useState } from 'react'
 import { File, Folder, ChevronDown, ChevronRight } from 'lucide-react'
 import type { ManuscriptSearchResult } from '../../../../shared/manuscript'
 import { Button } from '../../components/ui/controls'
@@ -39,8 +39,7 @@ export function FileTree({ fileTree, search, activeFilePath, revealedPath, arran
     ...(node.isDirectory && expandedFolders.has(node.path) ? visiblePaths(node.children ?? []) : [])])
   const treePaths = visiblePaths(fileTree)
   const treeFocusPath = [focusedPath, activeFilePath, treePaths[0]].find(path => path && treePaths.includes(path))
-  const dragSource = useRef<FileNode | null>(null)
-  const [dragPath, setDragPath] = useState<string | null>(null)
+  const [dragSource, setDragSource] = useState<FileNode | null>(null)
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null)
 
   const handleTreeKey = (event: React.KeyboardEvent<HTMLElement>, level: number, node?: FileNode, expandable = false, isExpanded = false) => {
@@ -65,23 +64,22 @@ export function FileTree({ fileTree, search, activeFilePath, revealedPath, arran
     } else if (node && (event.key === 'Enter' || event.key === ' ')) onFileSelect(node.path);
   };
 
+  const canInsertBeside = (node: FileNode) =>
+    dragSource && !arranging && dragSource.path !== node.path &&
+    (dragSource.parentPath === node.parentPath || canMoveTreeEntry(dragSource, node.parentPath))
+
   const rowDropKind = (event: React.DragEvent<HTMLDivElement>, node: FileNode): DropKind | null => {
-    const source = dragSource.current
-    if (!source || arranging || source.path === node.path) return null
-    const sameParent = source.parentPath === node.parentPath
+    if (!dragSource || !canInsertBeside(node)) return null
     const rect = event.currentTarget.getBoundingClientRect()
     const ratio = (event.clientY - rect.top) / rect.height
-    if (node.isDirectory && canMoveTreeEntry(source, node.path) && (!sameParent || (ratio > 0.25 && ratio < 0.75))) return 'into'
-    return sameParent ? (ratio < 0.5 ? 'before' : 'after') : null
+    if (node.isDirectory && ratio > 0.25 && ratio < 0.75) {
+      return canMoveTreeEntry(dragSource, node.path) ? 'into' : null
+    }
+    return ratio < 0.5 ? 'before' : 'after'
   }
 
-  const branchEndDropKind = (node: FileNode): TreePosition | null => {
-    const source = dragSource.current
-    return source && !arranging && source.path !== node.path && source.parentPath === node.parentPath ? 'after' : null
-  }
-
-  const previewDrop = (event: React.DragEvent<HTMLDivElement>, node: FileNode, kind: DropKind | null) => {
-    if (!dragSource.current) return
+  const previewDrop = (event: React.DragEvent<HTMLElement>, node: FileNode, kind: DropKind | null) => {
+    if (!dragSource) return
     event.dataTransfer.dropEffect = kind ? 'move' : 'none'
     if (kind) {
       event.preventDefault()
@@ -93,30 +91,36 @@ export function FileTree({ fileTree, search, activeFilePath, revealedPath, arran
     })
   }
 
-  const leaveDrop = (event: React.DragEvent<HTMLDivElement>, node: FileNode) => {
+  const leaveDrop = (event: React.DragEvent<HTMLElement>, node: FileNode) => {
     if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return
     setDropTarget(current => current?.path === node.path ? null : current)
   }
 
   const clearDrag = () => {
-    dragSource.current = null
-    setDragPath(null)
+    setDragSource(null)
     setDropTarget(null)
   }
 
-  const drop = (event: React.DragEvent<HTMLDivElement>, node: FileNode, siblings: FileNode[], kind: DropKind | null) => {
-    const source = dragSource.current
-    if (!source || !kind) return
+  const drop = (event: React.DragEvent<HTMLElement>, node: FileNode, siblings: FileNode[], kind: DropKind | null) => {
+    if (!dragSource || !kind) return
     event.preventDefault()
     event.stopPropagation()
     clearDrag()
-    if (kind === 'into') onMove(source, node.path)
-    else onReorder(siblings, source, node, kind)
+    if (kind === 'into') onMove(dragSource, node.path)
+    else onReorder(siblings, dragSource, node, kind)
   }
 
+  const afterBranch = (node: FileNode, siblings: FileNode[]) => ({
+    onDragOver: (event: React.DragEvent<HTMLElement>) => previewDrop(event, node, 'after'),
+    onDragLeave: (event: React.DragEvent<HTMLElement>) => leaveDrop(event, node),
+    onDrop: (event: React.DragEvent<HTMLElement>) => drop(event, node, siblings, 'after'),
+  })
+
   const renderTree = (nodes: FileNode[], level: number = 0, parent?: FileNode) => {
+    const lastRoot = level === 0 ? nodes.at(-1) : undefined
     return (
-      <ul id={parent ? `tree-group-${parent.path}` : undefined} className="space-y-1" role={level === 0 ? 'tree' : 'group'} aria-label={level === 0 ? '项目文件树' : undefined}>
+      <ul id={parent ? `tree-group-${parent.path}` : undefined} className="space-y-1" data-dragging={level === 0 && dragSource ? true : undefined}
+        role={level === 0 ? 'tree' : 'group'} aria-label={level === 0 ? '项目文件树' : undefined}>
         {parent && search?.groups.get(parent.path)?.map(result => (
           <li key={result.line} role="none">
             <Button className="explorer-search-hit" data-source={parent.path} role="treeitem" tabIndex={-1}
@@ -153,13 +157,12 @@ export function FileTree({ fileTree, search, activeFilePath, revealedPath, arran
                 tabIndex={node.path === treeFocusPath ? 0 : -1}
                 onFocus={event => { if (event.target === event.currentTarget) setFocusedPath(node.path); }}
                 onKeyDown={event => handleTreeKey(event, level, node, expandable, isExpanded)}
-                className={`file-tree-row aw-navigation-item ${node.isDirectory ? 'is-folder' : 'is-file'} ${isActive ? 'is-active' : ''} ${kind === 'into' ? 'is-drop-target' : ''} ${dragPath === node.path ? 'is-dragging' : ''}`}
+                className={`file-tree-row aw-navigation-item ${node.isDirectory ? 'is-folder' : 'is-file'} ${isActive ? 'is-active' : ''} ${kind === 'into' ? 'is-drop-target' : ''} ${dragSource?.path === node.path ? 'is-dragging' : ''}`}
                 data-revealed={revealedPath === node.path || undefined}
                 draggable={!arranging}
                 onDragStart={e => {
                   if (arranging) { e.preventDefault(); return; }
-                  dragSource.current = node;
-                  setDragPath(node.path);
+                  setDragSource(node);
                   e.dataTransfer.effectAllowed = 'move';
                   e.dataTransfer.setData('text/plain', node.path);
                 }}
@@ -182,13 +185,13 @@ export function FileTree({ fileTree, search, activeFilePath, revealedPath, arran
               </div>
 
               {isExpanded && expandable && renderTree(node.children ?? [], level + 1, node)}
-              {dragPath && isExpanded && Boolean(node.children?.length) && branchEndDropKind(node) && <div className="file-tree-branch-end" aria-hidden="true"
-                onDragOver={event => previewDrop(event, node, branchEndDropKind(node))}
-                onDragLeave={event => leaveDrop(event, node)}
-                onDrop={event => drop(event, node, nodes, branchEndDropKind(node))} />}
+              {isExpanded && Boolean(node.children?.length) && canInsertBeside(node) &&
+                <div className="file-tree-branch-end" aria-hidden="true" {...afterBranch(node, nodes)} />}
             </li>
           );
         })}
+        {lastRoot && canInsertBeside(lastRoot) &&
+          <li className="file-tree-root-end" aria-hidden="true" {...afterBranch(lastRoot, nodes)} />}
       </ul>
     );
   };

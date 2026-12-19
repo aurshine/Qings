@@ -22,6 +22,20 @@
 .file-tree-scroll { padding: 10px var(--explorer-inset) 14px; scrollbar-gutter: stable; }
 /* Top-level entries get a little more air than rows inside one folder. */
 .file-tree-scroll > ul > li + li { padding-top: 4px; }
+.file-tree-scroll > ul[data-dragging] {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+.file-tree-root-end { flex: 1; min-height: 34px; }
+/* Keep the gaps between rows inside the next row's before zone. */
+[data-dragging] .file-tree-row { position: relative; }
+[data-dragging] .file-tree-branch + .file-tree-branch > .file-tree-row::before {
+  content: '';
+  position: absolute;
+  inset: -4px 0 100%;
+}
+[data-dragging] > .file-tree-branch + .file-tree-branch > .file-tree-row::before { top: -8px; }
 .file-tree-branch { position: relative; }
 .file-tree-branch[data-insert]::after {
   content: '';
