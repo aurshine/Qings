@@ -1,18 +1,48 @@
+import { readFile } from 'node:fs/promises'
 import path from 'path'
 import { Type } from 'typebox'
-import { SessionManager } from '@earendil-works/pi-coding-agent'
+import { chatSearchPattern, type ChatSearchHit } from '../../shared/chat-search'
+import { collectBranchMatches } from './pi-session-projection'
+import { parseSessionEntries, SessionManager, type SessionEntry } from '@earendil-works/pi-coding-agent'
 import type { ChatImageAttachment, ChatSessionMeta } from '../../shared/app-contracts'
 import { TITLE_MAX_LENGTH } from '../../shared/title-constants'
 import { chatImageAttachmentSchema } from './chat-input-schema'
 import { parseSchema } from '../../shared/pi-schema'
 import { saveChatImageAssets } from './chat-image-assets'
-import { piSessionDirectory } from './pi-session-store'
+import { piSessionDirectory, piSessionFiles } from './pi-session-store'
 
 export async function listChatSessions(root: string): Promise<ChatSessionMeta[]> {
   const sessions = await SessionManager.list(path.resolve(root), piSessionDirectory(root))
   return sessions.map(session => ({ id: session.id, title: session.name ?? '新会话',
     createdAt: session.created.toISOString(), updatedAt: session.modified.toISOString() }))
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+}
+
+export async function searchChatMessages(root: string, query: string): Promise<ChatSearchHit[]> {
+  const needle = query.trim()
+  if (!needle) return []
+  const pattern = chatSearchPattern(needle)
+  const matches: ChatSearchHit[] = []
+  for (const file of piSessionFiles(root)) {
+    const data = await readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return ''
+      throw error
+    })
+    const entries = parseSessionEntries(data)
+    const header = entries[0]
+    if (header?.type !== 'session') continue
+    // Pi appends parents before children. Follow the last entry back to the root
+    // without opening a writable manager or materializing attachments.
+    const branch: SessionEntry[] = []
+    for (let i = entries.length - 1; i > 0; i--) {
+      const entry = entries[i]
+      if (entry.type === 'session' || (branch.length && entry.id !== branch.at(-1)?.parentId)) continue
+      branch.push(entry)
+      if (!entry.parentId) break
+    }
+    collectBranchMatches(branch.reverse(), header.id, pattern, matches)
+  }
+  return matches
 }
 
 export function validateSessionTitle(rawTitle: string): string {

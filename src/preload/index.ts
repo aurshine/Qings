@@ -101,6 +101,7 @@ const electronAPI: ElectronAPI = {
   chatBranchSession: (rootPath, sessionId, branchPointId) => ipcRenderer.invoke('chat:branchSession', rootPath, sessionId, branchPointId),
   chatForkBranch: (rootPath, sessionId, userId) => ipcRenderer.invoke('chat:forkBranch', rootPath, sessionId, userId),
   chatSelectBranch: (rootPath, sessionId, branchId) => ipcRenderer.invoke('chat:selectBranch', rootPath, sessionId, branchId),
+  chatSearchMessages: (rootPath, query) => ipcRenderer.invoke('chat:searchMessages', rootPath, query),
   chatListSessions: (rootPath) => ipcRenderer.invoke('chat:listSessions', rootPath),
   chatLoadSession: (rootPath, sessionId) => ipcRenderer.invoke('chat:loadSession', rootPath, sessionId),
   chatReadToolText: (rootPath, sessionId, toolCallId, index, offset, childCallId) => ipcRenderer.invoke('chat:readToolText', rootPath, sessionId, toolCallId, index, offset, childCallId),

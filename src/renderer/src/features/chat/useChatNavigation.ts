@@ -15,7 +15,7 @@ export function useChatNavigation(rootPath: string | null): {
   return {
     explorer: {
       rootPath, activeSessionId, running,
-      onSelectSession: sessionId => setSessionCommand({ kind: 'select', sessionId }),
+      onSelectSession: (sessionId, messageId) => setSessionCommand({ kind: 'select', sessionId, messageId }),
       onNewSession: () => setSessionCommand({ kind: 'new' }),
       onSessionDeleted: sessionId => {
         setActiveSessionId(current => current === sessionId ? '' : current)

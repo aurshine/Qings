@@ -1,8 +1,9 @@
 import { Button, Input } from '../../components/ui/controls'
 import { ContextMenu, useContextMenu } from '../../components/ui/ContextMenu'
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { MessageSquare, Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import type { ChatSessionMeta } from '../../global'
+import { chatSearchPattern, type ChatSearchHit } from '../../../../shared/chat-search'
 import { TITLE_MAX_LENGTH } from '../../../../shared/title-constants'
 import { showError, showToast } from '../../utils/toastManager'
 import ConfirmDialog from '../../components/ConfirmDialog'
@@ -13,10 +14,15 @@ interface ChatExplorerProps {
   rootPath: string | null
   activeSessionId: string
   running?: ChatSessionMeta[]
-  onSelectSession: (sessionId: string) => void
+  onSelectSession: (sessionId: string, messageId?: string) => void
   onNewSession: () => void
   onSessionDeleted: (sessionId: string) => void
   onSessionTitleUpdated: (sessionId: string, title: string) => void
+}
+
+function highlight(text: string, pattern: RegExp | null) {
+  if (!pattern) return text
+  return text.split(pattern).map((part, index) => index % 2 ? <mark key={index}>{part}</mark> : part)
 }
 
 function formatSessionTime(value: string) {
@@ -36,10 +42,39 @@ export const ChatExplorer: React.FC<ChatExplorerProps> = ({ rootPath, activeSess
   const context = useContextMenu<string>(rootPath)
   const menuTarget = sessions.find(item => item.id === context.menu?.target)
 
-  const visibleSessions = useMemo(() => {
-    const needle = query.trim().toLocaleLowerCase()
-    return needle ? sessions.filter(session => session.title.toLocaleLowerCase().includes(needle)) : sessions
-  }, [query, sessions])
+  const needle = query.trim()
+  const pattern = useMemo(() => needle ? chatSearchPattern(needle) : null, [needle])
+  const [results, setResults] = useState<{ needle: string; rootPath: string; groups: Map<string, ChatSearchHit[]> }>()
+  const matches = results && results.needle === needle && results.rootPath === rootPath ? results.groups : null
+  useEffect(() => {
+    if (!rootPath || !needle) return
+    let active = true
+    const timer = window.setTimeout(async () => {
+      try {
+        const hits = await window.electronAPI.chatSearchMessages(rootPath, needle)
+        if (!active) return
+        const groups = new Map<string, ChatSearchHit[]>()
+        for (const hit of hits) {
+          const group = groups.get(hit.sessionId)
+          if (group) group.push(hit)
+          else groups.set(hit.sessionId, [hit])
+        }
+        setResults({ needle, rootPath, groups })
+      } catch (error) {
+        if (!active) return
+        setResults({ needle, rootPath, groups: new Map() })
+        showError('搜索会话内容失败', error)
+      }
+    }, 200)
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+    }
+  }, [rootPath, needle, sessions])
+
+  const visibleSessions = useMemo(() => pattern ? sessions.filter(session =>
+    pattern.test(session.title) || matches?.has(session.id)) : sessions,
+  [pattern, sessions, matches])
 
   const handleSelect = (sessionId: string) => {
     onSelectSession(sessionId)
@@ -101,13 +136,19 @@ export const ChatExplorer: React.FC<ChatExplorerProps> = ({ rootPath, activeSess
 
       <div className="min-h-0 flex-1 overflow-y-auto p-2">
         {visibleSessions.length === 0 ? (
-          <div className="flex flex-col items-center gap-3 py-12 text-center aw-text-muted"><MessageSquare size={28} /><span className="text-xs">{query ? '没有匹配的会话' : '开始一次新的创作对话'}</span></div>
+          <div className="flex flex-col items-center gap-3 py-12 text-center aw-text-muted"><MessageSquare size={28} /><span className="text-xs">{needle ? matches ? '没有匹配的会话' : '搜索中…' : '开始一次新的创作对话'}</span></div>
         ) : visibleSessions.map(item => (
           <div key={item.id} className="group relative mb-1">
             <Button {...context.bind(item.id)} className="aw-list-item chat-session-item" aria-pressed={activeSessionId === item.id} onClick={() => handleSelect(item.id)}>
-              <div className="truncate text-xs font-medium">{item.title}</div>
+              <div className="truncate text-xs font-medium">{highlight(item.title, pattern)}</div>
               <div className="mt-1.5 text-xs aw-text-muted">{runningIds.has(item.id) ? <span className="text-accent">生成中</span> : formatSessionTime(item.createdAt)}</div>
             </Button>
+            {matches?.get(item.id)?.map(hit => (
+              <Button key={hit.messageId} className="chat-search-hit" onClick={() => onSelectSession(item.id, hit.messageId)}>
+                <span>{hit.role === 'user' ? '你' : 'AI'}</span>
+                <span>{highlight(hit.excerpt, pattern)}</span>
+              </Button>
+            ))}
           </div>
         ))}
       </div>

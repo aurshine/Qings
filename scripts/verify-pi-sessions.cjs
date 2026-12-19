@@ -3,7 +3,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const os = require('node:os')
 const { loadPiFixture, modelFixture, projectModelFixture } = require('./pi-verification-fixture.cjs')
-const entry = "export { ConversationSession } from './src/main/llm/conversation/conversation-session'; export { listChatSessions } from './src/main/sessions/chat-session-store'; export { projectContextUsage } from './src/main/sessions/pi-context-usage';"
+const entry = "export { ConversationSession } from './src/main/llm/conversation/conversation-session'; export { listChatSessions, searchChatMessages } from './src/main/sessions/chat-session-store'; export { projectContextUsage } from './src/main/sessions/pi-context-usage';"
 async function main() {
   const runtime = await loadPiFixture(entry, 'sessions')
   const fixture = await modelFixture()
@@ -58,6 +58,29 @@ async function main() {
     assert.equal(await contextTokens(metrics), 1402)
     metrics.branch(firstLeaf)
     assert.equal(await contextTokens(metrics), 500, 'Inactive branch remained in current context')
+    assert.deepEqual(await runtime.searchChatMessages(root, 'missing'), [])
+    const searchable = await runtime.ConversationSession.open(root, 'search-test')
+    const journal = searchable.manager
+    journal.appendCustomEntry('qings.input', { sourceText: 'AuthorText' })
+    const parent = journal.appendMessage({ role: 'user', content: 'hidden-context', timestamp: 1 })
+    journal.appendMessage(fixture.assistant('hidden-branch'))
+    journal.branch(parent)
+    journal.appendMessage(fixture.assistant('', { content: [
+      { type: 'thinking', thinking: 'hidden-thinking' },
+      { type: 'toolCall', name: 'hidden-tool', arguments: { query: 'hidden-arg' }, id: 'call' },
+      { type: 'text', text: '前'.repeat(80) + '可见回复[a]' + '后'.repeat(80) },
+    ] }))
+    journal.appendMessage({ role: 'toolResult', toolCallId: 'call', toolName: 'read',
+      content: [{ type: 'text', text: 'hidden-result' }], isError: false, timestamp: 2 })
+    assert.deepEqual(await runtime.searchChatMessages(root, ' authortext '), [
+      { sessionId: 'search-test', messageId: parent, role: 'user', excerpt: 'AuthorText' },
+    ])
+    const reply = (await searchable.load()).messages.find(message => message.role === 'assistant')
+    assert.deepEqual(await runtime.searchChatMessages(root, '可见回复[A]'), [
+      { sessionId: 'search-test', messageId: reply.id, role: 'assistant', excerpt: '…' + '前'.repeat(16) + '可见回复[a]' + '后'.repeat(32) + '…' },
+    ])
+    assert.deepEqual(await runtime.searchChatMessages(root, 'hidden-'), [])
+    await searchable.delete()
     owner=await runtime.ConversationSession.open(root,'native-test')
     await assert.rejects(owner.start('forged-snapshot', { content: 'x' }, { snapshot: { messages: [] } }))
     await turn(owner,'u1','第一版')

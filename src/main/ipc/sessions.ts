@@ -1,5 +1,5 @@
 import { requireOpenedProjectPath } from '../desktop/project-context'
-import { branchChatSession, deleteChatSession, forkChatBranch, listChatSessions, loadChatSession, readChatToolText, saveChatAssets, selectChatBranch, setChatSessionTitle } from '../llm/conversation'
+import { branchChatSession, deleteChatSession, forkChatBranch, listChatSessions, loadChatSession, searchChatMessages, readChatToolText, saveChatAssets, selectChatBranch, setChatSessionTitle } from '../llm/conversation'
 import { handleTrustedIpc } from '../desktop/window'
 import { logInfo, logWarn, withProjectLogContext } from '../desktop/debug-log'
 
@@ -16,6 +16,7 @@ export function registerSessionHandlers(): void {
     branchChatSession(requireOpenedProjectPath(rootPath), sessionId, point))
   handleTrustedIpc('chat:forkBranch', (_event, rootPath: string, sessionId: string, userId: string) => forkChatBranch(requireOpenedProjectPath(rootPath), sessionId, userId))
   handleTrustedIpc('chat:selectBranch', (_event, rootPath: string, sessionId: string, branchId: string) => selectChatBranch(requireOpenedProjectPath(rootPath), sessionId, branchId))
+  handleTrustedIpc('chat:searchMessages', (_event, rootPath: string, query: string) => searchChatMessages(requireOpenedProjectPath(rootPath), query))
   handleTrustedIpc('chat:listSessions', async (_event, rootPath: string) => listChatSessions(requireOpenedProjectPath(rootPath)))
   handleTrustedIpc('chat:loadSession', (_event, rootPath: string, sessionId: string) => loadChatSession(requireOpenedProjectPath(rootPath), sessionId))
   handleTrustedIpc('chat:readToolText', (_event, rootPath: string, sessionId: string, toolCallId: string, index: number, offset: number, childCallId?: string) =>

@@ -3,13 +3,21 @@ import path from 'path'
 import { SessionManager } from '@earendil-works/pi-coding-agent'
 import { resolveProjectPath } from '../project/project-path-guard'
 
-export function piSessionDirectory(root: string): string {
+function inspectSessionDirectory(root: string) {
   const directory = resolveProjectPath(root, 'pi/sessions', { mustExist: false, expect: 'directory', allowMissingParents: true })
   // The SDK reads headers during find/list; enforce containment before handing it paths.
-  if (fs.existsSync(directory)) for (const name of fs.readdirSync(directory).filter(name => name.endsWith('.jsonl'))) {
-    resolveProjectPath(root, path.join(directory, name), { mustExist: true, expect: 'file' })
-  }
-  return directory
+  const files = fs.existsSync(directory) ? fs.readdirSync(directory)
+    .filter(name => name.endsWith('.jsonl'))
+    .map(name => resolveProjectPath(root, path.join(directory, name), { mustExist: true, expect: 'file' })) : []
+  return { directory, files }
+}
+
+export function piSessionDirectory(root: string): string {
+  return inspectSessionDirectory(root).directory
+}
+
+export function piSessionFiles(root: string): string[] {
+  return inspectSessionDirectory(root).files
 }
 
 function findPiSession(root: string, id: string): string | undefined {

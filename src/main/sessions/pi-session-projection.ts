@@ -1,3 +1,5 @@
+import type { ChatSearchHit } from '../../shared/chat-search'
+import type { UserMessage } from '@earendil-works/pi-ai'
 import type { SessionManager, SessionEntry, SessionTreeNode } from '@earendil-works/pi-coding-agent'
 import type { ChatSession, ChatMessage, ChatImageAttachment, ChatToolTextPage, ModelRetryMessage } from '../../shared/app-contracts'
 import { upsertModelRetryMessage } from '../../shared/chat-projection'
@@ -57,12 +59,51 @@ function indexMessageVersions(manager: SessionManager, all: SessionEntry[]) {
   return { entryOrder, paths }
 }
 
+function omittedAttempts(branch: SessionEntry[]) {
+  return new Set(branch.flatMap(entry => entry.type === 'context_edit' && entry.replacement === null ? [entry.targetId] : []))
+}
+
+function userText(message: UserMessage, metadata?: InputMetadata) {
+  return metadata?.sourceText ?? (typeof message.content === 'string' ? message.content
+    : message.content.filter(block => block.type === 'text').map(block => block.text).join('\n'))
+}
+
+function assistantBlockId(entryId: string, index: number) {
+  return entryId + '-' + index
+}
+
+export function collectBranchMatches(branch: SessionEntry[], sessionId: string, pattern: RegExp, hits: ChatSearchHit[]) {
+  const match = (messageId: string, role: ChatSearchHit['role'], text: string) => {
+    const found = pattern.exec(text)
+    if (!found) return
+    const start = Math.max(0, found.index - 16)
+    const end = found.index + found[0].length + 32
+    const excerpt = (start ? '…' : '') + text.slice(start, end) + (end < text.length ? '…' : '')
+    hits.push({ sessionId, messageId, role, excerpt })
+  }
+  const omitted = omittedAttempts(branch)
+  let metadata: InputMetadata | undefined
+  for (const entry of branch) {
+    if (entry.type === 'custom' && entry.customType === 'qings.input') metadata = entry.data as InputMetadata
+    if (entry.type !== 'message') continue
+    const message = entry.message
+    if (message.role === 'user') {
+      match(entry.id, 'user', userText(message, metadata))
+      metadata = undefined
+    } else if (message.role === 'assistant' && !(message.stopReason === 'error' && omitted.has(entry.id))) {
+      message.content.forEach((block, index) => {
+        if (block.type === 'text') match(assistantBlockId(entry.id, index), 'assistant', block.text)
+      })
+    }
+  }
+}
+
 function projectBranchMessages(branch: SessionEntry[], root: string, id: string, running: boolean, imageNames: Map<string, string>): ChatMessage[] {
   const messages: ChatMessage[] = []
   let metadata: InputMetadata | undefined
   const tools = new Map<string, Extract<ChatMessage, { role: 'tool' }>>()
   // Pi marks attempts abandoned during recovery with a context omission.
-  const omitted = new Set(branch.flatMap(entry => entry.type === 'context_edit' && entry.replacement === null ? [entry.targetId] : []))
+  const omitted = omittedAttempts(branch)
   // Only the final assistant response of each user turn determines whether that turn presents a model failure.
   const terminalAssistants = new Set<string>()
   let terminalAssistant: SessionEntry | undefined
@@ -105,7 +146,7 @@ function projectBranchMessages(branch: SessionEntry[], root: string, id: string,
     const message = entry.message
     const timestamp = Date.parse(entry.timestamp)
     if (message.role === 'user') {
-      const text = typeof message.content === 'string' ? message.content : message.content.filter(block => block.type === 'text').map(block => block.text).join('\n')
+      const text = userText(message, metadata)
       const nativeImages = typeof message.content === 'string' ? [] : message.content.filter(block => block.type === 'image')
       // Pi may resize, transcode or omit prompt images. Upload identities and bytes
       // belong to the asset store, so never pair them with model images by index.
@@ -122,7 +163,7 @@ function projectBranchMessages(branch: SessionEntry[], root: string, id: string,
         originalName: '图片',
         mimeType: block.mimeType as ChatImageAttachment['mimeType'], size: Buffer.from(block.data, 'base64').length,
         dataUrl: 'data:' + block.mimeType + ';base64,' + block.data }))
-      messages.push({ id: entry.id, role: 'user', content: metadata?.sourceText ?? text,
+      messages.push({ id: entry.id, role: 'user', content: text,
         requestId: metadata?.steeringId ? undefined : metadata?.requestId, steeringId: metadata?.steeringId, resolvedContext: metadata?.resolvedContext, timestamp,
         ...(metadata?.bodyParts ? { bodyParts: metadata.bodyParts, attachedImageIds: metadata.attachedImageIds } : {}),
         ...(images.length ? { images } : {}) })
@@ -130,7 +171,7 @@ function projectBranchMessages(branch: SessionEntry[], root: string, id: string,
     } else if (message.role === 'assistant') {
       if (message.stopReason === 'error' && omitted.has(entry.id)) continue
       message.content.forEach((block, index) => {
-        if (block.type === 'text' || block.type === 'thinking') messages.push({ id: entry.id + '-' + index,
+        if (block.type === 'text' || block.type === 'thinking') messages.push({ id: assistantBlockId(entry.id, index),
           role: block.type === 'text' ? 'assistant' : 'thinking', content: block.type === 'text' ? block.text : block.thinking, timestamp, isStreaming: false })
         if (block.type === 'toolCall') {
           const tool: Extract<ChatMessage, { role: 'tool' }> = { id: entry.id + '-' + index, role: 'tool', toolName: block.name,

@@ -177,7 +177,7 @@ export function getMessageText(message: ChatMessageType) {
 }
 
 export type ChatSessionCommand =
-  | { kind: 'select'; sessionId: string }
+  | { kind: 'select'; sessionId: string; messageId?: string }
   | { kind: 'new' }
   | { kind: 'deleted'; sessionId: string }
   | { kind: 'title'; sessionId: string; title: string }

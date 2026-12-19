@@ -345,6 +345,26 @@ input[type='range'] { height: 20px; }
   border-radius: var(--aw-radius-control);
   transition: background-color var(--aw-duration) var(--aw-ease), color var(--aw-duration) var(--aw-ease), border-color var(--aw-duration) var(--aw-ease);
 }
+.chat-search-hit {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: 6px;
+  width: 100%;
+  padding: 6px 12px;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: var(--aw-text-caption);
+  line-height: 1.5;
+  border-radius: var(--aw-radius-sm);
+}
+.chat-search-hit > span:first-child { color: var(--aw-secondary-fg); }
+.chat-search-hit:hover { background: var(--aw-hover-bg); }
+.chat-search-hit mark, .chat-session-item mark {
+  color: var(--aw-active-fg);
+  background: var(--aw-active-bg);
+  font-weight: var(--aw-weight-semibold);
+}
 .chat-session-item { padding: 10px 12px; border: 1px solid transparent; }
 .chat-session-item:hover:not(:disabled) { background-color: var(--aw-hover-bg); }
 .chat-session-item[aria-pressed='true'] {

@@ -1,3 +1,4 @@
+import type { ChatSearchHit } from './chat-search'
 import type { AnnotationSnapshot } from './manuscript-annotations'
 import type { ProjectRef, ProjectResourceSnapshot } from './project-ref'
 import type { ManuscriptSnapshot, ManuscriptDraft, ManuscriptRefresh, ManuscriptSearchResponse } from './manuscript'
@@ -115,6 +116,7 @@ export interface ElectronAPI {
   chatBranchSession: (rootPath: ProjectRef, sessionId: string, branchPointId: string) => Promise<ChatSession>
   chatForkBranch: (rootPath: ProjectRef, sessionId: string, userId: string) => Promise<ChatSession>
   chatSelectBranch: (rootPath: ProjectRef, sessionId: string, branchId: string) => Promise<ChatSession>
+  chatSearchMessages: (rootPath: ProjectRef, query: string) => Promise<ChatSearchHit[]>
   chatListSessions: (rootPath: ProjectRef) => Promise<ChatSessionMeta[]>
   chatLoadSession: (rootPath: ProjectRef, sessionId: string) => Promise<ChatSession | null>
   chatReadToolText: (rootPath: ProjectRef, sessionId: string, toolCallId: string, index: number, offset: number, childCallId?: string) => Promise<ChatToolTextPage | null>

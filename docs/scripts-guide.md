@@ -35,7 +35,7 @@
 | 应用主题、公共控件、错误通知、编辑器主题 | `verify:ui-system`、`verify:vfs-ui`、`verify:live-markdown-editor`、`verify:manuscript-diff-ui`、`verify:window-close-ui` |
 | 错误通知、恢复控件、本地诊断日志 | `verify:app-update-ui`、`verify:vfs-ui`、`verify:window-close`、`verify:tool-output-ui`、`verify:debug-log` |
 | 作品背景上传与拖放、主题筛选与跟随、一次匹配、预设及细调、鼠标与键盘构图、宽窄预览、重载与参数校验、黑白背景下的正文对比度 | `verify:vfs-ui`、`verify:project-ui-state`、`verify:image-assets`、`verify:ui-system` |
-| 聊天运行、原生会话、固定会话提示、分支、附件 | `verify:pi-conversation`、`verify:pi-sessions`、`verify:system-messages`、`verify:chat-lifecycle`、`verify:chat-branches`、`verify:chat-images`、`verify:chat-errors`、`verify:chat-state`。覆盖多会话并行和独立停止、切回草稿、编辑和重试时保留草稿、版本切换定位、复制反馈、防止重复建分支、工具执行后追加输入、未交付消息恢复、独立分支历史与图片隔离、通知异常、指数退避、自动重试和失败片段投影、轮次收尾、上下文去重、压缩和分支重开。 |
+| 聊天运行、原生会话、固定会话提示、分支、附件 | `verify:pi-conversation`、`verify:pi-sessions`、`verify:system-messages`、`verify:chat-lifecycle`、`verify:chat-branches`、`verify:chat-images`、`verify:chat-errors`、`verify:chat-state`。覆盖会话正文搜索的用户原文、回复、分支隔离与思考和工具内容排除，片段高亮及跨会话和同会话消息定位，多会话并行和独立停止、切回草稿、编辑和重试时保留草稿、版本切换定位、复制反馈、防止重复建分支、工具执行后追加输入、未交付消息恢复、独立分支历史与图片隔离、通知异常、指数退避、自动重试和失败片段投影、轮次收尾、上下文去重、压缩和分支重开。 |
 | 聊天消息展开、收起与滚动，跨主题检查消息下方的操作栏及分支入口，全页及伴随栏的时间线和操作布局 | `verify:chat-message-ui`、`verify:chat-usage-ui`。后者也覆盖新会话布局、生成期间编辑草稿和发送与停止按钮的切换、输入框下方的统计和占用提醒、详情弹层的方向和焦点、流式用量和输出速度更新，以及重试卡片的进度。 |
 | 聊天虚拟路径补全、选区引用、添加上下文菜单与引用移除 | `verify:chat-mentions`、`verify:chat-mention-ui`、`verify:project-identity` |
 | 聊天图片上传、粘贴、`@/images`、预览、行内引用 | `verify:chat-images`、`verify:chat-mentions`、`verify:chat-mention-ui`、`verify:chat-branches`、`verify:current-protocols` |

@@ -5,7 +5,7 @@ import { ConversationSession } from './conversation-session'
 export { abortChat, chat, hasRunningChats } from './chat-run'
 export { releaseProjectConversations } from './conversation-session'
 export { generateChatTitle } from './model-requests'
-export { listChatSessions, saveChatAssets } from '../../sessions/chat-session-store'
+export { listChatSessions, searchChatMessages, saveChatAssets } from '../../sessions/chat-session-store'
 
 export async function loadChatSession(root: string, sessionId: string): Promise<ChatSession | null> {
   return (await ConversationSession.open(root, sessionId)).load()

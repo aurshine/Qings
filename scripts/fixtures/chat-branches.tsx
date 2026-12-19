@@ -2,6 +2,7 @@ import React from 'react'
 import { createRoot } from 'react-dom/client'
 import { flushSync } from 'react-dom'
 import { ChatDialog } from '../../src/renderer/src/features/chat/ChatDialog'
+import { ChatExplorer } from '../../src/renderer/src/features/chat/ChatExplorer'
 import { ModelCatalogProvider } from '../../src/renderer/src/modelProviders'
 import { createEmptySession, type ChatSessionCommand } from '../../src/renderer/src/features/chat/chat-state'
 import type { ElectronAPI } from '../../src/shared/electron-api'
@@ -51,6 +52,10 @@ export async function verifyChatBranches() {
     onAiChatStreamChunk: callback => { chunks.add(callback); return () => { chunks.delete(callback) } },
     aiChatSteer: async params => { additions.push(params) },
     chatListSessions: async () => [original],
+    chatSearchMessages: async () => [
+      { sessionId: original.id, messageId: 'user', role: 'user', excerpt: '尝试另一个结局。' },
+      { sessionId: original.id, messageId: 'answer', role: 'assistant', excerpt: '原始讨论与结局仍然保留。' },
+    ],
     chatBranchSession: async (_, id, point) => {
       assert(id === original.id && point === 'point', 'Branch must use the native turn boundary')
       copies++
@@ -107,8 +112,33 @@ export async function verifyChatBranches() {
   const tick = async () => { await new Promise(resolve => setTimeout(resolve, 40)) }
   renderDialog()
   await tick()
-  nextSessionCommand({ kind: 'select', sessionId: original.id })
-  renderDialog()
+  const sidebar = document.body.appendChild(document.createElement('aside'))
+  const explorer = createRoot(sidebar)
+  const sizing = document.head.appendChild(document.createElement('style'))
+  sizing.textContent = '.chat-timeline-entry { min-height: 650px }'
+  flushSync(() => explorer.render(<ChatExplorer rootPath="project-a" activeSessionId=""
+    onNewSession={noop} onSessionDeleted={noop} onSessionTitleUpdated={noop}
+    onSelectSession={(sessionId, messageId) => {
+      nextSessionCommand({ kind: 'select', sessionId, messageId })
+      renderDialog()
+    }} />))
+  const search = sidebar.querySelector('input')!
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, '结局')
+  search.dispatchEvent(new Event('input', { bubbles: true }))
+  await new Promise(resolve => setTimeout(resolve, 350))
+  const hits = sidebar.querySelectorAll<HTMLButtonElement>('.chat-search-hit')
+  assert(hits.length === 2 && sidebar.querySelectorAll('mark').length === 3, 'Expected highlighted title and both message excerpts')
+  for (const index of [1, 0, 1]) {
+    hits[index].click()
+    await tick()
+    const list = document.querySelector('.chat-message-scrollbar')!
+    const target = document.getElementById('chat-message-' + (index ? 'answer' : 'user'))!
+    const offset = target.getBoundingClientRect().top - list.getBoundingClientRect().top
+    assert(offset >= -1 && offset < 60, 'Search result missed its message: ' + offset)
+  }
+  explorer.unmount()
+  sidebar.remove()
+  sizing.remove()
   await tick()
   assert(document.body.textContent?.includes('原始讨论与结局仍然保留'), 'Original branch did not load')
   const copy = document.querySelector<HTMLButtonElement>('#chat-message-answer .chat-copy-message')!

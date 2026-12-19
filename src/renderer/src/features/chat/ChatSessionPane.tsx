@@ -137,6 +137,21 @@ export const ChatSessionPane: React.FC<PaneProps> = ({
     }
   }, [active]);
 
+  const lastJump = useRef<typeof sessionCommand>(undefined);
+  React.useLayoutEffect(() => {
+    if (!active || sessionCommand?.kind !== 'select' || !sessionCommand.messageId ||
+        sessionCommand.sessionId !== session.id || lastJump.current === sessionCommand) return;
+    lastJump.current = sessionCommand;
+    const entry = messageElementsRef.current.get(sessionCommand.messageId);
+    if (!entry) {
+      showToast('info', '当前会话中找不到这条消息，请重新搜索');
+      return;
+    }
+    shouldAutoScrollRef.current = false;
+    entry.scrollIntoView({ behavior: 'instant', block: 'start' });
+    entry.animate([{ backgroundColor: 'var(--aw-active-bg)' }, { backgroundColor: 'transparent' }], 1600);
+  }, [active, sessionCommand, session.id]);
+
   useEffect(() => {
     if (sessionCommand?.kind === 'title' && sessionCommand.sessionId === sessionRef.current.id) {
       setSession(current => ({ ...current, title: sessionCommand.title }));
