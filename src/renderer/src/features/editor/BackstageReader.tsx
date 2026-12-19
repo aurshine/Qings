@@ -58,9 +58,10 @@ export function BackstageReader({ rootPath }: { rootPath: string }) {
             </span>
             <span className="backstage-reader-label truncate">{entry.isDirectory ? entry.name : entry.name.replace(/\.md$/i, '')}</span>
           </Button>
-          {entry.isDirectory && <IconButton label={'进入' + entry.name} onClick={() => setDirectory(entry.path)}>
-            <ChevronRight aria-hidden="true" />
-          </IconButton>}
+          {entry.isDirectory && <Button className="backstage-reader-enter" aria-label={'进入' + entry.name} onClick={() => setDirectory(entry.path)}>
+            {entry.children?.length}
+            <ChevronRight size={15} aria-hidden="true" />
+          </Button>}
         </li>
       ))}</ul>}
   </section>

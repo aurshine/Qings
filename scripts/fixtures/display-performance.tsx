@@ -94,6 +94,9 @@ window.verifyDisplayPerformance = async () => {
   const iconStarts = ['长篇', planningTitle, longTitle].map(name => button(name)!.querySelector('svg')!.getBoundingClientRect().left)
   if (Math.max(...iconStarts) - Math.min(...iconStarts) > 1) throw new Error('Folder and document icons are not aligned')
   const arrow = button('进入长篇')!
+  if (arrow.textContent !== String(files.length + 1) || button('进入' + planningTitle)?.textContent !== '0') {
+    throw new Error('Folder navigation must show the direct child count')
+  }
   if (arrow.getBoundingClientRect().left < button('长篇')!.getBoundingClientRect().right) throw new Error('Directory navigation is not on the right')
   const longLabel = button(longTitle)!.querySelector<HTMLElement>('.backstage-reader-label')!
   if (longLabel.scrollWidth <= longLabel.clientWidth || getComputedStyle(longLabel).textOverflow !== 'ellipsis') {
