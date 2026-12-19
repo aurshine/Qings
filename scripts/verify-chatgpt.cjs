@@ -55,9 +55,9 @@ async function main() {
       if (modelFailure === 'missing-models') return json(null)
       if (modelFailure) return json({ detail: 'unavailable' }, modelFailure)
       assert.match(new Headers(init.headers).get('Authorization'), /Bearer (fixture|renewed)-access/)
-      return json({ models: [{ slug: 'fixture-chatgpt', display_name: 'Account model', visibility: 'list' }, ...publishedModelIds.map(slug => ({ slug, display_name: slug, visibility: 'list',
+      return json({ models: [{ slug: 'fixture-chatgpt', display_name: 'Account model', visibility: 'list', context_window: publishedModelIds.length ? 272000 : -1 }, ...publishedModelIds.map(slug => ({ slug, display_name: slug, visibility: 'list',
         ...(slug === 'gpt-6.1-terra' ? { supported_reasoning_levels: [{ effort: 'low' }, { effort: 'high' }, { effort: 'ultra' }] } : {}),
-        ...(slug === 'gpt-6-luna' ? { supported_reasoning_levels: [{ effort: 'none' }, ...defaultLevels.map(effort => ({ effort }))] } : {}),
+        ...(slug === 'gpt-6-luna' ? { context_window: 196608, max_context_window: 872000, supported_reasoning_levels: [{ effort: 'none' }, ...defaultLevels.map(effort => ({ effort }))] } : {}),
       })), { slug: 'hidden', display_name: 'Hidden', visibility: 'hidden' }] })
     }
     if (url === 'https://api.openai.com/v1/responses') {
@@ -230,6 +230,10 @@ async function main() {
     publishedModelIds = modelIds
     const published = (await api.getModelCatalog(root)).find(provider => provider.id === 'chatgpt')
     const luna = await api.resolveClientConfig(root, { provider: 'chatgpt', model: 'gpt-6-luna' })
+    assert.equal((await api.resolveClientConfig(root, { provider: 'chatgpt', model: 'fixture-chatgpt' })).model.contextWindow, 272000)
+    assert.equal(published.models.find(model => model.id === 'fixture-chatgpt').contextWindow, 272000)
+    assert.equal(luna.model.contextWindow, 196608, 'Use the account default window for compaction')
+    assert.equal(published.models.find(model => model.id === 'gpt-6-luna').contextWindow, 196608)
     for (const level of [undefined, 'off', 'high']) {
       await api.runPiSession(luna, 'Write stories.', { role: 'user', content: 'hello', timestamp: 1 }, [], undefined, undefined, { cwd: root, reasoningEffort: level })
       assert.equal(inference.at(-1).body.reasoning.effort, level === 'off' ? 'none' : level, `Agent reasoning intent lost: ${level}`)

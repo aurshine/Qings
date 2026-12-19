@@ -93,7 +93,7 @@ async function loadModelCatalog(root: string, accountId: string | undefined, aut
 }
 
 function projectCatalogView(runtime: ModelRuntime, root: string, config: Record<string, ProviderConfiguration>): ProviderView[] {
-  registerChatGPTProvider(runtime, root)
+  const unknownWindows = registerChatGPTProvider(runtime, root)
   if (runtime.getError()) throw new Error(runtime.getError())
   applyLLMConfig(runtime, root, config)
   const selected = new Map(readLLMConfig(root).map(entry => [entry.provider, entry.models]))
@@ -107,7 +107,7 @@ function projectCatalogView(runtime: ModelRuntime, root: string, config: Record<
     ...(provider.id === CHATGPT_PROVIDER_ID ? { ...status, error: chatGPT.error ?? status.error } : {}),
     models: runtime.getModels(provider.id).map(model => {
       return { id: model.id, name: model.name, api: model.api, baseUrl: model.baseUrl,
-        contextWindow: provider.id === CHATGPT_PROVIDER_ID && !runtime.getModel('openai', model.id) ? 0 : model.contextWindow,
+        contextWindow: provider.id === CHATGPT_PROVIDER_ID && unknownWindows.has(model.id) ? 0 : model.contextWindow,
         ...getProjectModelCapabilities(model, config[provider.id]) }
     }),
   }))

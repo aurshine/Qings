@@ -24,7 +24,7 @@ interface Discovery {
 }
 const discoveries = new Map<string, Discovery>()
 const jwks = createRemoteJWKSet(new URL(`${ISSUER}/.well-known/jwks.json`))
-interface ChatGPTModelEntry { slug: string; display_name: string; reasoningEfforts?: string[] }
+interface ChatGPTModelEntry { slug: string; display_name: string; contextWindow?: number; reasoningEfforts?: string[] }
 interface Tokens { access: string; refresh?: string; idToken?: string; expires: number; scopes: string[] }
 interface Account { id: string; label: string; clientId: string; subject?: string; email?: string; tokens?: Tokens; models?: ChatGPTModelEntry[]; planNoticeShown?: boolean }
 interface State { accounts: Account[]; activeAccountId?: string }
@@ -255,10 +255,13 @@ export async function refreshChatGPTModels(root: string): Promise<void> {
   const data = await response.json().catch(cause => {
     const message = cause instanceof SyntaxError ? '模型列表服务返回了无效的 JSON' : '模型列表响应读取中断，请检查网络后重试'
     throw new Error(signal.aborted ? timeoutMessage : message, { cause })
-  }) as { models?: Array<{ slug?: unknown; display_name?: unknown; visibility?: unknown; supported_reasoning_levels?: unknown }> } | null
+  }) as { models?: Array<{ slug?: unknown; display_name?: unknown; visibility?: unknown; context_window?: unknown; supported_reasoning_levels?: unknown }> } | null
   if (!Array.isArray(data?.models)) throw new Error('模型列表响应缺少有效的 models 字段')
   const models = data.models.filter(item => item?.visibility === 'list' && typeof item.slug === 'string' && typeof item.display_name === 'string')
-    .map(item => ({ slug: item.slug as string, display_name: item.display_name as string, reasoningEfforts: readChatGPTReasoningEfforts(item.supported_reasoning_levels) }))
+    .map(item => ({ slug: item.slug as string, display_name: item.display_name as string,
+      contextWindow: typeof item.context_window === 'number' && Number.isSafeInteger(item.context_window) && item.context_window > 0
+        ? item.context_window : undefined,
+      reasoningEfforts: readChatGPTReasoningEfforts(item.supported_reasoning_levels) }))
   await locked(root, async () => { const state = read(root), account = requireAccount(state, accountId); if (account.tokens) { account.models = models; writeChatGPTSecret(root, state) } })
 }
 export function trackChatGPTRequest(root: string, accountId: string, controller: AbortController): () => void {

@@ -58,7 +58,7 @@
 
 `chatgpt-provider.ts` 以独立 provider 使用官方 Responses 路线，流式调用携带完整 input，禁用服务端存储，保留可续聊的加密推理。套餐计费依据账号侧信息，项目用量记录 token。 [OpenAI 账号连接规范](https://developers.openai.com/siwc/token-sharing-open-source)
 
-`chatgpt-reasoning.ts` 为所有套餐模型提供低、中、高、超高、最高五档。账号目录如果返回 `supported_reasoning_levels`，刷新时保存声明，运行时仅开放其中 Qings 能发送的档位。声明 `none` 时开放「关闭」。聊天菜单和主进程校验共用运行时映射。所有模型都可选「自动」，请求交由服务端决定强度。已保存的套餐档位失效时使用「自动」，显式请求不支持的档位会报错。上下文容量读取 Pi 的模型元数据，缺少元数据时界面显示未知，运行时使用保守预算。 [OpenAI 模型规格](https://developers.openai.com/api/docs/models)
+`chatgpt-reasoning.ts` 为所有套餐模型提供低、中、高、超高、最高五档。账号目录如果返回 `supported_reasoning_levels`，刷新时保存声明，运行时仅开放其中 Qings 能发送的档位。声明 `none` 时开放「关闭」。聊天菜单和主进程校验共用运行时映射。所有模型都可选「自动」，请求交由服务端决定强度。已保存的套餐档位失效时使用「自动」，显式请求不支持的档位会报错。模型列表刷新时按账号保存有效的 `context_window` 正整数。聊天占用显示和自动压缩优先使用该默认窗口，缺失或无效时查询 Pi 的同名 OpenAI 模型。两者均无数据时界面显示未知，运行时使用 16,384 token 预算。`max_context_window` 仅表示可配置上限。 [OpenAI 模型规格](https://developers.openai.com/api/docs/models)
 
 ## 用量
 

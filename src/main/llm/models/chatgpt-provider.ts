@@ -28,15 +28,18 @@ function chatGPTPayload(payload: unknown): unknown {
   }
   return body
 }
-export function registerChatGPTProvider(runtime: ModelRuntime, root: string): void {
+export function registerChatGPTProvider(runtime: ModelRuntime, root: string) {
+  const unknownWindows = new Set<string>()
   const { accountId, sharing, models: entries } = getChatGPTConnection(root)
   const models: Model<Api>[] = entries.map(entry => {
     const known = runtime.getModel('openai', entry.slug)
+    const contextWindow = entry.contextWindow ?? known?.contextWindow
+    if (contextWindow === undefined) unknownWindows.add(entry.slug)
     // Missing catalog metadata is not evidence of text-only input. Let the service
     // validate images; Pi otherwise silently replaces them with an omission notice.
     // Keep conservative scheduling budgets for unknown account-only models.
     return { id: entry.slug, name: entry.display_name, provider: CHATGPT_PROVIDER_ID, api: 'openai-responses', baseUrl: CHATGPT_API_URL,
-      input: known?.input ?? ['text', 'image'], reasoning: true, contextWindow: known?.contextWindow ?? 16_384,
+      input: known?.input ?? ['text', 'image'], reasoning: true, contextWindow: contextWindow ?? 16_384,
       maxTokens: known?.maxTokens ?? 2_048, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
       thinkingLevelMap: chatGPTThinkingLevelMap(entry.reasoningEfforts),
       compat: { ...known?.compat, supportsDeveloperRole: true, supportsMidConvoEffort: false, supportsToolSearch: false } }
@@ -92,4 +95,5 @@ export function registerChatGPTProvider(runtime: ModelRuntime, root: string): vo
   runtime.registerNativeProvider({ id: CHATGPT_PROVIDER_ID, name: 'ChatGPT 套餐', baseUrl: CHATGPT_API_URL, getModels: () => models,
     auth: { apiKey: { name: 'ChatGPT', resolve: async () => sharing ? { auth: { apiKey: 'chatgpt-session' } } : undefined } },
     stream: adapt(false) as ProviderStreams['stream'], streamSimple: adapt(true) })
+  return unknownWindows
 }
