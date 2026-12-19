@@ -1,5 +1,5 @@
 import { workspaceLabels, type WorkspaceArea } from '../../../../shared/workspace-area'
-import { Button, IconButton, SaveStatus } from '../../components/ui/controls'
+import { Button, IconButton } from '../../components/ui/controls'
 import React, { useEffect, useRef, useState } from 'react'
 import { FileText, FilePlus2, FolderOpen, PanelRightOpen } from 'lucide-react'
 import { Landscape } from '../../components/Landscape'
@@ -11,7 +11,7 @@ import { useWritingPreferences } from '../../hooks/useWritingPreferences'
 import { useWorkspaceResources } from './useWorkspaceResources'
 import { useManuscript } from './useManuscript'
 import type { EditorCommand } from '../../components/markdown-editor/editor-contract'
-import { showError } from '../../utils/toastManager'
+import { DocumentConflictActions, DocumentSaveStatus, runDocumentTask } from './DocumentSave'
 
 export type DocumentJump = EditorCommand & { action: 'jump'; path: string; line: number }
 
@@ -47,7 +47,6 @@ export function WritingWorkspace({ notes, currentView, area = 'fiction', manuscr
   const liveDelta = doc.activeFilePath ? count - (statistics?.files[doc.activeFilePath] ?? 0) : 0
   const latest = useRef(doc)
   latest.current = doc
-  const run = (task: () => Promise<unknown>) => void task().catch(error => showError('文稿操作失败', error))
   useEffect(() => {
     if (wasCompanionOpen.current && !companionOpen) companionToggle.current?.focus()
     wasCompanionOpen.current = companionOpen
@@ -58,8 +57,8 @@ export function WritingWorkspace({ notes, currentView, area = 'fiction', manuscr
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
         event.preventDefault()
         if (!latest.current.activeFilePath) return
-        if (event.shiftKey) run(latest.current.saveAs)
-        else run(latest.current.flush)
+        if (event.shiftKey) runDocumentTask(latest.current.saveAs)
+        else runDocumentTask(latest.current.flush)
       }
     }
     window.addEventListener('keydown', keydown)
@@ -78,11 +77,7 @@ export function WritingWorkspace({ notes, currentView, area = 'fiction', manuscr
         {area === 'fiction' && !companionOpen && <IconButton ref={companionToggle} label="展开右侧边栏" aria-controls="workbench-companion" aria-expanded={false} className="writing-companion-toggle" onClick={onCompanionToggle}><PanelRightOpen size={18} /></IconButton>}
       </nav>
     </header>
-    {doc.conflict && <div className="writing-conflict flex flex-wrap gap-2">
-      <Button className="writing-button" onClick={() => run(() => doc.resolveConflict(false))}>使用我的内容（覆盖磁盘内容）</Button>
-      <Button className="writing-button" onClick={() => run(() => doc.resolveConflict(true))}>使用磁盘内容（放弃我的修改）</Button>
-      <Button className="writing-button" onClick={() => run(doc.saveAs)}>另存为…</Button>
-    </div>}
+    <DocumentConflictActions doc={doc} />
     <div className="writing-body">
       <div className="writing-page" data-full-width={!companionOpen}>
         {!doc.activeFilePath && <div className="writing-empty">
@@ -100,7 +95,7 @@ export function WritingWorkspace({ notes, currentView, area = 'fiction', manuscr
     </div>
     <footer className="writing-footer">
       {doc.activeFilePath && <span>{workspaceLabels[area]} {count.toLocaleString()} 字符{selectionCount > 0 && ` · 选中 ${selectionCount} 字符`}{statistics && doc.activeFilePath.endsWith('.md') && ` · 全书 ${(statistics.total + liveDelta).toLocaleString()} 字符`}</span>}
-      {doc.activeFilePath && <Button className="writing-save-status" aria-label="保存文稿（Ctrl+S）" onClick={() => run(doc.flush)}><SaveStatus error={doc.saveState === 'conflict' || doc.saveState === 'error'} saving={doc.saveState === 'saving'} dirty={doc.saveState === 'dirty'}>{doc.status}</SaveStatus></Button>}
+      {doc.activeFilePath && <DocumentSaveStatus doc={doc} />}
     </footer>
   </section>
 }

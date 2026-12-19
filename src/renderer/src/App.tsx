@@ -9,7 +9,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { WorkbenchCompanion } from './components/WorkbenchCompanion';
 import { ToastContainer } from './components/ToastNotification';
 import { AppSettings, AppUpdateButton, SettingsNavigation, type SettingsSectionId } from './features/settings';
-import { AnnotationPanel, useAnnotations, BackstageReader, type ExplorerActions, FileExplorer, WritingWorkspace, useManuscript, type DocumentJump } from './features/editor';
+import { AnnotationPanel, useAnnotations, BackstagePanel, type ExplorerActions, FileExplorer, WritingWorkspace, useManuscript, type DocumentJump } from './features/editor';
 import { ChatDialog, ChatExplorer, useChatNavigation } from './features/chat';
 import { SkillExplorer, SkillWorkspace, useSkillManagement } from './features/skills';
 import { workspaceAreas, type WorkspaceArea } from '../../shared/workspace-area';
@@ -250,7 +250,7 @@ function App() {
             setAnnotationBatch(previous => Array.from(new Set([...previous, ...items.map(item => item.id)])));
             setCompanion('chat');
           }} /> },
-        { id: 'backstage', label: '幕后企划', icon: <NotebookPen size={15} />, content: rootPath && manuscriptView && isCompanionOpen && visibleView === 'backstage' ? <BackstageReader key={rootPath} rootPath={rootPath} /> : null },
+        { id: 'backstage', label: '幕后企划', icon: <NotebookPen size={15} />, content: rootPath && <BackstagePanel key={rootPath} rootPath={rootPath} doc={backstage} active={manuscriptView && isCompanionOpen && visibleView === 'backstage'} /> },
       ]} />
       </ComparisonContext.Provider>
       <WorkspaceCloseDialog {...closeConfirmation} />

@@ -1,7 +1,9 @@
+import { useState } from 'react'
+import { useManuscript } from '../../src/renderer/src/features/editor/useManuscript'
 import { createRoot } from 'react-dom/client'
 import { flushSync } from 'react-dom'
 import { WorkbenchCompanion } from '../../src/renderer/src/components/WorkbenchCompanion'
-import { BackstageReader } from '../../src/renderer/src/features/editor/BackstageReader'
+import { BackstagePanel } from '../../src/renderer/src/features/editor/BackstagePanel'
 import { CodeMirrorAdapter } from '../../src/renderer/src/components/markdown-editor/CodeMirrorAdapter'
 import { DEFAULT_WRITING_PREFERENCES } from '../../src/shared/manuscript'
 import { characterCount } from '../../src/shared/character-count'
@@ -15,9 +17,23 @@ const planningTitle = '第二十话 少女逃离计划'
 const longTitle = '下一卷揭晓人物关系之前需要逐一确认的叙事线索和章节安排'
 const readPaths: string[] = []
 let revision = 1
+let saved = ''
+const views: Record<string, unknown> = {}
 const listeners = new Set<(event: unknown) => void>()
 window.electronAPI = {
   getProjectUIState: async () => ({}),
+  patchProjectUIState: async (_root: string, patch: object) => ({ ...patch, editorViewStates: views }),
+  patchProjectEditorViewState: async (_root: string, path: string, state: unknown) => {
+    views[path] = state
+    return { editorViewStates: views }
+  },
+  readManuscriptDraft: async () => null,
+  saveManuscriptDraft: async () => null,
+  saveManuscript: async (path: string, content: string, digest: string) => {
+    if (path !== files.at(-1)!.path || digest !== String(revision)) throw new Error('Wrong save target or version')
+    saved = content
+    return { projectRef: root, resourceId: path, digest: String(++revision), content }
+  },
   getDirectoryTree: async () => [
     { name: '长篇', path: folder, isDirectory: true, children: [
       { name: '第一卷', path: folder + '/第一卷', isDirectory: true, children: [] },
@@ -26,9 +42,11 @@ window.electronAPI = {
     { name: planningTitle, path: '/backstage/' + planningTitle, isDirectory: true, children: [] },
     { name: longTitle + '.md', path: '/backstage/' + longTitle + '.md', isDirectory: false },
   ],
-  readManuscript: async (path: string) => {
+  readManuscript: async (path: string, _root: string, known?: string) => {
+    const result = { projectRef: root, resourceId: path, digest: String(revision) }
+    if (known === result.digest) return { ...result, status: 'unchanged' }
     readPaths.push(path)
-    return { content: '版本 ' + revision + '\n\n' + '人物走进书店，读到那封来信。\n\n'.repeat(18) }
+    return { ...result, status: 'updated', content: '版本 ' + revision + '\n\n' + '人物走进书店，读到那封来信。\n\n'.repeat(18) }
   },
   onAiResourceChanged: (listener: (event: unknown) => void) => { listeners.add(listener); return () => listeners.delete(listener) },
 } as unknown as Window['electronAPI']
@@ -69,19 +87,25 @@ function measureEditorUpdates() {
 }
 
 const app = createRoot(document.getElementById('root')!)
-window.verifyDisplayPerformance = async () => {
-  applyAppTheme('cobalt-hour')
-  flushSync(() => app.render(<div className="app-shell flex" style={{ height: 760 }}>
-    <WorkbenchCompanion value="backstage" visible fullPage={false} collapsed={false} onChange={() => {}} onCollapse={() => {}} panels={[
+function Fixture() {
+  const doc = useManuscript(root, () => {}, 'backstage')
+  const [tab, setTab] = useState('backstage')
+  return <div className="app-shell flex" style={{ height: 760 }}>
+    <WorkbenchCompanion value={tab} visible fullPage={false} collapsed={false} onChange={setTab} onCollapse={() => {}} panels={[
       { id: 'chat', label: '写作助手', icon: null, content: null },
       { id: 'annotations', label: '批注', icon: null, content: null },
-      { id: 'backstage', label: '幕后企划', icon: null, content: <BackstageReader rootPath={root} /> },
+      { id: 'backstage', label: '幕后企划', icon: null, content: <BackstagePanel rootPath={root} doc={doc} active={tab === 'backstage'} /> },
     ]} />
-  </div>))
+  </div>
+}
+
+window.verifyDisplayPerformance = async () => {
+  applyAppTheme('cobalt-hour')
+  flushSync(() => app.render(<Fixture />))
   document.querySelector<HTMLElement>('#workbench-companion')!.style.width = '280px'
   const button = (label: string) => Array.from(document.querySelectorAll('button')).find(element =>
     element.getAttribute('aria-label') === label || element.textContent?.trim() === label)
-  const reading = () => document.querySelector('[aria-label="幕后企划阅读视图"]')
+  const reading = () => document.querySelector('[aria-label="幕后企划 Markdown 原文"]')
   const title = () => document.querySelector('#companion-panel-backstage header h2')?.textContent
   const selectedFile = files[files.length - 1]
   const selectedLabel = selectedFile.name.replace(/\.md$/, '')
@@ -98,7 +122,7 @@ window.verifyDisplayPerformance = async () => {
     throw new Error('Folder navigation must show the direct child count')
   }
   if (arrow.getBoundingClientRect().left < button('长篇')!.getBoundingClientRect().right) throw new Error('Directory navigation is not on the right')
-  const longLabel = button(longTitle)!.querySelector<HTMLElement>('.backstage-reader-label')!
+  const longLabel = button(longTitle)!.querySelector<HTMLElement>('.backstage-panel-label')!
   if (longLabel.scrollWidth <= longLabel.clientWidth || getComputedStyle(longLabel).textOverflow !== 'ellipsis') {
     throw new Error('Long names do not truncate at the sidebar width')
   }
@@ -116,8 +140,23 @@ window.verifyDisplayPerformance = async () => {
   await until(() => reading()?.textContent?.includes('版本 1') === true, 'Selected file did not load')
   expectReads(selectedFile.path)
   revision++
-  for (const listener of listeners) listener({ projectRef: root, scope: 'workspace', path: selectedFile.path })
+  for (const listener of listeners) listener({ projectRef: root, scope: 'workspace', resourceId: selectedFile.path })
   await until(() => reading()?.textContent?.includes('版本 2') === true, 'Changed selected file stayed stale')
+  const editor = reading() as HTMLElement
+  editor.focus()
+  document.execCommand('insertText', false, '补充设定')
+  await tick()
+  const scroller = () => document.querySelector<HTMLElement>('.companion-backstage .cm-scroller')!
+  scroller().scrollTop = 240
+  await tick()
+  const position = scroller().scrollTop
+  if (position < 100) throw new Error('Planning document did not scroll')
+  button('写作助手')!.click()
+  await until(() => !reading() && saved.includes('补充设定'), 'Hidden planning edits did not auto-save')
+  button('批注')!.click()
+  await tick()
+  button('幕后企划')!.click()
+  await until(() => title() === selectedLabel && Math.abs(scroller().scrollTop - position) < 3, 'Planning position lost')
   button('返回')!.click()
   await until(() => Boolean(button(selectedLabel)) && !reading(), 'Back did not return to the folder listing')
   expectReads(selectedFile.path, selectedFile.path)

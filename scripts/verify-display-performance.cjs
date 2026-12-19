@@ -20,7 +20,7 @@ app.whenReady().then(async () => {
     fs.mkdirSync(output, { recursive: true })
     const previewBounds = await window.webContents.executeJavaScript(`(() => {
       const panel = document.querySelector('#workbench-companion').getBoundingClientRect()
-      const lastRow = document.querySelector('.backstage-reader-row:last-child').getBoundingClientRect()
+      const lastRow = document.querySelector('.backstage-panel-row:last-child').getBoundingClientRect()
       return {
         x: Math.floor(panel.left), y: Math.floor(panel.top),
         width: Math.ceil(panel.width), height: Math.ceil(lastRow.bottom - panel.top) + 8,

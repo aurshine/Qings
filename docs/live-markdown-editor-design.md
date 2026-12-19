@@ -36,7 +36,7 @@ CodeMirror 将 CRLF、LF 和 CR 都识别为逻辑换行，Markdown 解析与行
 
 IME 输入、待完成的预览编辑和切换或关闭之间共享输入屏障。只读通过编辑器配置与事务过滤限制写入，同时保留选择、查看与查找。Ctrl+F 打开查找，Ctrl+H 打开替换，Enter 和 Shift+Enter 定位结果，Esc 关闭并返回正文。
 
-正文、幕后企划、记忆和 Skill 使用 CodeMirror 滚动容器。纵向滑块按可见区域与全文的比例缩放，和右栏企划阅读视图共用 `writing-layout.ts` 中的 80 CSS 像素最小长度及文档滚动条主题色。
+正文、幕后企划、记忆和 Skill 使用 CodeMirror 滚动容器。纵向滑块按可见区域与全文的比例缩放，包括右栏企划在内的编辑器统一使用 `writing-layout.ts` 中的 80 CSS 像素最小长度及文档滚动条主题色。
 
 ## 正文批注
 

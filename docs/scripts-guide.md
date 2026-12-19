@@ -25,7 +25,7 @@
 | 资源声明、磁盘读取、改名顺序、提交、修订版本 | `verify:vfs`、`verify:atomic-write`、`verify:project-identity`。覆盖 `vfs/` 挂载、提交路径边界、挂载期间的外部修改、条件读取和过期保存拦截。 |
 | 项目缓存清理 | `verify:vfs`、`verify:project-identity`、`verify:app-update-ui`。覆盖未声明文件和子树、损坏或缺失的声明、链接边界、仍被引用的快照、项目授权和确认反馈。 |
 | 文件侧栏、文件树、文稿、名称和分区正文搜索、统计 | `verify:vfs`、`verify:vfs-ui`。检查搜索和统计线程暂停时的并发保存、保存前后的统计快照、外部改稿刷新与草稿保留、跨目录插入和分区根目录拖放、排序失败时的移动回滚、单次排序的刷新次数、统计失败时的目录更新与恢复、树内过滤、折叠及滚动恢复和命中定位。 |
-| 幕后企划、可编辑文件夹、伴随阅读 | `verify:vfs`、`verify:vfs-ui`、`verify:display-performance`、`verify:document-sessions` |
+| 幕后企划、可编辑文件夹、右栏企划编辑 | `verify:vfs`、`verify:vfs-ui`、`verify:display-performance`、`verify:document-sessions` |
 | 项目记忆 | `verify:vfs`、`verify:vfs-ui`、`verify:pi-conversation`、`verify:memory-evaluation`，真实模型评测用 `evaluate:memory` |
 | Skill 管理、内置刷新、阅读、发现 | `verify:skills`、`verify:pi-skills`、`verify:vfs-ui` |
 | 小说风格分析与风格档案 | `verify:skills`，真实模型评测用 `evaluate:skill-routing` |

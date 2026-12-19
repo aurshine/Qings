@@ -49,7 +49,7 @@ flowchart LR
 | --- | --- |
 | `src/renderer/src/features/editor/index.ts` | FileExplorer、WritingWorkspace 和 useManuscript 提供文件导航和正文编辑。useAnnotations 和 AnnotationPanel 管理正文批注。共享 DocumentSession 持有工作副本。[Markdown 编辑器](live-markdown-editor-design.md) |
 | `src/renderer/src/features/editor/FileExplorer.tsx` | `useWorkspaceResources` 按项目和分区共享目录树及正文统计。正文、幕后企划和记忆共用文件树、[名称和正文过滤](resource-search-design.md)与分区内的新建操作。空白页通过当前分区的 `ExplorerActions` 复用文件栏的新建和打开项目操作。工作台只在文稿页提供项目切换和项目更名。 |
-| `src/renderer/src/features/editor/BackstageReader.tsx` | 正文伴随面板中的企划导航，按选中项读取单篇企划或目录正文 |
+| `src/renderer/src/features/editor/BackstagePanel.tsx` | 正文右栏的企划导航和 Markdown 编辑，与主企划工作区共享文档会话 |
 | `src/renderer/src/features/skills/index.ts` | SkillExplorer、SkillWorkspace 和 useSkillManagement 提供 Skill 列表、创建、默认正文阅读、资料切换、编辑及保存刷新。列表刷新按钮负责确认并触发内置 Skill 更新，资源变更事件驱动列表与文件重读 |
 | `src/renderer/src/features/chat/index.ts` | `useChatNavigation` 协调会话列表和写作助手。`ChatDialog` 管理前台选择和后台会话，`ChatSessionPane` 按会话持有流式请求、草稿和待追加消息，前台显示时间线及输入框。聊天输入通过 `ElectronAPI.listResourceDirectory(path, projectRef)` 补全 VFS 路径。`chat-state.ts` 将从批注面板勾选的摘录和意见写入本轮用户消息。`MentionInput.tsx` 将系统粘贴事件中的图片加入附件，从会话与草稿投影聊天专用目录 `@/images`，并插入带资产 ID 的图片引用。待发图片和历史消息共用 `ChatImagePreview.tsx`。`chat-turn-context.ts` 准备本轮图片和选区。`src/renderer/src/features/chat/lifecycle.ts` 提供等待或停止该项目聊天的生命周期入口 |
 | `src/renderer/src/features/settings/index.ts` | SettingsNavigation、AppSettings 和 AppUpdateButton 提供设置导航、项目外观、排版、模型、用量与更新入口。`TypographySection.tsx` 与编辑器通过 `useWritingPreferences` 共享项目排版偏好。`AISection.tsx` 管理模型服务和辅助模型两个页签。服务商详情通过 `ProviderModelsPanel.tsx` 管理模型列表与参数编辑。模型目录由 `src/renderer/src/modelProviders.tsx` 向设置与聊天共享 |

@@ -8,4 +8,4 @@ export const WritingWorkspace = lazy(() => import('./WritingWorkspace').then(mod
 
 export { AnnotationPanel } from './AnnotationPanel'
 export { useAnnotations } from './useAnnotations'
-export { BackstageReader } from './BackstageReader'
+export { BackstagePanel } from './BackstagePanel'
