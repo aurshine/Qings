@@ -18,7 +18,7 @@ export function AnnotationPanel({ open, notes, path, onJump, onAttach }: Props) 
   const [filter, setFilter] = useState<'pending' | 'resolved'>('pending')
   const [checked, setChecked] = useState<string[]>([])
   const [edits, setEdits] = useState(new Map<string, string>())
-  const [removing, setRemoving] = useState<ManuscriptAnnotation>()
+  const [removing, setRemoving] = useState<ManuscriptAnnotation[]>([])
   const [active, setActive] = useState('')
   const list = useRef<HTMLDivElement>(null)
   const { session, request } = notes
@@ -102,7 +102,7 @@ export function AnnotationPanel({ open, notes, path, onJump, onAttach }: Props) 
                 {item.resolved ? <RotateCcw size={14} /> : <Check size={14} />}{item.resolved ? '重新打开' : '标为已处理'}
               </Button>
               <IconButton label="编辑批注" onClick={() => { uncheck(item.id); edit(item.id, item.comment); notes.reveal(item.id) }}><Pencil /></IconButton>
-              <IconButton label="删除批注" onClick={() => setRemoving(item)}><Trash2 /></IconButton>
+              <IconButton label="删除批注" onClick={() => setRemoving([item])}><Trash2 /></IconButton>
             </footer>
           </>}
         </article>
@@ -110,16 +110,20 @@ export function AnnotationPanel({ open, notes, path, onJump, onAttach }: Props) 
     </div>
     {selectable.length > 0 && <div className="annotation-actions">
       <label><Input type="checkbox" checked={all} aria-label="全选批注" onChange={() => setChecked(all ? [] : selectable.map(item => item.id))} />全选 ({selectable.length})</label>
+      {selected.length > 0 && <Button variant="danger" onClick={() => setRemoving(selected)}>删除所选</Button>}
       <Button variant="primary" disabled={!selected.length} onClick={() => { onAttach(selected); setChecked([]) }}>
         交给助手{selected.length > 0 && ` (${selected.length})`}
       </Button>
     </div>}
-    <Dialog open={!!removing} title="删除这条批注？" role="alertdialog" onClose={() => setRemoving(undefined)} footer={<>
-      <Button onClick={() => setRemoving(undefined)}>取消</Button>
+    <Dialog open={removing.length > 0} title={removing.length > 1 ? `删除选中的 ${removing.length} 条批注？` : '删除这条批注？'}
+      role="alertdialog" onClose={() => setRemoving([])} footer={<>
+      <Button onClick={() => setRemoving([])}>取消</Button>
       <Button variant="danger" onClick={() => {
-        if (removing) { uncheck(removing.id); notes.remove(removing.id) }
-        setRemoving(undefined)
+        const ids = new Set(removing.map(item => item.id))
+        notes.remove(ids)
+        setChecked(previous => previous.filter(id => !ids.has(id)))
+        setRemoving([])
       }}>确认删除</Button>
-    </>}>{removing?.comment}</Dialog>
+    </>}>{removing.length > 1 ? '删除后无法撤销。' : removing[0]?.comment}</Dialog>
   </section>
 }

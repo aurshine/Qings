@@ -99,7 +99,7 @@ export function useAnnotations(root: string | null, path: string | null, content
         reveal(item.id)
       }
     },
-    remove: (id: string) => session?.change(session.value.filter(note => note.id !== id)),
+    remove: (ids: ReadonlySet<string>) => session?.change(session.value.filter(note => !ids.has(note.id))),
     track,
   }
 }

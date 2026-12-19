@@ -9,8 +9,8 @@
   display: flex; align-items: center; gap: 8px;
 }
 .annotation-tools, .annotation-actions { justify-content: space-between; padding: 14px 16px; }
-.annotation-actions { border-top: 1px solid var(--aw-border-soft); }
-.annotation-actions label { cursor: pointer; }
+.annotation-actions { flex-wrap: wrap; border-top: 1px solid var(--aw-border-soft); }
+.annotation-actions label { margin-right: auto; cursor: pointer; }
 .annotation-panel .aw-input[type=checkbox] { width: 15px; height: 15px; min-height: 0; padding: 0; flex: none; appearance: auto; accent-color: var(--aw-active-fg); cursor: pointer; }
 .annotation-list { flex: 1; min-height: 0; overflow: auto; padding: 0 10px 12px; }
 .annotation-empty { display: grid; justify-items: center; align-content: center; gap: 12px; height: 70%; color: var(--aw-tertiary-fg); }
