@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { ProjectLinkContext, editorLink } from '../ProjectLink'
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { CodeMirrorAdapter } from './CodeMirrorAdapter'
 import type { MarkdownEditorProps } from './editor-contract'
 import { Button } from '../ui/controls'
@@ -10,6 +11,7 @@ import { writingLayoutStyle } from '../writing-layout'
 import './editor-theme.css'
 
 export function MarkdownEditor(props: MarkdownEditorProps) {
+  const openLink = useContext(ProjectLinkContext)
   const host = useRef<HTMLDivElement>(null)
   const editor = useRef<CodeMirrorAdapter | null>(null)
   const latest = useRef(props); latest.current = props
@@ -60,7 +62,19 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
   useLayoutEffect(() => { editor.current?.update(props) })
   useEffect(() => { if (props.command) editor.current?.run(props.command) }, [props.command, identity])
 
-  return <div className={`markdown-editor${props.bgImage ? ' has-bg' : ''}`} data-editor-identity={identity} style={writingLayoutStyle(props.preferences)} onClick={event => {
+  return <div className={`markdown-editor${props.bgImage ? ' has-bg' : ''}`} data-editor-identity={identity} style={writingLayoutStyle(props.preferences)} onMouseDownCapture={event => {
+    // Keep CodeMirror from replacing the widget with source before click.
+    if (event.button === 0 && !event.altKey && editorLink(event.target, filePath)) {
+      event.preventDefault()
+      event.stopPropagation()
+    }
+  }} onClickCapture={event => {
+    const target = !event.altKey && editorLink(event.target, filePath)
+    if (!target) return
+    event.preventDefault()
+    event.stopPropagation()
+    openLink(target.path, target.line)
+  }} onClick={event => {
     const id = (event.target as Element).closest<HTMLElement>('[data-annotation]')?.dataset.annotation
     if (id && editor.current?.view.state.selection.main.empty) props.onShowAnnotation?.(id)
   }} onContextMenu={event => {

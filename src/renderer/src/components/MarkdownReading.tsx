@@ -1,3 +1,4 @@
+import { ProjectLink } from './ProjectLink'
 import { readingTextPositions, useReadingInteractions, type ReadingInteractions } from './reading-interactions'
 import React, { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { DocumentScrollbar, type DocumentScrollMetrics } from './DocumentScrollbar'
@@ -42,7 +43,7 @@ export function MarkdownReading({ content, preferences, label, ...interactions }
   const contentId = useId()
   const [metrics, setMetrics] = useState<DocumentScrollMetrics>({ scrollTop: 0, scrollHeight: 0, clientHeight: 0 })
   const interactionLayer = useReadingInteractions(scrollRef, bodyRef, content, interactions)
-  const renderedContent = useMemo(() => <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[readingTextPositions(content, interactions.selectedTextContext), readingSourceLines(lineCount)]} components={{ img: ({ alt }) => <span className="aw-text-muted">[图片：{alt ?? ''}]</span>, a: ({ children, href }) => <a href={href} target="_blank" rel="noreferrer">{children}</a> }}>{content}</ReactMarkdown>, [content, lineCount, interactions.selectedTextContext])
+  const renderedContent = useMemo(() => <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[readingTextPositions(content, interactions.selectedTextContext), readingSourceLines(lineCount)]} components={{ img: ({ alt }) => <span className="aw-text-muted">[图片：{alt ?? ''}]</span>, a: ({ children, href }) => <ProjectLink href={href}>{children}</ProjectLink> }}>{content}</ReactMarkdown>, [content, lineCount, interactions.selectedTextContext])
   const measure = () => {
     const node = scrollRef.current
     if (node) setMetrics({ scrollTop: node.scrollTop, scrollHeight: node.scrollHeight, clientHeight: node.clientHeight })

@@ -1,3 +1,5 @@
+import { ProjectLinkContext } from './components/ProjectLink';
+import { settleEditorInputs } from './hooks/editor-input';
 import { ComparisonContext } from './workbench/comparison';
 import type { EditorView } from '@codemirror/view';
 import qingsLogo from './assets/qings-mark.png';
@@ -17,7 +19,7 @@ import { useStartupWindow } from './hooks/useStartupWindow';
 import { useProjectAppearance } from './hooks/useProjectAppearance';
 import { backgroundStyle, glassVariables } from './themes/appThemes';
 import { useAppTheme } from './hooks/useAppTheme';
-import { ToastProvider, useToast } from './utils/toastManager';
+import { ToastProvider, useToast, showError, showToast } from './utils/toastManager';
 import { activateProject } from './workbench/project-lifecycle';
 import { useWorkspaceClose } from './workbench/useWorkspaceClose';
 import { WorkspaceCloseDialog } from './workbench/WorkspaceCloseDialog';
@@ -138,10 +140,29 @@ function App() {
   useStartupWindow(manuscript.startupReady, rootPath, settingsReadyRoot);
   const { activeFilePath } = currentDocument;
   const titleContext = activeFilePath?.split(/[\\/]/).pop()?.replace(/\.md$/i, '') || projectName || '未打开作品';
-  const handleFileSelect = async (path: string, area: WorkspaceArea, line?: number) => {
-    if (!await documents[area].open(path) || activeRoot.current !== rootPath || visibleArea.current !== area) return;
-    setJumpLine(line === undefined ? null : { action: 'jump', path, line, request: Date.now() });
-    if (window.matchMedia('(max-width: 950px)').matches) setIsSidebarOpen(false);
+  const openProjectFile = async (path: string, line?: number, treeArea?: WorkspaceArea) => {
+    if (!rootPath) return showToast('warning', '请先打开作品');
+    const area = workspaceAreas.find(item => path.startsWith('/' + item + '/'));
+    if (treeArea && treeArea !== area) return;
+    const jump: DocumentJump | null = line === undefined ? null : { action: 'jump', path, line, request: Date.now() };
+    try {
+      if (!treeArea) await settleEditorInputs();
+      if (!isCurrentProject()) return;
+      if (area) {
+        if (!await documents[area].open(path) || !isCurrentProject()) return;
+        if (treeArea && visibleArea.current !== treeArea) return;
+        if (visibleArea.current !== area) openSidebarTab(area === 'fiction' ? 'project' : area);
+        setJumpLine(jump);
+      } else if (path.startsWith('/skill/')) {
+        const opened = await skills.open(path, jump ?? undefined);
+        if (!isCurrentProject()) return;
+        if (!opened) return showToast('error', '无法打开 Skill 文件 ' + path);
+        openSidebarTab('skills');
+      }
+      if (window.matchMedia('(max-width: 950px)').matches) setIsSidebarOpen(false);
+    } catch (error) {
+      showError('无法打开文件 ' + path, error);
+    }
   };
   const fullPageView = !showAppSettings && sidebarTab === 'chat';
   const manuscriptView = !showAppSettings && sidebarTab === 'project';
@@ -150,6 +171,7 @@ function App() {
 
   return (
     <ToastProvider>
+    <ProjectLinkContext.Provider value={openProjectFile}>
     <ModelCatalogProvider root={rootPath}>
     <div
       className="app-shell relative flex h-screen overflow-hidden transition-colors duration-300"
@@ -192,7 +214,7 @@ function App() {
           {!bgImage && !showAppSettings && activeArea && activeFilePath && <Landscape />}
           {visited.map(area => <div key={area + (rootPath ?? '')} className="min-h-0 h-full" hidden={showAppSettings || area !== activeArea}>
             <FileExplorer ref={area === activeArea ? explorer : undefined} area={area} rootPath={rootPath} activeFilePath={documents[area].activeFilePath ?? undefined}
-              onFileSelect={(path, line) => void handleFileSelect(path, area, line)} onSaveAs={documents[area].saveAs}
+              onFileSelect={(path, line) => void openProjectFile(path, line, area)} onSaveAs={documents[area].saveAs}
               projectName={projectName} onProjectNameChange={area === 'fiction' ? handleProjectNameChange : undefined}
               onRootPathChange={area === 'fiction' ? manuscript.changeProject : undefined}
               performMutation={documents[area].performMutation} onRelocate={documents[area].relocate} />
@@ -257,6 +279,7 @@ function App() {
       <ToastPortal />
     </div>
     </ModelCatalogProvider>
+    </ProjectLinkContext.Provider>
     </ToastProvider>
   );
 }

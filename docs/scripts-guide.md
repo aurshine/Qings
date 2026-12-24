@@ -30,6 +30,7 @@
 | Skill 管理、内置刷新、阅读、发现 | `verify:skills`、`verify:pi-skills`、`verify:vfs-ui` |
 | 小说风格分析与风格档案 | `verify:skills`，真实模型评测用 `evaluate:skill-routing` |
 | 正文批注的右键创建、右栏输入与取消、切换页签保留草稿、行内定位、重载恢复、外部修改、失联保留、批量删除与取消、多条交接与发送快照 | `verify:vfs-ui`、`verify:chat-mention-ui`、`verify:document-sessions` |
+| Markdown 虚拟路径跳转 | `verify:chat-message-ui` 检查用户消息、回复、单行、行范围及无效行号，`verify:vfs-ui` 检查搜索卡片与跨分区链接定位、范围首行的空选区、Skill 编辑和阅读模式。 |
 | 编辑、源文件换行符、滚动条、恢复草稿、选区、阅读 | `verify:live-markdown-editor`、`verify:document-sessions`、`verify:chat-mention-ui`、`verify:reading-interactions`、`verify:display-performance`。检查未修改文稿切换时的写入和通知、长文稿非正文更新时的全文读取次数。 |
 | 工作台布局、光标恢复、侧栏折叠、项目名称、外观、设置中的排版预览与正文同步、偏好持久化、文档位置 | `verify:project-ui-state`、`verify:vfs-ui`、`verify:workbench-design` |
 | 应用主题、公共控件、错误通知、编辑器主题 | `verify:ui-system`、`verify:vfs-ui`、`verify:live-markdown-editor`、`verify:manuscript-diff-ui`、`verify:window-close-ui` |

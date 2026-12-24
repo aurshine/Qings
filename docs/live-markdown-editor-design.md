@@ -1,5 +1,13 @@
 # 统一 Markdown 编辑器
 
+## 项目内链接
+
+单击聊天消息、Skill 阅读页或四区编辑器预览中的 Markdown 链接，可打开当前作品内的文件。聊天用完整虚拟路径，例如 `[人物](</backstage/人物 小传.md>)`。文档还可以引用相对路径，例如 Skill 定义中的 `[资料](references/示例.md)`。文件以所在目录为基准，可编辑目录以自身为基准。编辑时可按住 Alt 单击链接，或用方向键移入链接修改源码。
+
+`ProjectLink.tsx` 解析虚拟路径，工作台的 `openProjectFile` 统一接收搜索卡片和 Markdown 链接传来的路径与行号，通过已有文档会话或 Skill 文件列表打开目标，成功后切换分区。链接不授予磁盘访问权限。
+
+单行用 `#L42`，范围用 `#L42-L48`。例如 `[伏笔](</fiction/第七章 雨夜.md#L42-L48>)` 会将光标移到第 42 行行首，保持空选区。正文从第 1 行起算，不含 YAML 属性头。行号超过正文长度时定位到末行。无行号、非法行号或倒序范围按普通文件链接处理。Skill 带行号时进入编辑器定位，普通链接打开阅读页。
+
 ## 组件职责与接口
 
 `src/renderer/src/components/markdown-editor/MarkdownEditor.tsx` 是四区共用的编辑入口。`src/renderer/src/components/markdown-editor/editor-contract.ts` 定义工作文本、`onChange`、文档身份、排版、只读状态、选区回调和定位命令。文件页面提供领域保存函数，编辑器维护文本交互并回传正文。

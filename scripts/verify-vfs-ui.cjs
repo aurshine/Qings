@@ -78,7 +78,9 @@ async function main() {
     webPreferences: { preload: path.resolve('out/preload/index.js'), nodeIntegration: false, contextIsolation: true, sandbox: true, backgroundThrottling: false, offscreen: true },
   })
   await window.loadURL('qings://app/index.html')
-  const run = source => window.webContents.executeJavaScript(source, true)
+  const run = source => window.webContents.executeJavaScript(source, true).catch(error => {
+    throw new Error('Renderer script failed: ' + source.slice(0, 320), { cause: error })
+  })
   async function until(expression) {
     const end = Date.now() + 10000
     do {
@@ -1029,7 +1031,7 @@ async function main() {
   const viewStates = '(await window.electronAPI.getProjectUIState(' + input + ')).editorViewStates'
   const persistedColumn = address => '(async () => ' + viewStates + '?.[' + JSON.stringify(address) + ']?.state.headColumn)()'
   const setCaret = (editorView, column, line = 1) => run('(() => { const view = ' + editorView + '; view.dispatch({ selection: { anchor: view.state.doc.line(' + line + ').from + ' + column + ' } }) })()')
-  await run('window.electronAPI.editMemory(' + input + ', ' + JSON.stringify([{ path: memoryAddress, digest: null, content: '记忆正文' }]) + ')')
+  await run('window.electronAPI.editMemory(' + input + ', ' + JSON.stringify([{ path: memoryAddress, digest: null, content: '记忆正文\n\n[定义](/skill/custom-skill-creator/SKILL.md#L4)' }]) + ')')
   await setCaret(editor, 1)
   await clickCurrentTab(false)
   await run(button('幕后企划') + '.click()')
@@ -1093,7 +1095,7 @@ async function main() {
   await setSearch('记忆正文')
   await until(`${searchHit(memoryAddress)}?.textContent.includes('记忆正文')`)
   await run(`${searchHit(memoryAddress)}.click()`)
-  await until('(' + memoryEditor + ')?.state.sliceDoc() === "记忆正文"')
+  await until('(' + memoryEditor + ')?.state.sliceDoc() === "记忆正文\\n\\n[定义](/skill/custom-skill-creator/SKILL.md#L4)"')
   await setCaret(memoryEditor, 3)
   await run(button('Skill 管理') + '.click()')
   await until(persistedColumn(memoryAddress) + '.then(column => column === 3)')
@@ -1132,7 +1134,7 @@ async function main() {
   const originalSkill = await readSkill()
   const originalSkillLineBreak = originalSkill.content.match(/\r\n|\n|\r/)?.[0] ?? '\n'
   const skillDescription = '用于验证 Skill 说明与正文一同保存'
-  const skillTail = '\n\n| 名称 | 状态 |\n| --- | --- |\n| 示例 | 可用 |\n\n```text\n验证代码块\n```'
+  const skillTail = '\n\n[查看记忆](/memory/背景资料.md#L2-L3)\n\n[阅读资料](references/ui-verification.md)\n\n| 名称 | 状态 |\n| --- | --- |\n| 示例 | 可用 |\n\n```text\n验证代码块\n```'
   await run(`(() => {
     const field = document.querySelector('.aw-skill-workspace textarea')
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(field, ${JSON.stringify(skillDescription)})
@@ -1171,6 +1173,29 @@ async function main() {
   await run(button('添加') + '.click()')
   await until(`${button('Skill 文件')}?.textContent.includes(${JSON.stringify(referencePath)}) && document.querySelector('.skill-reading')?.textContent === '文件为空'`)
   assert.equal(await vfs.exist(referenceAddress), true)
+  await run(button('Skill 文件') + '.click()')
+  await run(`[...document.querySelectorAll('[role="option"]')].find(node => node.textContent.trim() === 'SKILL.md').click()`)
+  const skillLink = label => `[...document.querySelectorAll('.skill-reading a')].find(node => node.textContent === '${label}')`
+  await until(`Boolean(${skillLink('查看记忆')})`)
+  await run(skillLink('查看记忆') + '.click()')
+  const memoryLink = "document.querySelector('.writing-page a.cm-link-widget')"
+  const atLine = (view, line) => `(() => {
+    const state = (${view})?.state
+    return state?.selection.main.empty && state.selection.main.head === state.doc.line(${line}).from
+  })()`
+  await until(memoryLink + "?.textContent === '定义'")
+  await until(atLine(memoryEditor, 2))
+  await setCaret(memoryEditor, 3)
+  await run(`(() => {
+    const link = ${memoryLink}
+    link.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
+    link.click()
+  })()`)
+  await until(atLine(skillEditor, 4))
+  await run(button('完成编辑') + '.click()')
+  await until(`Boolean(${skillLink('阅读资料')})`)
+  await run(skillLink('阅读资料') + '.click()')
+  await until(`${button('Skill 文件')}?.textContent.includes(${JSON.stringify(referencePath)}) && document.querySelector('.skill-reading')?.textContent === '文件为空'`)
   assert.equal(await vfs.exist('/skill/custom-skill-creator/' + referenceName), false)
   await openAddReference()
   await setReferenceName(referenceName)

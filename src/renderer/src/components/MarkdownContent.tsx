@@ -1,3 +1,4 @@
+import { ProjectLink } from './ProjectLink'
 import { Button } from './ui/controls'
 import React, { useState } from 'react'
 import { Check, Copy } from 'lucide-react'
@@ -11,6 +12,7 @@ import 'katex/dist/katex.min.css'
 import { showToast } from '../utils/toastManager'
 
 interface MarkdownContentProps {
+  source?: string
   content: string
   isStreaming?: boolean
 }
@@ -105,15 +107,13 @@ const MarkdownCodeBlock: React.FC<React.HTMLAttributes<HTMLPreElement>> = ({ chi
  * boundary before React creates elements. This replaces string-built HTML and
  * dangerouslySetInnerHTML.
  */
-export const MarkdownContent: React.FC<MarkdownContentProps> = ({ content, isStreaming }) => (
+export const MarkdownContent: React.FC<MarkdownContentProps> = ({ content, isStreaming, source }) => (
   <div className="chat-markdown">
     <ReactMarkdown
       remarkPlugins={[remarkGfm, remarkMath]}
       rehypePlugins={[[rehypeSanitize, markdownSanitizeSchema], [rehypeKatex, { throwOnError: false, strict: false }], rehypeWithoutHoverTitles]}
       components={{
-        a: ({ children, ...props }) => (
-          <a {...props} target="_blank" rel="noreferrer noopener">{children}</a>
-        ),
+        a: ({ children, href }) => <ProjectLink href={href} source={source}>{children}</ProjectLink>,
         img: ({ alt }) => <>{alt ?? ''}</>,
         pre: MarkdownCodeBlock,
       }}

@@ -3,6 +3,8 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import { Brain, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Feather, FileText, GitBranch, Loader2, Pencil, RotateCcw } from 'lucide-react';
 import type { ChatImageAttachment, ChatMessage as ChatMessageType } from '../../global';
 import { chatImageLabel } from '../../../../shared/chat-image-references';
+import { parser } from '@lezer/markdown';
+import { ProjectLink, projectLink } from '../../components/ProjectLink';
 import { MarkdownContent } from '../../components/MarkdownContent';
 import { ToolMessage } from './ToolMessage';
 import { ModelRetryCard } from './ModelRetryCard';
@@ -30,14 +32,33 @@ function formatMessageTime(timestamp: number) {
   }).format(timestamp);
 }
 
+// Keep the user's original formatting, including literal links in code samples.
+function userLinks(text: string) {
+  if (!text.includes('](')) return text;
+  const nodes: React.ReactNode[] = [];
+  let offset = 0;
+  parser.parse(text).iterate({ enter(node) {
+    if (node.name !== 'Link') return;
+    const url = node.node.getChild('URL');
+    const end = node.node.getChildren('LinkMark')[1];
+    if (!url || !end) return;
+    const href = text.slice(url.from, url.to).replace(/^<(.+)>$/, '$1');
+    if (!projectLink(href)) return;
+    nodes.push(text.slice(offset, node.from), <ProjectLink key={node.from} href={href}>{text.slice(node.from + 1, end.from)}</ProjectLink>);
+    offset = node.to;
+    return false;
+  } });
+  return [...nodes, text.slice(offset)];
+}
+
 function displayUserText(content: string) {
   const entities: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
   const decode = (value: string) => value.replace(/&(amp|lt|gt|quot|apos);/g, (_, key: string) => entities[key]);
   const parts = content.split(/<SelectedText\s+path="([^"]*)"\s+offset="\d+"\s+limit="\d+">\r?\n([\s\S]*?)\r?\n<\/SelectedText>/);
-  if (parts.length === 1) return content;
+  if (parts.length === 1) return userLinks(content);
   const rendered: React.ReactNode[] = [];
   for (let index = 0; index < parts.length; index += 3) {
-    if (parts[index]) rendered.push(parts[index]);
+    if (parts[index]) rendered.push(userLinks(parts[index]));
     if (parts[index + 1] === undefined) continue;
     const path = decode(parts[index + 1]);
     rendered.push(<details key={index} className="chat-quoted-selection">

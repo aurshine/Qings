@@ -15,26 +15,29 @@ const watchdog = setTimeout(() => { console.error('Message UI verification timed
 const source = `
 import React from 'react'
 import { createRoot } from 'react-dom/client'
+import { ProjectLinkContext, projectLink } from './src/renderer/src/components/ProjectLink'
+window.jumps = []
+window.resolveLink = projectLink
 import { ChatMessage } from './src/renderer/src/features/chat/ChatMessage'
 import { appThemes, applyAppTheme } from './src/renderer/src/themes/appThemes'
 window.changeTheme = id => applyAppTheme(id)
 window.themeIds = appThemes.map(theme => theme.id)
 const cases = {
-  short: '请帮我修改这句话。',
+  short: '请帮我修改[这句话](/fiction/第一章.md#L7)。',
   long: '<SelectedText\\npath="/fiction/第14话 真实之眼.md"\\noffset="1291"\\nlimit="1">\\n&quote;你也是神明，对吧？&quote;\\n</SelectedText> ' + '我觉得最后一句还是再考虑一下，换成和你一样，是神明。'.repeat(100),
   token: 'https://example.com/' + 'abcdefghijklmnop'.repeat(300)
 }
 window.changeTheme('ia-dark')
-createRoot(document.getElementById('root')).render(<main className="chat-workspace" style={{ padding: 20, height: '100vh', overflow: 'auto', display: 'grid', alignContent: 'start', gap: 20 }}>
+createRoot(document.getElementById('root')).render(<ProjectLinkContext.Provider value={(path, line) => window.jumps.push([path, line])}><main className="chat-workspace" style={{ padding: 20, height: '100vh', overflow: 'auto', display: 'grid', alignContent: 'start', gap: 20 }}>
   {Object.entries(cases).map(([id, content]) => <section data-case={id} key={id}>
     <ChatMessage message={{ role: 'user', id, content, timestamp: 0,
       versions: id === 'short' ? { current: 2, branchIds: ['one', 'two'] } : undefined }} onRetryMessage={() => {}} onEditMessage={() => {}} />
     {id === 'short' && <div style={{ marginTop: 18 }}>
-      <ChatMessage message={{ role: 'assistant', id: 'reply', content: '可以把最后一句改成「我和你一样，也是神明」。', timestamp: 0, branchPointId: 'point' }}
+      <ChatMessage message={{ role: 'assistant', id: 'reply', content: '可以把[最后一句](</backstage/人物 小传.md#L42-L48>)改成「我和你一样，也是神明」。', timestamp: 0, branchPointId: 'point' }}
         onBranchSession={() => {}} onRetryMessage={() => {}} onEditMessage={() => {}} />
     </div>}
   </section>)}
-</main>)
+</main></ProjectLinkContext.Provider>)
 `
 buildSync({ stdin: { contents: source, resolveDir: root, loader: 'tsx' }, bundle: true, loader: { '.css': 'empty' }, jsx: 'automatic', platform: 'browser', format: 'iife', outfile: path.join(temporary, 'fixture.js'), define: { 'process.env.NODE_ENV': '"production"' } })
 const assetDir = path.join(root, 'out/renderer/assets')
@@ -53,6 +56,15 @@ app.whenReady().then(async () => {
     window.webContents.on('console-message', (_event, level, message) => { if (level >= 3) errors.push(message) })
     await window.loadFile(path.join(temporary, 'index.html'))
     await settle()
+    await js("document.querySelectorAll('[data-case=short] a').forEach(link => link.click())")
+    assert.deepEqual(await js('window.jumps'), [['/fiction/第一章.md', 7], ['/backstage/人物 小传.md', 42]])
+    assert.deepEqual(await js("resolveLink('references/资料.md#L2-L4', '/skill/demo/SKILL.md')"), { path: '/skill/demo/references/资料.md', line: 2 })
+    for (const suffix of ['', '#L0', '#L9-L2', '#L2-L', '#L9007199254740992', '#标题']) {
+      assert.deepEqual(await js(`Object.values(resolveLink('/memory/a.md' + ${JSON.stringify(suffix)}))`), ['/memory/a.md', undefined])
+    }
+    for (const bad of ['file:///fiction/a.md', '//fiction/a.md', '/fiction/%2Fsecret.md', '/fiction/%2e%2e/a.md', '/memory/%xx', '/../../fiction/a.md']) {
+      assert.equal(await js(`resolveLink(${JSON.stringify(bad)})`), undefined)
+    }
     const themes = await js('window.themeIds')
     for (const width of [320, 520, 1000]) {
       window.setSize(width, 1000)

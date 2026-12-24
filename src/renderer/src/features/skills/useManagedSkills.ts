@@ -22,8 +22,10 @@ export function useManagedSkills(rootPath: string | null, visible: boolean) {
       setPayload(result)
       if (result.diagnostics?.length) showError('部分 Skill 无法加载', result.diagnostics.map(item => item.message).join('\n'))
       setSelectedName(current => current && result.skills.some(skill => skill.name === current) ? current : result.skills[0]?.name ?? null)
+      return result
     } catch (error) {
       if (accepts({ projectRef: rootPath })) showError('加载 Skill 配置失败', error)
+      return undefined
     } finally { if (accepts({ projectRef: rootPath })) setLoading(false) }
   }, [rootPath])
   useEffect(() => { setPayload(null); setSelectedName(null); setCreating(false); setLoading(false) }, [rootPath])

@@ -11,6 +11,7 @@ import { showError } from '../../utils/toastManager'
 import ConfirmDialog from '../../components/ConfirmDialog'
 import { useRecoverableSave, flushEditorSaves } from '../../hooks/useRecoverableSave'
 import './skill-workspace.css'
+import type { EditorCommand } from '../../components/markdown-editor/editor-contract'
 import { MarkdownEditor } from '../../components/markdown-editor/MarkdownEditor'
 import { MarkdownContent } from '../../components/MarkdownContent'
 import { useWritingPreferences } from '../../hooks/useWritingPreferences'
@@ -79,14 +80,17 @@ function SkillSaveFeedback({ root, initial, document, onSaved }: { root: string;
   </>
 }
 
-function SkillFileEditor({ root, path, document, isDefinition }: {
+export type SkillTarget = { path: string; command?: EditorCommand }
+
+function SkillFileEditor({ root, path, document, isDefinition, command }: {
+  command?: EditorCommand
   root: string; path: string; document: NonNullable<ReturnType<typeof useSkillDocument>>; isDefinition: boolean
 }) {
   const { preferences } = useWritingPreferences(root)
   return <section className="space-y-3">
     {isDefinition && <SkillDescriptionField value={document.value.description ?? ''}
       onChange={description => document.change({ ...document.value, description })} disabled={!document.loaded} />}
-    <div className="skill-markdown-editor"><MarkdownEditor editorLabel="Skill 文件原文" rootPath={root} filePath={path}
+    <div className="skill-markdown-editor"><MarkdownEditor editorLabel="Skill 文件原文" rootPath={root} filePath={path} command={command}
       preferences={preferences} readOnly={!document.loaded} content={document.value.content} editRevision={document.editRevision}
       onComposingChange={composing => document.setComposing(composing)} onChange={content => document.change({ ...document.value, content })} /></div>
   </section>
@@ -96,16 +100,22 @@ function SkillFileReading({ path, content, isDefinition }: { path: string; conte
   const markdown = /\.(?:md|markdown)$/i.test(path)
   return <article className="skill-reading" aria-label={isDefinition ? 'Skill 正文' : '资料正文'}>
     {!content.trim() && <p className="text-sm aw-text-muted">文件为空</p>}
-    {content.trim() && (markdown ? <MarkdownContent content={content} /> : <pre className="skill-plain-text">{content}</pre>)}
+    {content.trim() && (markdown ? <MarkdownContent content={content} source={path} /> : <pre className="skill-plain-text">{content}</pre>)}
   </article>
 }
 
-function SkillDetail({ root, skill, snapshot, onSaved, onDeleted }: {
+function SkillDetail({ root, skill, snapshot, onSaved, onDeleted, target }: {
+  target?: SkillTarget
   root: string; skill: ManagedSkillDetail; snapshot: ProjectResourceSnapshot<SkillManagerPayload>
   onSaved: () => Promise<void>; onDeleted: () => Promise<void>
 }) {
-  const [selection, setSelection] = useState(skill.path)
-  const [editingPath, setEditingPath] = useState<string | null>(null)
+  const [selection, setSelection] = useState(target?.path ?? skill.path)
+  const [editTarget, setEditTarget] = useState<SkillTarget | null>(null)
+  useEffect(() => {
+    if (!target) return
+    setEditTarget(target.command ? target : null)
+    setSelection(target.path)
+  }, [target])
   const [loadedFile, setLoadedFile] = useState<SkillDocument | null>(null)
   const [loadFailure, setLoadFailure] = useState<string | null>(null)
   const [readAttempt, setReadAttempt] = useState(0)
@@ -127,7 +137,7 @@ function SkillDetail({ root, skill, snapshot, onSaved, onDeleted }: {
   const initial = loadedFile?.path === selected ? loadedFile : null
   const loadError = loadFailure === selected
   const isDefinition = selected === skill.path
-  const editing = editingPath === selected
+  const editing = editTarget?.path === selected
   const document = useSkillDocument(root, initial, isDefinition, onSaved)
   const description = (isDefinition ? document?.value.description : undefined) ?? skill.description
   const content = document?.value.content ?? initial?.content ?? ''
@@ -151,17 +161,17 @@ function SkillDetail({ root, skill, snapshot, onSaved, onDeleted }: {
   const selectFile = (path: string) => {
     if (path === selected) return
     void settleEditorInputs().then(() => {
-      setEditingPath(null)
+      setEditTarget(null)
       setSelection(path)
     }).catch(error => showError('请先完成输入法候选，再切换文件', error))
   }
   const toggleEditing = async () => {
     if (!document) return
-    if (!editing) { setEditingPath(selected); return }
+    if (!editing) { setEditTarget({ path: selected }); return }
     try {
       await settleEditorInputs()
       if (document.dirty || document.saving) await document.flush()
-      setEditingPath(null)
+      setEditTarget(null)
     } catch (error) { if (!document.error && !document.conflict && !document.recoveryError) showError('暂时无法结束编辑', error) }
   }
   const closeAdd = () => { if (!busy) setAdding(false) }
@@ -177,7 +187,7 @@ function SkillDetail({ root, skill, snapshot, onSaved, onDeleted }: {
       await settleEditorInputs()
       const path = `${skillDirectory}/references/${filename}`
       const saved = await window.electronAPI.saveManagedSkill({ path, content: '' }, 'create', root)
-      setEditingPath(null)
+      setEditTarget(null)
       setSelection(saved.path)
       setAdding(false)
       await onSaved()
@@ -204,7 +214,7 @@ function SkillDetail({ root, skill, snapshot, onSaved, onDeleted }: {
       await window.electronAPI.deleteManagedSkill(removal.path, root, removal.digest)
       if (removal.path === skillDirectory) await onDeleted()
       else {
-        setEditingPath(null)
+        setEditTarget(null)
         setSelection(skill.path)
         await onSaved()
       }
@@ -244,8 +254,8 @@ function SkillDetail({ root, skill, snapshot, onSaved, onDeleted }: {
     </div>
     {loadError && <Button onClick={() => setReadAttempt(attempt => attempt + 1)}>重试读取</Button>}
     {initial && <SkillSaveFeedback key={selected} root={root} initial={initial} document={document} onSaved={onSaved} />}
-    {initial && editing && document && (
-      <SkillFileEditor key={selected} root={root} path={selected} document={document} isDefinition={isDefinition} />
+    {initial && editing && document && (!editTarget.command || document.loaded) && (
+      <SkillFileEditor command={editTarget.command} key={selected} root={root} path={selected} document={document} isDefinition={isDefinition} />
     )}
     {initial && !editing && <SkillFileReading path={selected} content={content} isDefinition={isDefinition} />}
     {!initial && !loadError && <div role="status" className="text-sm aw-text-muted">正在读取文件…</div>}
@@ -266,15 +276,16 @@ function SkillDetail({ root, skill, snapshot, onSaved, onDeleted }: {
 }
 
 export const SkillWorkspace: React.FC<{
+  target?: SkillTarget
   rootPath: string | null; payload: ProjectResourceSnapshot<SkillManagerPayload> | null; skill: ManagedSkillDetail | null; creating: boolean
   onCancelCreate: () => void; onSaved: (name: string) => Promise<void>; onAutoSaved: () => Promise<void>; onDeleted: () => Promise<void>
-}> = ({ rootPath, payload, skill, creating, onCancelCreate, onSaved, onAutoSaved, onDeleted }) => {
+}> = ({ rootPath, payload, skill, creating, target, onCancelCreate, onSaved, onAutoSaved, onDeleted }) => {
   if (!rootPath || payload?.projectRef !== rootPath || payload.resourceId !== 'skills') return <div role="status" className="p-4">正在读取 Skill…</div>
   const current = payload.skills.find(item => item.name === skill?.name)
   if (!current && !creating) return <div className="flex h-full items-center justify-center gap-2 aw-text-muted"><BookOpen />选择一个 Skill</div>
   return <div className="aw-skill-workspace h-full overflow-y-auto"><div className="skill-workspace-content mx-auto space-y-5 px-8 py-7">
     {creating && <SkillCreation key={rootPath} root={rootPath} onCancel={onCancelCreate} onSaved={onSaved} />}
     {!creating && current && <SkillDetail key={JSON.stringify([rootPath, current.name])} root={rootPath} skill={current}
-      snapshot={payload} onSaved={onAutoSaved} onDeleted={onDeleted} />}
+      target={target} snapshot={payload} onSaved={onAutoSaved} onDeleted={onDeleted} />}
   </div></div>
 }

@@ -70,5 +70,6 @@ Qings is an AI-assisted desktop application for long-form fiction creation, buil
 
 - Report achieved behavior, key design and reference rationale, affected scope, verification actually performed, and remaining limitations. Scale detail to the task; never claim unperformed checks or unsupported improvements.
 - `package.json`'s `appVersion` is the single source of truth for the application version. Leave npm's `version` field unset in the source manifest and lockfile.
-- When preparing an authorized commit, use the user-specified version or increment the patch component from the current committed version, keeping major and minor unchanged. Do not bump versions merely for routine working-tree edits.
+- When preparing an authorized push, review all outgoing commits together. Skip the version bump for documentation-only pushes. For every other push, bump `appVersion` exactly once, regardless of commit count. Use the user-specified version or increment only the patch component.
+- Do not bump the version for local edits or individual commits. If the outgoing commits already include the intended bump, reuse it, including when retrying a push.
 - Use scoped, imperative Conventional Commits (e.g. `feat(chat): rename sessions`, `fix: prevent tool loops`). Pull requests describe behavior, risk, verification commands, relevant issues, and screenshots or recordings for renderer changes. Call out changes to Agent schemas, preload APIs, persistence formats, and packaging configuration.
