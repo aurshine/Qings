@@ -174,8 +174,6 @@
 }
 .chat-message-actions .aw-button:is(:hover, :focus-visible):enabled { color: var(--aw-fg); background: var(--aw-hover-bg); }
 .chat-message-actions .chat-copy-message[data-copied] { color: var(--aw-active-fg); }
-.chat-message-actions .chat-branch-action { color: var(--aw-active-fg); background: var(--aw-active-bg); }
-.chat-message-actions .chat-branch-action:is(:hover, :focus-visible):enabled { color: var(--aw-active-fg); background: color-mix(in srgb, var(--aw-active-fg) 18%, var(--aw-active-bg)); }
 .chat-message-versions { display: flex; align-items: center; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .chat-message-versions span { padding-inline: 2px; }
 @media (hover: none), (any-pointer: coarse) {
