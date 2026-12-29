@@ -26,7 +26,7 @@
 | 项目缓存清理 | `verify:vfs`、`verify:project-identity`、`verify:app-update-ui`。覆盖未声明文件和子树、损坏或缺失的声明、链接边界、仍被引用的快照、项目授权和确认反馈。 |
 | 文件侧栏、文件树、文稿、名称和分区正文搜索、统计 | `verify:vfs`、`verify:vfs-ui`。检查搜索和统计线程暂停时的并发保存、保存前后的统计快照、外部改稿刷新与草稿保留、跨目录插入和分区根目录拖放、排序失败时的移动回滚、单次排序的刷新次数、统计失败时的目录更新与恢复、树内过滤、折叠及滚动恢复和命中定位。 |
 | 幕后企划、可编辑文件夹、右栏企划编辑 | `verify:vfs`、`verify:vfs-ui`、`verify:display-performance`、`verify:document-sessions` |
-| 项目记忆 | `verify:vfs`、`verify:vfs-ui`、`verify:pi-conversation`、`verify:memory-evaluation`，真实模型评测用 `evaluate:memory` |
+| 项目记忆 | `verify:background-memory` 验证合批、会话切换、恢复、成稿上下文和取消，`verify:memory-extractor` 验证 Mastra 与模型路由，`verify:light-novel-memory` 验证暂存、转正、遗忘、角色声线范围、证据校验、专题读取与更正。另跑 `verify:vfs`、`verify:vfs-ui`、`verify:pi-conversation`、`verify:memory-evaluation`，真实模型评测用 `evaluate:memory` |
 | Skill 管理、内置刷新、阅读、发现 | `verify:skills`、`verify:pi-skills`、`verify:vfs-ui` |
 | 小说风格分析与风格档案 | `verify:skills`，真实模型评测用 `evaluate:skill-routing` |
 | 正文批注的右键创建、右栏输入与取消、切换页签保留草稿、行内定位、重载恢复、外部修改、失联保留、批量删除与取消、多条交接与发送快照 | `verify:vfs-ui`、`verify:chat-mention-ui`、`verify:document-sessions` |
@@ -58,7 +58,7 @@
 
 运行 `npm run export:system-prompt` 以离线模拟请求导出实际装配的系统提示和工具声明。提示装配的自动验证由 `verify:system-messages` 等专用命令执行。导出默认使用内置 Skills、空项目记忆，输出到 `out/prompt-export/`。其中 `full-prompt.md` 便于阅读，`request-context.json` 保留捕获的请求上下文。使用 `--out`、`--project-name`、`--memory-file` 和 `--input` 可指定输出目录、项目名、记忆文件和本轮输入。
 
-`npm run evaluate:memory` 与 `npm run evaluate:skill-routing` 使用合成项目调用本机模型。先设置 `QINGS_MEMORY_EVAL_URL` 为本机回环服务的 `/v1` 地址，再设置 `QINGS_MEMORY_EVAL_MODEL` 为模型 ID。命令默认运行整套用例，可在 `--` 后传一个用例 ID，或用 `--baseline-dir <目录>` 对照含 `prompts/` 和 `ai/` 的改动前快照。两套命令均支持 `-- --help`。
+`npm run evaluate:memory` 与 `npm run evaluate:skill-routing` 使用合成项目调用本机模型。先设置 `QINGS_MEMORY_EVAL_URL` 为本机回环服务的 `/v1` 地址，再设置 `QINGS_MEMORY_EVAL_MODEL` 为模型 ID。命令默认运行整套用例，可在 `--` 后传一个用例 ID，或用 `--baseline-dir <目录>` 对照含 `prompts/` 和 `ai/` 的改动前快照。单个记忆用例可加 `--cold` 在无初始记忆、无学习对话的独立项目运行同一条最终请求，作为对照。记忆评测在每轮等待后台任务结算并记录记忆快照、错误和用量。基线中存在 `prompts/memory-agent.md` 时启用相应后台模板，缺少时评测旧的主会话维护方式。两套命令均支持 `-- --help`。
 
 评测记录写入 `out/verification/<套件>/<时间戳>/`。按评分准则人工审阅模型行为。用例和评分方式见 [项目记忆评测](../scripts/fixtures/memory/rubric.md) 和 [Skill 路由评测](../scripts/fixtures/skill-routing/rubric.md)。
 
@@ -68,7 +68,7 @@
 
 | 命令 | 前置条件与用途 |
 | --- | --- |
-| `npm run verify:packaged-dependencies` | 默认检查 `dist/win-unpacked/` 的 x64 产物依赖。可在 `--` 后依次传入解包目录和架构。 |
+| `npm run verify:packaged-dependencies` | 默认检查 `dist/win-unpacked/` 的 x64 产物依赖，含后台模板、Mastra Memory、显式生产依赖 `@mastra/core` 和其 `chat` 所需的 `remark-gfm`。可在 `--` 后依次传入解包目录和架构。 |
 | `npm run verify:fuses` | 检查 `dist/win-unpacked/Qings.exe` 中的 Electron fuse 状态，需要先打包。 |
 | `npm run verify:windows-installer` | 在 Windows 上检查安装器构建与完整性。 |
 | `npm run verify:installer-paths` | 在 Windows 上运行安装目录界面探针，截图写入 `out/verification/installer-paths-*/`。传入 `-- --artifact <安装器路径>` 可追加对生成的安装器的验证。 |

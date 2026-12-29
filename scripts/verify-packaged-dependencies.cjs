@@ -24,7 +24,7 @@ for (const name of entries.keys()) {
   if (name !== 'package.json' && !/^(?:node_modules\/|out\/(?:main|preload|renderer)\/)/.test(name)) {
     failures.push(`Development artifact leaked into release: ${name}`)
   }
-  if (/^node_modules\/(?:@monaco-editor\/|@tanstack\/react-virtual\/|@tiptap\/|monaco-editor\/|lucide-react\/|react(?:-dom|-markdown)?\/|recharts\/|katex\/|rehype-(?:katex|sanitize)\/|remark-(?:gfm|math)\/)/.test(name)) {
+  if (/^node_modules\/(?:@monaco-editor\/|@tanstack\/react-virtual\/|@tiptap\/|monaco-editor\/|lucide-react\/|react(?:-dom|-markdown)?\/|recharts\/|katex\/|rehype-(?:katex|sanitize)\/|remark-math\/)/.test(name)) {
     failures.push(`Renderer dependency duplicated in release: ${name}`)
   }
   const esbuild = name.match(/(?:^|\/)node_modules\/@esbuild\/([^/]+)\//)
@@ -49,6 +49,16 @@ present('out/renderer/index.html')
 present('out/preload/index.js')
 present('node_modules/@earendil-works/pi-coding-agent/dist/index.js')
 present('node_modules/@earendil-works/pi-agent-core/dist/index.js')
+// Electron Builder omits peers that are not production dependencies.
+present('node_modules/@mastra/memory/dist/index.js')
+present('node_modules/@mastra/core/dist/index.js')
+// remark-gfm is also required by Mastra's production dependency chat.
+const dependencies = name => JSON.parse(asar.extractFile(archive, path.join('node_modules', name, 'package.json'))).dependencies
+assert(dependencies('@mastra/core').chat && dependencies('chat')['remark-gfm'])
+present('node_modules/remark-gfm/index.js')
+assert.deepEqual([...entries.keys()].filter(name => name.endsWith('node_modules/remark-gfm/package.json')),
+  ['node_modules/remark-gfm/package.json'])
+assert(fs.statSync(path.join(directory, 'resources/prompts/memory-agent.md')).size > 0)
 // Pi 1.3 uses jiti for extension loading; esbuild is only a development dependency.
 present('node_modules/jiti/lib/jiti.mjs')
 present('node_modules/jiti/dist/jiti.cjs')

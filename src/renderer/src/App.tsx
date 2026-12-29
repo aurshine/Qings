@@ -37,6 +37,9 @@ function ToastPortal() {
 function App() {
   const [rootPath, setRootPath] = useState<string | null>(null);
   const activeRoot = useRef(rootPath);
+  useEffect(() => window.electronAPI.onMemoryError(({ projectPath, message }) => {
+    if (projectPath === activeRoot.current) showError('后台记忆更新失败', message);
+  }), []);
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>('project');
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const explorer = useRef<ExplorerActions>(null);

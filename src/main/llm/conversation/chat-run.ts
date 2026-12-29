@@ -8,6 +8,7 @@ import type { ProjectModelRef } from '../../../shared/model-catalog'
 import { addTokenUsage } from '../../../shared/token-usage'
 import { ConversationSession } from './conversation-session'
 import { prepareConversationTurn } from './conversation-turn'
+import { cancelBackgroundMemory, startMemoryTurn, scheduleBackgroundMemory, type BackgroundMemoryOptions, type MemoryMessage } from './background-memory'
 import { logError, logInfo, logWarn } from '../../desktop/debug-log'
 import { formatDiagnosticMessage } from '../../../shared/diagnostic-text'
 
@@ -27,7 +28,8 @@ export function hasRunningChats(root?: string): boolean {
 }
 
 export async function chat(currentRootPath: string | null, params: AiChatParams, send: ChatEventSink,
-  persistUsage?: (requestId: string, usage: UsageReport, model: ProjectModelRef) => void): Promise<AiChatResult> {
+  persistUsage?: (requestId: string, usage: UsageReport, model: ProjectModelRef) => void,
+  memory?: Pick<BackgroundMemoryOptions, 'onUsage' | 'onError'>): Promise<AiChatResult> {
   const requestId = params.requestId || REQUEST_ID_PREFIX + randomUUID()
   const startedAt = Date.now()
   const mainModel = { provider: params.provider, model: params.model }
@@ -50,15 +52,24 @@ export async function chat(currentRootPath: string | null, params: AiChatParams,
   }
   const usageByModel = new Map<string, { model: ProjectModelRef; usage: UsageReport }>()
   let session: ConversationSession | undefined
+  let editedMemory = false
   let turnChanges: ReturnType<typeof beginTurnChanges> | undefined
   let runTurn: Awaited<ReturnType<typeof prepareConversationTurn>>
   try {
     const owner = await ConversationSession.open(currentRootPath, params.sessionId)
     turnChanges = beginTurnChanges(currentRootPath, requestId)
     const input = await owner.start(requestId, params.input, params.inputMetadata, params.sessionTitle)
+    if (memory) startMemoryTurn(owner.root, params.sessionId)
     session = owner
     runTurn = await prepareConversationTurn(session, {
-      params, input, onFilesCommitted: turnChanges.record, signal,
+      params, input, signal,
+      onFilesCommitted: files => {
+        turnChanges!.record(files)
+        if (files.some(file => file.path.startsWith('/memory/'))) {
+          editedMemory = true
+          void cancelBackgroundMemory(owner.root, true)
+        }
+      },
       onResourceChange: payload => publish('ai:resource-changed', payload),
       onUsage: (usage, model = mainModel) => {
         const key = JSON.stringify([model.provider, model.model])
@@ -102,8 +113,23 @@ export async function chat(currentRootPath: string | null, params: AiChatParams,
       }
       try { turnChanges?.finish(status()) }
       catch (error) { saveFailed('agent.chat.changeSet', error, '保存本轮修改记录失败') }
-      try { session?.finish(status(), failure?.message) }
+      let messages: MemoryMessage[] = []
+      if (memory && session && status() === 'completed' && !editedMemory) {
+        try { messages = session.memoryMessages(requestId) }
+        catch (error) {
+          logError('agent.memory.context', error, { requestId })
+          try { memory.onError('无法读取后台记忆所需的会话与改稿记录') }
+          catch (notificationError) { logError('agent.memory.notification', notificationError, { requestId }) }
+        }
+      }
+      try { session?.finish(status(), failure?.message, messages.length > 0) }
       catch (error) { saveFailed('agent.session.finish', error, '保存会话失败') }
+      if (memory && session && status() === 'completed' && messages.length) {
+        scheduleBackgroundMemory({
+          ...memory, root: session.root, requestId, sessionId: session.id, fallback: mainModel, messages,
+          onResourceChange: payload => publish('ai:resource-changed', payload),
+        })
+      }
     } finally {
       activeRuns.delete(requestId)
       settle(usage)

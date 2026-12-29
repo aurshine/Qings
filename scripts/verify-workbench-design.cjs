@@ -31,6 +31,7 @@ window.electronAPI = {
   getProjectUIState: async () => window.persisted,
   patchProjectUIState: async (_, patch) => window.persisted = { ...window.persisted, ...patch, writingPreferences: { ...window.persisted.writingPreferences, ...patch.writingPreferences } },
   getDirectoryTree: async path => ['雨夜来信','归来的旅人'].map(name => ({name,path:path+'/'+name,parentPath:path,isDirectory:true,children:[]})),
+  onMemoryError: () => () => {},
   onAiResourceChanged: () => () => {},
   chatListSessions: async () => [{ id: 'session-a', title: '雨夜来信的开场设计', createdAt: '2026-10-20T08:30:00Z' }, { id: 'session-b', title: '角色之间的关系与伏笔', createdAt: '2026-10-19T08:30:00Z' }],
   chatDeleteSession: async () => { window.deleted++ },

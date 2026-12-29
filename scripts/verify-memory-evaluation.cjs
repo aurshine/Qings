@@ -11,20 +11,33 @@ async function main() {
   const repo = path.resolve(__dirname, '..')
   const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'qings-memory-evaluation-check-'))
   const requests = []
+  const topic = '/memory/分话节奏.md'
+  const original = '- 【偏好 · 分话节奏 · 所有话末】结尾都用危机中断。'
+  const corrected = '追击篇在危机处中断，日常篇用下次相约的小事收尾。'
+  let observerCalls = 0
   const server = http.createServer(async (request, response) => {
     let body = ''
     for await (const chunk of request) body += chunk
-    requests.push(JSON.parse(body))
+    const payload = JSON.parse(body)
+    requests.push(payload)
     response.writeHead(200, { 'Content-Type': 'text/event-stream' })
     const chunk = (delta, finish_reason) => ({
       id: 'offline-evaluation', object: 'chat.completion.chunk', created: 1,
       model: 'offline-evaluation', choices: [{ index: 0, delta, finish_reason }],
     })
     const readFixture = requests.length === 1 || requests.length === 4
+    let content = 'Offline evaluation transport check.'
+    if (JSON.stringify(payload.messages).includes('<memory-plan>')) {
+      const plan = ++observerCalls === 1 ? { read: [topic], edits: [] } : { read: [], edits: [{
+        path: topic, dimension: '分话节奏', kind: '偏好', scope: '日常篇与追击篇', before: original,
+        after: corrected, evidence: '其实只限追击篇',
+      }] }
+      content = '<observations>作者说明了适用范围</observations>\n<memory-plan>' + JSON.stringify(plan) + '</memory-plan>'
+    }
     const delta = readFixture ? { role: 'assistant', tool_calls: [{
       index: 0, id: 'fixture-read', type: 'function',
       function: { name: 'read', arguments: JSON.stringify({ requests: [{ path: '/fiction/present.md' }] }) },
-    }] } : { role: 'assistant', content: 'Offline evaluation transport check.' }
+    }] } : { role: 'assistant', content }
     response.write('data: ' + JSON.stringify(chunk(delta, null)) + '\n\n')
     response.write('data: ' + JSON.stringify(chunk({}, readFixture ? 'tool_calls' : 'stop')) + '\n\n')
     response.end('data: [DONE]\n\n')
@@ -60,6 +73,8 @@ async function main() {
       const evidence = JSON.parse(fs.readFileSync(path.join(directory, `readonly-analysis-${variant}.json`), 'utf8'))
       assert.equal(evidence.error, undefined)
       assert.equal(evidence.memoryAction, 'none')
+      assert.equal(evidence.backgroundMemory, variant === 'after')
+      assert.ok(evidence.turns.every(turn => !turn.memoryUsage.length), 'Read-only turns must not trigger observation')
       assert.deepEqual(evidence.saved, evidence.final, 'Read-only recall must preserve memory')
       assert.equal(evidence.turns[1].sessionId, 'fresh-recall')
       assert.ok(evidence.aiDirectory.startsWith(directory + path.sep), 'Evidence must retain its own AI resources')
@@ -85,7 +100,29 @@ async function main() {
     assert.equal(routingEvidence.turns[0].runStatus, 'completed')
     assert.deepEqual(routingEvidence.initial, {})
     assert.deepEqual(routingEvidence.final, { '/memory/memory.md': '' }, 'The host only initializes the empty brief on a new project')
-    console.log('Verified loopback evaluation transport, prompt/Skill variant isolation, VFS manuscript reads, memory recall and single-turn Skill routing traces. Synthetic responses do not evaluate model behavior.')
+    const learning = await promisify(execFile)(process.execPath, [
+      'scripts/evaluate-agent.cjs', 'light-novel-hook-correction', '--baseline-dir', baseline,
+    ], {
+      cwd: repo, timeout: 60000,
+      env: { ...process.env, QINGS_MEMORY_EVAL_URL: 'http://127.0.0.1:' + server.address().port + '/v1', QINGS_MEMORY_EVAL_MODEL: 'offline-evaluation' },
+    })
+    const learningDir = /Evidence: (.+)\. This runner/.exec(learning.stdout)?.[1]
+    assert.ok(learningDir, learning.stdout)
+    assert.equal(observerCalls, 2, 'Only the current learn turn should read and revise its topic')
+    const reports = ['before', 'after'].map(name => JSON.parse(fs.readFileSync(path.join(learningDir, 'light-novel-hook-correction-' + name + '.json'), 'utf8')))
+    const [prior, current] = reports
+    assert.equal(prior.backgroundMemory, false)
+    assert.deepEqual(prior.initial, prior.final)
+    assert.equal(current.turns[0].memoryUsage.length, 2)
+    assert.equal(current.turns[1].memoryUsage.length, 0)
+    assert.equal(current.saved[topic], current.initial[topic].replace(original, '- 【偏好 · 分话节奏 · 日常篇与追击篇】' + corrected))
+    assert.deepEqual(current.turns[0].memory, current.saved)
+    assert.deepEqual(current.saved, current.final)
+    assert.ok(fs.existsSync(path.join(current.aiDirectory, '../prompts/memory-agent.md')))
+    assert.equal(requests.length, 13)
+    assert.ok(!JSON.stringify(requests[10].messages).includes(original), 'Observation starts with the brief and topic list')
+    assert.ok(JSON.stringify(requests[11].messages).includes(original), 'A topic request must retrieve its contents')
+    console.log('Verified loopback transport, legacy and current snapshots, read-only turns, background topic updates before recall and Skill routing. Synthetic responses do not evaluate model behavior.')
   } finally {
     await new Promise(resolve => server.close(resolve))
     assert.equal(path.dirname(sandbox), path.resolve(os.tmpdir()), 'Cleanup must stay in the temporary directory')

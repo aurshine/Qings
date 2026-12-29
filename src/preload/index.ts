@@ -89,6 +89,7 @@ const electronAPI: ElectronAPI = {
   onAiChatStreamEnd: callback => subscribe('ai:chat-stream:end', callback),
   aiChatSteer: params => ipcRenderer.invoke('ai:chat:steer', params),
   aiChatAbort: (requestId) => ipcRenderer.invoke('ai:chat:abort', requestId),
+  onMemoryError: callback => subscribe('ai:memory-error', callback),
   onAiResourceChanged: callback => subscribe('ai:resource-changed', callback),
   listManagedSkills: (projectRef) => ipcRenderer.invoke('skill:listManaged', projectRef),
   updateBundledSkills: (projectRef) => ipcRenderer.invoke('skill:updateBundled', projectRef),

@@ -1,3 +1,5 @@
+import { memoryCallbacks } from './chat'
+import { resumeBackgroundMemory } from '../llm/conversation'
 import { handleTrustedIpc } from '../desktop/window'
 import { app } from 'electron'
 import { getCurrentProjectPath, setCurrentProjectPath, releaseOpenedProject, requireOpenedProjectPath, publishProjectResourceChanged } from '../desktop/project-context'
@@ -25,10 +27,14 @@ export function registerProjectHandlers(): void {
   handleTrustedIpc('project:readEditorDraft', (_event, root: string, key: string) => readEditorDraft(requireOpenedProjectPath(root), key))
   handleTrustedIpc('project:saveEditorDraft', (_event, root: string, key: string, content: string | null) => saveEditorDraft(requireOpenedProjectPath(root), key, content))
   handleTrustedIpc('project:getLastPath', () => readLastProjectPath(app.getPath('userData')))
-  handleTrustedIpc('project:setCurrentPath', async (_event, rootPath: string) => {
+  handleTrustedIpc('project:setCurrentPath', async (event, rootPath: string) => {
     logInfo('project.open.begin', { rootPath })
     try {
       const projectRef = await setCurrentProjectPath(rootPath)
+      if (projectRef) {
+        const root = requireOpenedProjectPath(projectRef)
+        resumeBackgroundMemory(root, memoryCallbacks(root, projectRef, event.sender))
+      }
       logInfo('project.open.end', { rootPath: getCurrentProjectPath() })
       return projectRef
     } catch (error) {

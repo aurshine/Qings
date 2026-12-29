@@ -4,7 +4,7 @@ import { app, type WebContents } from 'electron'
 import { configureLogProjectProvider, logError, logInfo } from './debug-log'
 import { saveLastProjectPath } from './last-project-store'
 import { mountProjectResources, releaseProjectResources } from '../project/project-lifecycle'
-import { hasRunningChats, releaseProjectConversations } from '../llm/conversation'
+import { cancelBackgroundMemory, hasRunningChats, releaseProjectConversations } from '../llm/conversation'
 import type { ProjectRef, ResourceChange, ProjectResourceChange, ProjectResourceSnapshot } from '../../shared/project-ref'
 
 interface ProjectMount {
@@ -58,9 +58,9 @@ export async function releaseOpenedProject(ref: ProjectRef): Promise<void> {
   if (mount.release) return mount.release
   const { root } = mount
   if (hasRunningChats(root)) throw new Error('请先停止此项目的生成任务')
-  mount.release = releaseProjectResources(root, () => {
+  mount.release = cancelBackgroundMemory(root).then(() => releaseProjectResources(root, () => {
     if (current === mount) throw new Error('项目已重新激活，取消释放')
-  }).then(() => {
+  })).then(() => {
     releaseProjectConversations(root)
     mounts.delete(ref)
   })
@@ -77,8 +77,12 @@ export function projectSnapshot<T>(projectRef: ProjectRef, resourceId: string, v
 }
 
 /** A notification failure must not turn a committed write into an apparent failure. */
-export function publishProjectResourceChanged(sender: Pick<WebContents, 'send' | 'isDestroyed'>, projectRef: ProjectRef, change: ResourceChange): void {
+export function publishProjectResourceChanged(sender: Pick<WebContents, 'send' | 'isDestroyed'>, projectRef: ProjectRef,
+  change: ResourceChange, origin: 'author' | 'agent' = 'author'): void {
   const mount = mountedProject(projectRef)
+  if (origin === 'author' && (change.resourceId === '/memory' || change.resourceId.startsWith('/memory/'))) {
+    void cancelBackgroundMemory(mount.root, true)
+  }
   const payload: ProjectResourceChange = { ...change, projectRef, revision: ++mount.revision }
   try { if (!sender.isDestroyed()) sender.send('ai:resource-changed', payload) }
   catch (error) { logError('project.notification', error, { projectRef, resourceId: change.resourceId }) }

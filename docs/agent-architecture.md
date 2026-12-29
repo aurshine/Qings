@@ -18,7 +18,7 @@
 
 主提示以幕后企划为理解作者与作品的主要入口，从已有正文判断叙述习惯、故事节奏和情感尺度，区分幕后真相、人物所知、叙述视角与读者已知的信息。辨认创作意图、寻找可比原文、追踪人物与关系、推演读者体验、回读修整这五项方法常驻主提示，由主会话按任务需要选用，无需加载 Skill 或单独交付分析过程。
 
-专项任务依据当前交付选择 Skill。主会话主动维护有跨会话价值的项目记忆，遵从本轮只读和不保存要求。 [项目长期记忆](memory-design.md)
+专项任务依据当前交付选择 Skill。主会话按需使用创作经验，按作者明确要求编辑记忆。可选的后台观察器单独提取轻小说创作偏好。 [项目长期记忆](memory-design.md)
 
 主模板以 `{currentProjectName}`、`{skillCatalog}` 和 `{memory}` 声明动态内容的位置。项目名在创建快照时填入。Pi 的 `before_agent_start` 扩展在请求前填入 Skill 目录和本轮记忆。主会话请求使用替换后的模板正文，工具名称、说明和参数作为工具声明发送。Pi 日志保留结构化段落，用于重放和分类估算。
 
@@ -30,7 +30,7 @@
 
 内置入口包括 `custom-skill-creator`、`fiction-style-analysis`、`media-design` 和 `media-translator`。Skill 提供方法与参考资料，授权以宿主为准。 [视听设计与转译](media-production-design.md)
 
-[小说写作风格分析](../resources/ai/skills/fiction-style-analysis/SKILL.md) 从已读正文提取文风、写作习惯、叙事方式与故事风格，以跨场景证据、反例和适用范围解释审美机制。默认在对话中交付完整分析，符合条件的精炼结论可按长期记忆约定保存。内置定义默认关闭自动调用，可用 `/skill:fiction-style-analysis` 显式调用，或在 Skill 管理中开启后于新会话自动选用。
+[小说写作风格分析](../resources/ai/skills/fiction-style-analysis/SKILL.md) 从已读正文提取文风、写作习惯、叙事方式与故事风格，以跨场景证据、反例和适用范围解释审美机制。默认在对话中交付完整分析，作者明确要求时可将精炼结论保存到记忆。内置定义默认关闭自动调用，可用 `/skill:fiction-style-analysis` 显式调用，或在 Skill 管理中开启后于新会话自动选用。
 
 工作台的 `SkillWorkspace` 默认展示用途与渲染后的 `SKILL.md`。用途在页头菜单左侧的可用空间内换行，阅读区与文件栏等宽。有附带资料时可以按相对路径切换文件。进入编辑后，定义的用途和正文共用一个恢复草稿及版本校验。页头菜单可添加资料或删除整个 Skill。添加时输入 Markdown 文件名，文件创建在该 Skill 的 `references/` 目录。删除单份资料从对应文件栏进入，删除前确认范围。
 

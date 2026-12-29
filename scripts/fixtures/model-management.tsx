@@ -213,6 +213,11 @@ export async function verifyPersistedChatModels() {
   }
   render('initial')
   await tick()
+  const memory = () => document.querySelector<HTMLButtonElement>('button[role="switch"]')!
+  assert(memory().getAttribute('aria-checked') === 'false', 'Background creation memory must be opt-in')
+  flushSync(() => memory().click())
+  await tick()
+  assert(stored.backgroundMemory === true, 'Background memory switch was not saved')
   assert(document.querySelector('output')?.textContent === '' && picker().disabled, 'Unselected models appeared in chat or auxiliary settings')
   flushSync(() => patch({ selectedModels: { deepseek: ['model-a'] } }))
   await tick()
@@ -233,6 +238,7 @@ export async function verifyPersistedChatModels() {
   assert(stored.auxiliaryModels?.map(item => item.model).join(',') === 'model-b,model-a', 'Reordered models were not saved')
   render('reloaded')
   await tick()
+  assert(memory().getAttribute('aria-checked') === 'true', 'Changing models reset the saved memory switch')
   assert(rows().join(',') === 'model-b,model-a', 'Reload did not restore the saved order')
   const list = document.querySelector<HTMLElement>('.aw-auxiliary-model-list')!
   assert(list.scrollWidth <= list.clientWidth, 'Auxiliary model controls overflowed at 360 px')
@@ -242,6 +248,9 @@ export async function verifyPersistedChatModels() {
   const saveError = document.querySelector('[role="alert"] .aw-toast-message')
   assert(rows().join(',') === 'model-b,model-a' && saveError?.firstElementChild?.textContent === '保存 AI 配置失败'
     && saveError.querySelector('.aw-toast-detail')?.textContent === 'Fixture write failure', 'Failed save did not restore the saved list and report the error')
+  flushSync(() => memory().click())
+  await tick()
+  assert(memory().getAttribute('aria-checked') === 'true', 'Failed save did not restore the memory switch')
   failSave = false
   stored.selectedModels = { deepseek: ['model-b'] }
   window.dispatchEvent(new Event('focus'))

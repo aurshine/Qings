@@ -37,11 +37,16 @@ async function main() {
     assert(!JSON.stringify(catalog).includes('fixture-key'), 'Catalog must not expose credentials')
     assert.deepEqual(api.readAISettings(root).selectedModels.deepseek, ['deepseek-flash'])
     assert.deepEqual(api.readAISettings(root).auxiliaryModels, [])
+    assert.equal(api.readAISettings(root).backgroundMemory, false)
+    api.saveAISettings(root, { ...api.readAISettings(root), backgroundMemory: true })
+    assert.throws(() => api.saveAISettings(root, { ...api.readAISettings(root), backgroundMemory: 'yes' }), /后台记忆开关无效/)
+    assert.equal(api.readAISettings(other).backgroundMemory, false)
     const auxiliaryModels = [
       { provider: 'deepseek', model: 'deepseek-flash' },
       { provider: 'custom', model: 'deepseek-flash' },
     ]
     api.saveAISettings(root, { ...api.readAISettings(root), auxiliaryModels })
+    assert.equal(api.readAISettings(root).backgroundMemory, true)
     assert.deepEqual(parse(fs.readFileSync(file, 'utf8')).settings.auxiliaryModels, auxiliaryModels)
     assert.deepEqual(api.readAISettings(other).auxiliaryModels, [], 'Auxiliary models must be scoped to the project')
     for (const [invalid, error] of [

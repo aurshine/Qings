@@ -8,6 +8,7 @@ export function readAISettings(root: string): AISettingsState {
   if (chatgpt?.selectedModels) selectedModels[CHATGPT_PROVIDER_ID] = chatgpt.selectedModels
   return {
     selectedModels,
+    backgroundMemory: settings?.backgroundMemory ?? false,
     auxiliaryModels: settings?.auxiliaryModels ?? [],
     defaultProvider: settings?.defaultProvider ?? 'openai',
     defaultModel: settings?.defaultModel ?? '',
@@ -32,6 +33,7 @@ export function saveAISettings(root: string, state: AISettingsState): void {
       defaultModel,
       defaultThinkingLevel: defaultThinkingLevel === undefined ? data.settings?.defaultThinkingLevel : defaultThinkingLevel,
       modelThinkingLevels,
+      backgroundMemory: state.backgroundMemory === undefined ? data.settings?.backgroundMemory : state.backgroundMemory,
       auxiliaryModels: state.auxiliaryModels === undefined ? data.settings?.auxiliaryModels : state.auxiliaryModels,
     }
     data.chatgpt = {

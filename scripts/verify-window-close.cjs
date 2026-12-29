@@ -48,7 +48,7 @@ try {
       },
     } }
     if (request === '../desktop/debug-log' || request === './debug-log') return { logInfo() {}, logWarn() {}, logError() {} }
-    if (request === '../llm/conversation') return { hasRunningChats: () => running }
+    if (request === '../llm/conversation') return { hasRunningChats: () => running, cancelAllBackgroundMemory: async () => events.push('cancel-memory') }
     if (request === 'react') return {
       useEffect: effect => { cleanup = effect() },
       useRef: current => ({ current }),
@@ -124,7 +124,7 @@ async function main() {
   window.close()
   await tick()
   assert.equal(prompts, 2, 'An idle window must close without a prompt')
-  assert.deepEqual(events, ['inputs', 'lock:true', 'chat', 'documents', 'config', 'complete', 'drain', 'lock:false'])
+  assert.deepEqual(events, ['inputs', 'lock:true', 'chat', 'documents', 'config', 'complete', 'cancel-memory', 'drain', 'lock:false'])
   assert.equal(window.isDestroyed(), true)
 
   running = true
@@ -177,7 +177,7 @@ async function main() {
   await tick()
   assert.equal(completeReason, 'update', 'Update intent must survive the save/close pipeline')
   assert.equal(updateWindow.isDestroyed(), false, 'Failed updater launch must keep saved workspace open')
-  assert.deepEqual(events, ['inputs', 'lock:true', 'chat', 'documents', 'config', 'complete', 'drain', 'apply', 'lock:false'])
+  assert.deepEqual(events, ['inputs', 'lock:true', 'chat', 'documents', 'config', 'complete', 'cancel-memory', 'drain', 'apply', 'lock:false'])
   updateFailure = false
   invoke(updateWindow, 'app:requestUpdate')
   await tick()

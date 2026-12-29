@@ -10,6 +10,7 @@ const { changeResources, configureProjectVfs, getProjectVfs, releaseProjectVfs, 
 const { readManuscript, refreshManuscript, saveManuscript, searchManuscripts } = require('../src/main/project/manuscript-service.ts')
 const { createTreeEntry, moveTreeEntry, projectTree, renameTreeEntry, reorderFiles } = require('../src/main/project/file-tree-service.ts')
 const { readMemoryForPrompt } = require('../src/main/project/memory-service.ts')
+const { openMemoryLearning } = require('../src/main/project/memory-learning.ts')
 const { setVfsSkillEnabled, listVfsSkills } = require('../src/main/project/skill-service.ts')
 const { beginTurnChanges, clearTurnChanges, getTurnChangeSummary, readTurnChangeFile } = require('../src/main/project/turn-change-store.ts')
 const { revertTurnChanges } = require('../src/main/project/revert-turn-changes.ts')
@@ -288,6 +289,63 @@ async function verifyWorkersDoNotHoldWrites() {
     await releaseWritingStatistics(root)
     await releaseProjectVfs(root)
   }
+}
+
+async function verifyMemoryLearning() {
+  const root = folder('memory-learning')
+  const brief = '/memory/memory.md'
+  const topic = '/memory/人物.md'
+  const nested = '/memory/old/关系.md'
+  const header = '---\r\ncustom: yes\r\n---\r\n'
+  const body = '# 人物\r\n- 旧偏好\r\n- 保留\r\n- 保留'
+  const controller = new AbortController()
+  const open = () => openMemoryLearning(root, controller.signal)
+  const update = (path, before, after) => ({ path, before, after, evidence: '我比较喜欢让人物自己作选择' })
+  const append = update(topic, '', '- 选择')
+  await readMemoryForPrompt(root)
+  await changeResources(root, [brief], async tx => {
+    await tx.edit(brief, header + body)
+    await tx.declare('/memory/old', 'directory')
+    await tx.declare(nested, 'file')
+    await tx.content(nested, '- 旧主题')
+  })
+  const first = await open()
+  assert.equal(first.brief, body)
+  assert.deepEqual(first.topics, [nested])
+  await reject(() => first.read('/fiction/story.md'), 'INVALID_PATH')
+  await reject(() => first.commit([update('/fiction/story.md', '', '写入')]), 'INVALID_PATH')
+  await reject(() => first.commit([update(nested, '', '未读')]), 'INVALID_PATH')
+  await reject(() => first.commit([update(brief, '- 保留', '重复行')]), 'MATCH_AMBIGUOUS')
+  await reject(() => first.commit([update(brief, '旧偏好', '非完整行')]), 'MATCH_NOT_FOUND')
+  await reject(() => first.commit([update(brief, '# 人物', '覆盖标题')]), 'INVALID_FORMAT')
+  await reject(() => first.commit([update(brief, '- 旧偏好', '')]), 'INVALID_FORMAT')
+  await reject(() => first.commit([update(brief, '', '多\n行')]), 'INVALID_FORMAT')
+  assert.equal(await first.read(nested), '- 旧主题')
+  const change = await first.commit([update(brief, '- 旧偏好', '- 新偏好'), append, append, update(nested, '', '- 增补')])
+  assert.deepEqual(change.resourceIds, [brief, topic, nested])
+  assert.equal(raw(root, 'vfs/memory/memory.md'), header + body.replace('旧偏好', '新偏好'))
+  assert.equal(raw(root, 'vfs/memory/人物.md'), '- 选择\n')
+  assert.equal(raw(root, 'vfs/memory/old/关系.md'), '- 旧主题\n- 增补\n')
+  const second = await open()
+  await second.read(topic)
+  assert.equal(await second.commit([append]), undefined)
+  const revise = update(topic, '- 选择', '- 修改')
+  const detached = '/memory/隐藏.md'
+  fs.writeFileSync(path.join(root, 'vfs/memory/隐藏.md'), '未声明的作者原稿')
+  await reject(() => second.commit([revise, update(detached, '', '覆盖')]), 'CONFLICT')
+  assert.equal(raw(root, 'vfs/memory/隐藏.md'), '未声明的作者原稿')
+  saveDocumentDraft(root, topic, { content: '草稿', baseline: '- 选择\n', digest: 'draft', editRevision: 1 })
+  await reject(() => second.commit([update('/memory/新建.md', '', '新建'), revise]), 'CONFLICT')
+  assert(!exists(root, 'vfs/memory/新建.md'))
+  saveDocumentDraft(root, topic, null)
+  await changeResources(root, [brief], tx => tx.content(brief, '作者修改了简报'))
+  await reject(() => second.commit([revise]), 'CONFLICT')
+  const third = await open()
+  await third.read(topic)
+  controller.abort()
+  await assert.rejects(third.commit([revise]), { name: 'AbortError' })
+  assert.equal(raw(root, 'vfs/memory/人物.md'), '- 选择\n')
+  await releaseProjectVfs(root)
 }
 
 async function verifyProject() {
@@ -782,6 +840,7 @@ async function main() {
   await verifyWorkspaceFolders()
   await verifyCacheCleanup()
   await verifyWorkersDoNotHoldWrites()
+  await verifyMemoryLearning()
   await verifyProject()
   await verifyRecovery()
   await verifyMovePublication()

@@ -5,6 +5,6 @@ export interface TokenUsageRecord {
   occurredAt: number
   provider: string
   model: string
-  source: 'chat' | 'title'
+  source: 'chat' | 'title' | 'memory'
   usage: UsageReport
 }

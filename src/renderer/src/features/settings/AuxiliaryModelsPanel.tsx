@@ -2,7 +2,7 @@ import { useId } from 'react'
 import { ChevronDown, ChevronUp, Trash2 } from 'lucide-react'
 import type { ProjectModelRef } from '../../../../shared/model-catalog'
 import { ModelSelect } from '../../components/ModelSelect'
-import { IconButton } from '../../components/ui/controls'
+import { IconButton, SettingsSwitch } from '../../components/ui/controls'
 import { getSelectableProjectModels, modelSelectionKey, useModelCatalog } from '../../modelProviders'
 import type { SectionProps } from './AppSettings'
 
@@ -29,6 +29,8 @@ export function AuxiliaryModelsPanel({ settings, onPatch, rootPath }: SectionPro
   }
 
   return <section className="aw-ai-group" aria-labelledby={titleId}>
+    <SettingsSwitch label="后台学习轻小说创作偏好" disabled={!rootPath} checked={settings.backgroundMemory === true}
+      onChange={backgroundMemory => onPatch({ backgroundMemory })} />
     <div className="aw-ai-group-heading">
       <h3 id={titleId}>调用顺序</h3>
       <ModelSelect value="" title="添加辅助模型" placeholder="添加模型" options={addOptions} onChange={add} disabled={!rootPath} compact add />

@@ -18,7 +18,7 @@ const usageSchema = Type.Object({
 })
 const recordFields = {
   id: Type.String({ minLength: 1 }), occurredAt: Type.Number(), model: Type.String(),
-  source: Type.Union([Type.Literal('chat'), Type.Literal('title')]),
+  source: Type.Union([Type.Literal('chat'), Type.Literal('title'), Type.Literal('memory')]),
   usage: Type.Object({ usage: usageSchema, stages: Type.Array(Type.Object({ stage: Type.String(), usage: usageSchema })) }),
 }
 const recordSchema = Type.Object({ ...recordFields, provider: Type.String({ pattern: '^[a-z0-9][a-z0-9._-]*$' }) })

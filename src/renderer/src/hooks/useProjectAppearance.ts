@@ -104,12 +104,17 @@ export function useProjectAppearance(rootPath: string | null) {
     if (patch.themeId !== undefined) queueProjectUIState(rootPath, { appearance: { themeId: patch.themeId } });
     const aiPatch = pickAISettings(patch);
     if (Object.keys(aiPatch).length) {
-      const { auxiliaryModels } = aiPatch;
-      void window.electronAPI.saveAISettings(rootPath, pickAISettings({ ...appSettings, ...aiPatch, auxiliaryModels })).then(() => {
+      const { auxiliaryModels, backgroundMemory } = aiPatch;
+      void window.electronAPI.saveAISettings(rootPath, pickAISettings({ ...appSettings, ...aiPatch, auxiliaryModels, backgroundMemory })).then(() => {
         if (activeRoot.current === rootPath && aiPatch.selectedModels !== undefined) window.dispatchEvent(new Event('qings:models-changed'));
       }).catch(async error => {
         if (activeRoot.current !== rootPath) return;
         showError('保存 AI 配置失败', error);
+        if (backgroundMemory !== undefined) {
+          setAppSettings(previous => previous.backgroundMemory === backgroundMemory
+            ? { ...previous, backgroundMemory: appSettings.backgroundMemory }
+            : previous);
+        }
         if (auxiliaryModels !== undefined) {
           const saved = await window.electronAPI.getAISettings(rootPath).catch(() => null);
           if (activeRoot.current === rootPath) setAppSettings(previous => previous.auxiliaryModels === auxiliaryModels

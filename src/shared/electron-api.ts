@@ -105,6 +105,7 @@ export interface ElectronAPI {
   onAiChatStreamEnd: (callback: (data: AiChatStreamEndData) => void) => () => void
   aiChatSteer: (params: ChatSteeringInput) => Promise<void>
   aiChatAbort: (requestId: string) => Promise<UsageReport | undefined>
+  onMemoryError: (callback: (data: { projectPath: string; message: string }) => void) => () => void
   onAiResourceChanged: (callback: (payload: ResourceChangedPayload) => void) => () => void
   listManagedSkills: (projectRef: ProjectRef) => Promise<ProjectResourceSnapshot<SkillManagerPayload>>
   updateBundledSkills: (projectRef: ProjectRef) => Promise<void>

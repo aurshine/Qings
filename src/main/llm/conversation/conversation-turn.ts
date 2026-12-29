@@ -3,6 +3,7 @@ import type { AiChatParams, ChatStreamChunk, UsageReport } from '../../../shared
 import type { ResourceChange } from '../../../shared/project-ref'
 import type { ProjectModelRef } from '../../../shared/model-catalog'
 import { getProjectName } from '../../project/project-ui-state-store'
+import { mainMemoryAccess } from './background-memory'
 import { readMemoryForPrompt } from '../../project/memory-service'
 import { resolveClientConfig } from '../models/model-resolver'
 import { buildRootPrompt } from '../prompt-composer'
@@ -33,7 +34,7 @@ export async function prepareConversationTurn(session: ConversationSession, opti
   const context: AiToolExecutionContext = {
     rootPath: root,
     onFilesCommitted,
-    memoryAccess: 'write',
+    memoryAccess: mainMemoryAccess(root, params),
     resourceAccess: { workspace: 'write', plot: 'write', skills: 'write' },
     sendResourceChanged: onResourceChange,
   }

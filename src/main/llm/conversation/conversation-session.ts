@@ -21,6 +21,7 @@ import { redactDiagnostic } from '../../../shared/diagnostic-text'
 import type { ProjectModel } from '../models/model-resolver'
 import type { ProjectModelRef } from '../../../shared/model-catalog'
 import { prepareSteeringMessage, runPiSession } from '../runtime/pi-agent-runtime'
+import { memoryContext } from './background-memory'
 
 const owners = new Map<string, ConversationSession>()
 
@@ -232,10 +233,14 @@ export class ConversationSession {
     return { assistant: assistant && assistantForDisplay(assistant), toolCallsExecuted: result.toolCallsExecuted }
   }
 
-  finish(status: AgentRunStatus, failureMessage?: string): void {
+  memoryMessages(requestId: string) {
+    return memoryContext(this.root, this.manager, requestId)
+  }
+
+  finish(status: AgentRunStatus, failureMessage?: string, allowMemory = false): void {
     try {
       if (this.requestId && status === 'failed' && failureMessage) this.manager.appendCustomEntry('qings.business_error', { requestId: this.requestId, message: redactDiagnostic(failureMessage) })
-      if (this.requestId) this.manager.appendCustomEntry('qings.run', { requestId: this.requestId, status })
+      if (this.requestId) this.manager.appendCustomEntry('qings.run', { requestId: this.requestId, status, ...(allowMemory ? { memoryContext: true } : {}) })
     } finally {
       this.requestId = undefined
       this.imageLabels = undefined

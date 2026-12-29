@@ -3,7 +3,7 @@ import { revertTurnChanges } from '../project/revert-turn-changes'
 import type { AiChatParams, ChatSteeringInput } from '../../shared/ai-contracts'
 import type { TurnChangeRevertResult } from '../../shared/turn-changes'
 import { handleTrustedIpc } from '../desktop/window'
-import { abortChat, chat, generateChatTitle, steerChat } from '../llm/conversation'
+import { type MemoryCallbacks, abortChat, chat, generateChatTitle, steerChat } from '../llm/conversation'
 import { requireOpenedProjectPath, publishProjectResourceChanged } from '../desktop/project-context'
 import { recordTokenUsage } from '../project/token-usage-store'
 import { randomUUID } from 'crypto'
@@ -15,6 +15,18 @@ function safelyRecordUsage(root: string, record: Parameters<typeof recordTokenUs
     logInfo('agent.usage.saved', { id: record.id, source: record.source, model: record.model, totalTokens: record.usage.usage.totalTokens })
   }
   catch (error) { logError('agent.usage.save', error, { id: record.id, source: record.source }) }
+}
+
+export function memoryCallbacks(root: string, projectPath: string, sender: Electron.WebContents): MemoryCallbacks {
+  return {
+    onUsage: (usage, model) => safelyRecordUsage(root, {
+      id: 'memory:' + randomUUID(), occurredAt: Date.now(), ...model, source: 'memory', usage,
+    }),
+    onError: message => {
+      if (!sender.isDestroyed()) sender.send('ai:memory-error', { projectPath, message })
+    },
+    onResourceChange: change => publishProjectResourceChanged(sender, projectPath, change, 'agent'),
+  }
 }
 
 export function registerChatHandlers(): void {
@@ -37,7 +49,7 @@ export function registerChatHandlers(): void {
     const projectRoot = requireOpenedProjectPath(params.projectPath)
     return withProjectLogContext(projectRoot, () => chat(projectRoot, params, (channel, payload) => {
       if (channel === 'ai:resource-changed' && 'scope' in payload) {
-        publishProjectResourceChanged(event.sender, params.projectPath, payload)
+        publishProjectResourceChanged(event.sender, params.projectPath, payload, 'agent')
         return
       }
       if (!event.sender.isDestroyed()) event.sender.send(channel, payload)
@@ -45,7 +57,7 @@ export function registerChatHandlers(): void {
       const id = model.provider === params.provider && model.model === params.model
         ? `chat:${requestId}` : `chat-model:${JSON.stringify([requestId, model.provider, model.model])}`
       safelyRecordUsage(projectRoot, { id, occurredAt: Date.now(), ...model, source: 'chat', usage })
-    }))
+    }, memoryCallbacks(projectRoot, params.projectPath, event.sender)))
   })
   handleTrustedIpc('ai:chat:steer', (_event, params: ChatSteeringInput) =>
     steerChat(requireOpenedProjectPath(params.projectPath), params))

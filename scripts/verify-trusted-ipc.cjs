@@ -99,7 +99,7 @@ for (const removed of ['aiTestConnection', 'hasApiKey', 'listMemory', 'readCreat
 }
 for (const [method, channel] of [
   ['onCloseRequested', 'app:closeRequested'], ['onAiChatStreamChunk', 'ai:chat-stream:chunk'],
-  ['onAiChatStreamEnd', 'ai:chat-stream:end'], ['onAiResourceChanged', 'ai:resource-changed'],
+  ['onAiChatStreamEnd', 'ai:chat-stream:end'], ['onMemoryError', 'ai:memory-error'], ['onAiResourceChanged', 'ai:resource-changed'],
   ['onAppUpdateState', 'app:updateStateChanged'],
 ]) {
   const first = [], second = [], payload = { requestId: 'fixture' }

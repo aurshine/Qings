@@ -51,6 +51,7 @@ function validateSettings(settings: unknown): void {
   const levels = settings.modelThinkingLevels
   if (levels !== undefined && (!isMapping(levels) || Object.entries(levels).some(([key, level]) =>
     key.indexOf('/') <= 0 || !REASONING_EFFORTS.some(effort => effort === level)))) throw new Error('模型思考强度无效')
+  if (settings.backgroundMemory !== undefined && typeof settings.backgroundMemory !== 'boolean') throw new Error('后台记忆开关无效')
   validateAuxiliaryModels(settings.auxiliaryModels)
 }
 

@@ -1,7 +1,7 @@
 import { logError } from '../desktop/debug-log'
 import { drainProjectResources } from '../project/project-lifecycle'
 import { completeWindowClose, handleTrustedIpc, markWindowThemeReady } from '../desktop/window'
-import { hasRunningChats } from '../llm/conversation'
+import { cancelAllBackgroundMemory, hasRunningChats } from '../llm/conversation'
 import { appUpdate } from '../desktop/app-update'
 
 export function registerAppHandlers(): void {
@@ -14,6 +14,7 @@ export function registerAppHandlers(): void {
   })
   handleTrustedIpc('app:completeClose', async (event, reason?: unknown) => {
     if (reason !== undefined && reason !== 'update') throw new Error('关闭请求无效')
+    await cancelAllBackgroundMemory()
     await drainProjectResources()
     if (reason === 'update') {
       if (hasRunningChats()) throw new Error('AI 任务仍在结束，请稍后更新')

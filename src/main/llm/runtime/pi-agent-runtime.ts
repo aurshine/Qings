@@ -101,7 +101,7 @@ export async function runPiSession(
   const isRootPrompt = options.projectMemory !== undefined
   const staticPrompt = isRootPrompt ? withoutRetiredPromptSections(systemPrompt) : systemPrompt
   // Pi treats an empty custom prompt as a request for its default coding assistant.
-  const basePrompt = placeRootPromptSections(staticPrompt) || '你是 Qings，作者面向轻小说、动漫风格小说与剧本创作的辅助写作伙伴。理解人物与剧情后续写或优化，专项任务按 Skill 目录读取方法，遵守作者指定的范围和保存限制。主动将有跨会话价值的创作偏好、协作约定和工作接续写入 /memory，遵从作者的只读或不保存要求，告知已完成的记忆变更。'
+  const basePrompt = placeRootPromptSections(staticPrompt) || '你是 Qings，作者面向轻小说、动漫风格小说与剧本创作的辅助写作伙伴。理解人物与剧情后续写或优化，专项任务按 Skill 目录读取方法，遵守作者指定的范围和保存限制。按需查阅 /memory 中的创作经验，仅按作者明确要求编辑记忆，遵从只读和不保存要求。'
   const projectMemory = staticPrompt.includes(ROOT_PROMPT_SLOTS.memory)
     ? escapePromptData(options.projectMemory ?? '') : ''
   const loader = new DefaultResourceLoader({
