@@ -4,7 +4,7 @@ import { parseDocument, stringify } from 'yaml'
 import { resolveProjectPath } from './project-path-guard'
 import { writeTextFileAtomicSync } from '../desktop/atomic-write'
 import { CHATGPT_PROVIDER_ID } from '../../shared/chatgpt'
-import type { AISettingsState } from '../../shared/ai-settings'
+import { AUXILIARY_TASKS, MEMORY_MAX, MEMORY_PRESETS, type AISettingsState } from '../../shared/ai-settings'
 import type { ProviderConfiguration } from '../../shared/model-configuration'
 import { REASONING_EFFORTS } from '../../shared/model-catalog'
 
@@ -35,8 +35,9 @@ function validateAuxiliaryModels(value: unknown): void {
   if (!Array.isArray(value)) throw new Error('辅助模型必须是列表')
   const references = new Set<string>()
   for (const entry of value) {
-    if (!isMapping(entry) || Object.keys(entry).length !== 2 || typeof entry.provider !== 'string' || !entry.provider.trim()
+    if (!isMapping(entry) || Object.keys(entry).some(key => !['provider', 'model', 'effort'].includes(key)) || typeof entry.provider !== 'string' || !entry.provider.trim()
       || typeof entry.model !== 'string' || !entry.model.trim()) throw new Error('辅助模型必须包含服务商和模型 ID')
+    if (entry.effort !== undefined && entry.effort !== 'auto' && !REASONING_EFFORTS.some(level => level === entry.effort)) throw new Error('辅助模型思考强度无效')
     const key = JSON.stringify([entry.provider, entry.model])
     if (references.has(key)) throw new Error('辅助模型不能重复')
     references.add(key)
@@ -53,6 +54,24 @@ function validateSettings(settings: unknown): void {
     key.indexOf('/') <= 0 || !REASONING_EFFORTS.some(effort => effort === level)))) throw new Error('模型思考强度无效')
   if (settings.backgroundMemory !== undefined && typeof settings.backgroundMemory !== 'boolean') throw new Error('后台记忆开关无效')
   validateAuxiliaryModels(settings.auxiliaryModels)
+  if (settings.auxiliaryTasks !== undefined) {
+    if (!isMapping(settings.auxiliaryTasks)) throw new Error('辅助任务配置无效')
+    for (const [task, config] of Object.entries(settings.auxiliaryTasks)) {
+      if (!AUXILIARY_TASKS.some(name => name === task) || !isMapping(config) || Object.keys(config).length !== 2
+        || typeof config.independent !== 'boolean' || !Array.isArray(config.models)) throw new Error('辅助任务配置无效')
+      validateAuxiliaryModels(config.models)
+    }
+  }
+  const schedule = settings.memorySchedule
+  if (schedule !== undefined) {
+    if (!isMapping(schedule) || Object.keys(schedule).length !== 3 || typeof schedule.onSessionChange !== 'boolean'
+      || typeof schedule.frequency !== 'string' || !(schedule.frequency === 'custom' || Object.hasOwn(MEMORY_PRESETS, schedule.frequency))
+      || !isMapping(schedule.custom) || Object.keys(schedule.custom).length !== 3) throw new Error('学习频率无效')
+    for (const [key, max] of Object.entries(MEMORY_MAX)) {
+      const value = schedule.custom[key]
+      if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > max) throw new Error('自定义学习频率无效')
+    }
+  }
 }
 
 function validateChatGPT(value: unknown): void {

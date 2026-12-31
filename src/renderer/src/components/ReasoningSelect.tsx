@@ -1,6 +1,6 @@
 import React from 'react'
-import { DropdownSelect } from '../../components/ui/DropdownSelect'
-import { REASONING_EFFORT_LABELS, type ReasoningSetting } from '../../constants'
+import { DropdownSelect } from './ui/DropdownSelect'
+import { REASONING_EFFORT_LABELS, type ReasoningSetting } from '../constants'
 
 export const ReasoningSelect: React.FC<{
   compact?: boolean; disabled?: boolean; shortLabel?: boolean;

@@ -4,14 +4,15 @@ import { readAISettings } from '../../project/ai-settings-store'
 import { validateModelUrl } from '../../project/model-config-store'
 import { createProjectModelRuntime, getProjectModelCapabilities } from './project-model-runtime'
 import { AIError, AIErrorType } from '../ai-error'
+import type { ReasoningSetting } from '../../../shared/model-catalog'
 import type { AiChatParams } from '../../../shared/ai-contracts'
 import { CHATGPT_PROVIDER_ID } from '../../../shared/chatgpt'
-import { getModelReasoningSetting } from '../../../shared/ai-settings'
+import { auxiliaryEffort, getModelReasoningSetting } from '../../../shared/ai-settings'
 import { chatGPTStreamIntent } from './chatgpt-provider'
 import { createPromptTokenCounter } from './prompt-token-counter'
 
 /** Trusted boundary: renderer supplies identity only; Pi owns models and transport. */
-export async function resolveClientConfig(root: string | null, params: Pick<AiChatParams, 'provider' | 'model' | 'reasoning_effort' | 'timeout' | 'max_tokens'>) {
+export async function resolveClientConfig(root: string | null, params: Pick<AiChatParams, 'provider' | 'model' | 'reasoning_effort' | 'timeout' | 'max_tokens'>, requestedEffort?: ReasoningSetting) {
   if (!root) throw new AIError(AIErrorType.INVALID_REQUEST, '请先打开项目')
   const { runtime, providers } = await createProjectModelRuntime(root)
   const model = runtime.getModel(params.provider, params.model)
@@ -25,7 +26,9 @@ export async function resolveClientConfig(root: string | null, params: Pick<AiCh
     countPromptTokens = createPromptTokenCounter(model, key)
   }
   const { thinkingLevels: supportedLevels } = getProjectModelCapabilities(model, providers[model.provider])
-  const setting = params.reasoning_effort ?? getModelReasoningSetting(readAISettings(root), model.provider, model.id, supportedLevels)
+  const setting = requestedEffort === undefined
+    ? params.reasoning_effort ?? getModelReasoningSetting(readAISettings(root), model.provider, model.id, supportedLevels)
+    : auxiliaryEffort(requestedEffort, supportedLevels)
   const reasoning = setting === 'auto' ? undefined : setting
   if (reasoning && !supportedLevels.includes(reasoning)) throw new AIError(AIErrorType.INVALID_REQUEST, '此模型不支持选择的思考强度')
   // Pi's Google adapters reject custom fetch implementations.

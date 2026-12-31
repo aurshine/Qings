@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
-import { Bot, ChevronLeft, ChevronRight, Layers, Server, SlidersHorizontal, Trash2 } from 'lucide-react'
+import { Brain, Bot, ChevronLeft, ChevronRight, Layers, Server, SlidersHorizontal, Trash2 } from 'lucide-react'
 import type { SectionProps } from './AppSettings'
 import { Button, Input, SegmentedControl, Select } from '../../components/ui/controls'
 import { DropdownSelect } from '../../components/ui/DropdownSelect'
@@ -10,6 +10,7 @@ import { GUI_MODEL_APIS, type ProviderView } from '../../../../shared/model-cata
 import type { ProviderConfiguration } from '../../../../shared/model-configuration'
 import { CHATGPT_PROVIDER_ID } from '../../../../shared/chatgpt'
 import { ChatGPTAccountPanel } from './ChatGPTAccountPanel'
+import { MemoryPanel } from './MemoryPanel'
 import { AuxiliaryModelsPanel } from './AuxiliaryModelsPanel'
 import { ProviderKeyPanel } from './ProviderKeyPanel'
 import { ProviderModelsPanel } from './ProviderModelsPanel'
@@ -20,6 +21,7 @@ const configWrites = new Map<string, Promise<boolean>>()
 const AI_TABS = [
   { value: 'services', label: '模型服务', icon: <Server size={16} aria-hidden="true" /> },
   { value: 'auxiliary', label: '辅助模型', icon: <Layers size={16} aria-hidden="true" /> },
+  { value: 'memory', label: '自主记忆', icon: <Brain size={16} aria-hidden="true" /> },
 ] as const
 interface ServiceRoute { id: string; detailOpen: boolean }
 
@@ -32,6 +34,7 @@ function ProjectAISettings({ settings, onPatch, rootPath }: SectionProps) {
   const servicesId = useId()
   const detailTitleId = useId()
   const [tab, setTab] = useState<typeof AI_TABS[number]['value']>('services')
+  const [openMemoryTask, setOpenMemoryTask] = useState(false)
   const [serviceRoute, setServiceRoute] = useState<ServiceRoute | null>(null)
   const [detailRevision, setDetailRevision] = useState(0)
   const [deleting, setDeleting] = useState(false)
@@ -122,9 +125,10 @@ function ProjectAISettings({ settings, onPatch, rootPath }: SectionProps) {
   return <div className="aw-settings-page aw-ai-settings-page">
     <header className="aw-page-heading"><h2>AI 设置</h2></header>
     {rootPath && <>
-      <div className="aw-ai-tabs"><SegmentedControl label="AI 设置分类" value={tab} options={[...AI_TABS]} onChange={setTab} /></div>
-      {tab === 'auxiliary' ? <div className="aw-ai-auxiliary-page">
-        <AuxiliaryModelsPanel settings={settings} onPatch={onPatch} rootPath={rootPath} />
+      <div className="aw-ai-tabs"><SegmentedControl label="AI 设置分类" value={tab} options={[...AI_TABS]} onChange={value => { setOpenMemoryTask(false); setTab(value) }} /></div>
+      {tab === 'memory' ? <MemoryPanel settings={settings} onPatch={onPatch} rootPath={rootPath}
+        onModels={() => { setOpenMemoryTask(true); setTab('auxiliary') }} /> : tab === 'auxiliary' ? <div className="aw-ai-auxiliary-page">
+        <AuxiliaryModelsPanel initialTask={openMemoryTask ? 'memory' : undefined} settings={settings} onPatch={onPatch} rootPath={rootPath} />
       </div> : <div className="aw-ai-workspace" data-detail-open={detailOpen}>
         <nav className="aw-ai-service-directory" aria-labelledby={servicesId}>
           <div className="aw-ai-group-heading aw-ai-directory-heading">

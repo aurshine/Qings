@@ -8,6 +8,8 @@ const { loadPiFixture } = require('./pi-verification-fixture.cjs')
 async function main() {
   process.env.PI_OFFLINE = '1'
   const runtime = await loadPiFixture(`
+    export { initPromptLoader } from './src/main/llm/prompt-loader'
+    export { generateChatTitle } from './src/main/llm/conversation/model-requests'
     export { createMemoryExtractor } from './src/main/llm/memory/extractor'
     export { updateModelConfig } from './src/main/project/model-config-store'
     export { saveAISettings } from './src/main/project/ai-settings-store'
@@ -21,8 +23,8 @@ async function main() {
     let body = ''
     request.setEncoding('utf8')
     for await (const part of request) body += part
-    const { model, messages } = JSON.parse(body)
-    captures.push({ model, messages })
+    const { model, messages, reasoning_effort } = JSON.parse(body)
+    captures.push({ model, messages, reasoning_effort })
     if (model === 'unavailable') {
       response.writeHead(403, { 'content-type': 'application/json' })
       response.end(JSON.stringify({ error: { message: 'Unavailable' } }))
@@ -46,9 +48,21 @@ async function main() {
     const ids = ['unavailable', 'observer', 'main']
     const baseUrl = 'http://127.0.0.1:' + server.address().port + '/v1'
     assert(runtime.setApiKey(provider, 'fixture', root, baseUrl).ok)
-    await runtime.updateModelConfig(root, provider, { api: 'openai-completions', baseUrl, models: ids.map(id => ({ id })) })
+    await runtime.updateModelConfig(root, provider, { api: 'openai-completions', baseUrl, models: ids.map(id => ({ id, thinkingLevelMap: { low: 'low', high: 'high', off: 'off' } })) })
     runtime.saveAISettings(root, { defaultProvider: provider, defaultModel: 'main', selectedModels: { [provider]: ids },
-      auxiliaryModels: ids.slice(0, 2).map(model => ({ provider, model })) })
+      auxiliaryModels: [{ provider, model: 'main' }],
+      auxiliaryTasks: {
+        memory: { independent: true, models: ids.slice(0, 2).map(model => ({ provider, model, effort: 'high' })) },
+        title: { independent: true, models: [{ provider, model: 'observer', effort: 'low' }] },
+      } })
+    runtime.initPromptLoader(path.resolve(__dirname, '..'))
+    const previous = output
+    output = '人物偏好'
+    assert.equal((await runtime.generateChatTitle(root, { provider, model: 'main', userPrompt: '生成标题' })).success, true)
+    const title = captures.pop()
+    assert.equal(title.model, 'observer')
+    assert.equal(title.reasoning_effort, 'low')
+    output = previous
     const extract = runtime.createMemoryExtractor(root, { provider, model: 'main' }, controller.signal,
       (report, model) => accounting.push({ report, model }))
     const run = () => extract('请输出人物偏好', [
@@ -57,6 +71,7 @@ async function main() {
     ], { brief: '项目专用简报' })
     assert.deepEqual(await run(), plan)
     assert.deepEqual(captures.map(c => c.model), ['unavailable', 'observer'])
+    assert.equal(captures.at(-1).reasoning_effort, 'high')
     const { messages } = captures.at(-1)
     assert.match(messages[0].content, /请输出人物偏好/)
     assert.doesNotMatch(messages[0].content, /项目专用简报|前一轮成稿/)

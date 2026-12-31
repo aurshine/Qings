@@ -26,7 +26,7 @@
 | 项目缓存清理 | `verify:vfs`、`verify:project-identity`、`verify:app-update-ui`。覆盖未声明文件和子树、损坏或缺失的声明、链接边界、仍被引用的快照、项目授权和确认反馈。 |
 | 文件侧栏、文件树、文稿、名称和分区正文搜索、统计 | `verify:vfs`、`verify:vfs-ui`。检查搜索和统计线程暂停时的并发保存、保存前后的统计快照、外部改稿刷新与草稿保留、跨目录插入和分区根目录拖放、排序失败时的移动回滚、单次排序的刷新次数、统计失败时的目录更新与恢复、树内过滤、折叠及滚动恢复和命中定位。 |
 | 幕后企划、可编辑文件夹、右栏企划编辑 | `verify:vfs`、`verify:vfs-ui`、`verify:display-performance`、`verify:document-sessions` |
-| 项目记忆 | `verify:background-memory` 验证主会话不依赖关键词即可写入记忆、手动写入取消后台学习、合批、会话切换、恢复、成稿上下文和取消，`verify:memory-extractor` 验证 Mastra 与模型路由，`verify:light-novel-memory` 验证暂存、转正、遗忘、角色声线范围、证据校验、专题读取与更正。另跑 `verify:vfs`、`verify:vfs-ui`、`verify:pi-conversation`、`verify:memory-evaluation`，真实模型评测用 `evaluate:memory` |
+| 项目记忆 | `verify:background-memory` 验证主会话不依赖关键词即可写入记忆、手动写入取消后台学习、合批、自定义触发、手动学习、会话切换、恢复、成稿上下文和取消，`verify:memory-extractor` 验证 Mastra、标题与记忆的任务路由及实际思考参数，`verify:light-novel-memory` 验证暂存、转正、遗忘、角色声线范围、证据校验、专题读取与更正。另跑 `verify:vfs`、`verify:vfs-ui`、`verify:pi-conversation`、`verify:memory-evaluation`，真实模型评测用 `evaluate:memory` |
 | Skill 管理、内置刷新、阅读、发现 | `verify:skills`、`verify:pi-skills`、`verify:vfs-ui` |
 | 小说风格分析与风格档案 | `verify:skills`，真实模型评测用 `evaluate:skill-routing` |
 | 正文批注的右键创建、右栏输入与取消、切换页签保留草稿、行内定位、重载恢复、外部修改、失联保留、批量删除与取消、多条交接与发送快照 | `verify:vfs-ui`、`verify:chat-mention-ui`、`verify:document-sessions` |
@@ -43,7 +43,7 @@
 | 模型设置、辅助模型、ChatGPT、传输、缓存、用量、凭据 | `verify:llm-config`、`verify:model-catalog`、`verify:chatgpt`、`verify:pi-reasoning`、`verify:model-transports`、`verify:token-usage`、`verify:model-management-ui`、`verify:chat-usage-ui`、`verify:pi-caching`、`verify:api-keys`。传输检查通过回环服务覆盖自定义容量、输出上限、压缩阈值和思考请求。聊天用量检查覆盖切换模型后的窗口和档位菜单。`verify:chatgpt` 检查大图传输体积、分辨率及透明度保护、模型列表刷新退避、授权暂停、订阅窗口优先级及目录与运行时的窗口值，`verify:ui-system` 与 `verify:model-management-ui` 区分后台静默失败和手动刷新通知。 |
 | 聊天上下文与提示词计数 | `verify:context-counting`、`verify:pi-sessions`、`verify:chat-usage-ui`。计数检查通过回环服务验证 OpenAI、Anthropic 和 Gemini 请求、缓存输入、提示变更、分支重开和失败回退。 |
 | 辅助模型路由、标题生成、委派、用量归属、共享限流与退避 | `verify:pi-model-requests`、`verify:model-transports`、`verify:pi-subagents`、`verify:pi-conversation`、`verify:token-usage` |
-| AI 设置页签、服务商工作区、模型表单 | `verify:model-management-ui`、`verify:ui-system`。覆盖宽窄布局、模型搜索、表单回填、保存失败后保留输入、思考档位的显式启用与关闭、下拉框键盘操作，以及账号和密钥操作。 |
+| AI 设置页签、服务商工作区、模型表单 | `verify:model-management-ui`、`verify:ui-system`。覆盖任务独立列表、思考强度、学习频率与立即学习、宽窄布局、模型搜索、表单回填、保存失败后保留输入、思考档位的显式启用与关闭、下拉框键盘操作，以及账号和密钥操作。 |
 | 提示装配、工具目录、子 Agent | `verify:system-messages`、`verify:pi-conversation`、`verify:pi-schemas`、`verify:tool-descriptions`、`verify:pi-subagents`。子任务验证使用本地回环服务核对请求、工具授权、模型回退、报告归属、全部失败、用量和停止。检查主会话请求可用 `export:system-prompt`，评估 Skill 选用可用 `evaluate:skill-routing`。 |
 | Agent 资源读取与搜索 | `verify:vfs` 覆盖目录路径的末尾斜杠、目录正文、虚拟地址、分页和授权范围。工具说明和回执使用 `verify:tool-descriptions`、`verify:tool-result-projections`。 |
 | 工具结果、停止边界、本轮文件差异及撤回 | `verify:tool-lifecycle`、`verify:tool-runtime-boundary`、`verify:tool-result-projections`、`verify:pi-subagents`、`verify:tool-output-ui`、`verify:manuscript-diff-ui`、`verify:vfs`。对照检查覆盖每轮一个版本、初始稿与新建文件、跨轮默认选择、两轮间另有编辑、快速切稿、两栏选择当前稿、宽窄布局、切换文件复用摘要、差异导航、中文段内增删替换、过期差异、冲突保护，以及侧栏和全屏聊天中的编辑与撤销。撤回检查涵盖确认、冲突反馈、目录声明、未保存草稿、批量提交失败和状态持久化。 |

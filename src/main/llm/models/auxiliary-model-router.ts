@@ -3,6 +3,7 @@ import { retryDelayMs } from '@earendil-works/pi-ai'
 import { modelRetryPolicy } from './model-retry'
 import { logError } from '../../desktop/debug-log'
 import { readAISettings } from '../../project/ai-settings-store'
+import { auxiliaryList, type AuxiliaryTask } from '../../../shared/ai-settings'
 import type { ProjectModelRef } from '../../../shared/model-catalog'
 import { AIError, AIErrorType, classifyError } from '../ai-error'
 import { resolveClientConfig, type ProjectModel } from './model-resolver'
@@ -12,10 +13,10 @@ const AUXILIARY_RETRIES = 1
 type ModelOptions = Pick<Parameters<typeof resolveClientConfig>[1], 'timeout' | 'max_tokens'>
 
 /** One route per task. Pass one model request to run so a retry cannot replay tool or storage operations. */
-export function createAuxiliaryModelRouter(root: string | null, fallback: ProjectModelRef, options: ModelOptions = {}, boundFallback?: ProjectModel) {
+export function createAuxiliaryModelRouter(root: string | null, task: AuxiliaryTask, fallback: ProjectModelRef, options: ModelOptions = {}, boundFallback?: ProjectModel) {
   const settings = root ? readAISettings(root) : undefined
   const selected = settings?.selectedModels ?? {}
-  const candidates = (settings?.auxiliaryModels ?? []).filter(({ provider, model }) => Object.hasOwn(selected, provider) && selected[provider].includes(model))
+  const candidates = auxiliaryList(settings ?? {}, task).filter(({ provider, model }) => Object.hasOwn(selected, provider) && selected[provider].includes(model))
   const route = [...candidates, fallback]
   let index = 0
   let current: ProjectModel | undefined
@@ -26,7 +27,10 @@ export function createAuxiliaryModelRouter(root: string | null, fallback: Projec
       if (current) return current
       const ref = route[index]
       try {
-        current = index === candidates.length && boundFallback ? boundFallback : await resolveClientConfig(root, { ...ref, ...options })
+        const isFallback = index === candidates.length
+        const effort = isFallback ? (task === 'title' ? 'auto' : undefined) : candidates[index].effort ?? 'auto'
+        current = isFallback && boundFallback ? boundFallback
+          : await resolveClientConfig(root, { provider: ref.provider, model: ref.model, ...options }, effort)
         signal?.throwIfAborted()
         return current
       } catch (error) {

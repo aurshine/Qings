@@ -15,6 +15,7 @@ const note = Type.Object({
 })
 export const MAX_NOTES = 12
 const schema = Type.Object({
+  stats: Type.Optional(Type.Object({ lastLearned: Type.Number(), count: Type.Integer({ minimum: 1 }) })),
   pending: Type.Array(turn), notes: Type.Array(note, { maxItems: MAX_NOTES }),
 })
 export type WorkingNote = Static<typeof note>
@@ -36,7 +37,7 @@ export function readMemoryWork(root: string): MemoryWork {
 
 export function saveMemoryWork(root: string, work: MemoryWork) {
   const file = filename(root)
-  if (!work.notes.length && !work.pending.length) {
+  if (!work.stats && !work.notes.length && !work.pending.length) {
     fs.rmSync(file, { force: true })
     return
   }

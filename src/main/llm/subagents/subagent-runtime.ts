@@ -34,7 +34,7 @@ export async function runSubagent({ root, model: parent, tools, onUsage }: Subag
   }
 
   try {
-    const route = createAuxiliaryModelRouter(root, { provider: parent.model.provider, model: parent.model.id }, {}, parent)
+    const route = createAuxiliaryModelRouter(root, 'subagent', { provider: parent.model.provider, model: parent.model.id }, {}, parent)
     const initial = await route.resolve(signal)
     // Agent uses the supplied task and tool declarations without the coding assistant's default prompt.
     const agent = new Agent({

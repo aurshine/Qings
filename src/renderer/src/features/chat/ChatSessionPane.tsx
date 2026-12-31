@@ -1,6 +1,6 @@
 import { prepareChatTurnContext } from './chat-turn-context';
 import { useChatPosition } from './useChatPosition';
-import { ReasoningSelect } from './ReasoningSelect';
+import { ReasoningSelect } from '../../components/ReasoningSelect';
 import { getModelReasoningSetting, withModelReasoningSetting } from '../../../../shared/ai-settings';
 import { Button, IconButton } from '../../components/ui/controls'
 import './chat-workspace.css'

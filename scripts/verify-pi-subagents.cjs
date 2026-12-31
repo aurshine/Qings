@@ -100,11 +100,12 @@ async function main() {
     const baseUrl = `http://127.0.0.1:${server.address().port}/v1`
     const selectedModels = { 'main-fixture': ['main'], 'aux-fixture': ['first', 'second'] }
     for (const [provider, ids] of Object.entries(selectedModels)) {
-      await runtime.updateModelConfig(root, provider, { api: 'openai-completions', baseUrl, models: ids.map(id => ({ id })) })
+      await runtime.updateModelConfig(root, provider, { api: 'openai-completions', baseUrl, models: ids.map(id => id === 'main' ? { id } : { id, thinkingLevelMap: { low: 'low', high: 'high' } }) })
       assert.equal(runtime.setApiKey(provider, 'fixture-key', root, baseUrl).ok, true)
     }
     runtime.saveAISettings(root, { defaultProvider: 'main-fixture', defaultModel: 'main', selectedModels,
-      auxiliaryModels: ['first', 'second'].map(model => ({ provider: 'aux-fixture', model })) })
+      auxiliaryTasks: { subagent: { independent: true, models: ['first', 'second'].map(model =>
+        ({ provider: 'aux-fixture', model, effort: model === 'first' ? 'low' : 'high' })) } } })
     const pool = await runtime.getProjectVfs(root)
     await pool.transaction('/fiction', async tx => {
       await tx.declare(chapterPath, 'file')
@@ -138,6 +139,8 @@ async function main() {
     assert.equal((await success.ended).status, 'completed')
     assert.deepEqual(calls.map(call => call.body.model), ['main', 'first', 'first', 'first', 'second', 'main'])
     assertTaskOnly(calls[1].body, 'success')
+    assert.equal(calls[1].body.reasoning_effort, 'low')
+    assert.equal(calls[4].body.reasoning_effort, 'high')
     const declaration = calls[0].body.tools.find(tool => tool.function.name === 'subagent').function
     assert.deepEqual(Object.keys(declaration.parameters.properties), ['task'])
     assert.throws(() => validateToolArguments(declaration, { id: 'legacy', name: 'subagent', arguments: { agent: 'old-role', task: '核查' } }))

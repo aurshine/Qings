@@ -35,7 +35,7 @@ function isLocalCompletionModel(model: Model<Api>): boolean {
   return hostname === 'localhost' || hostname === '[::1]' || /^127(?:\.\d{1,3}){3}$/.test(hostname)
 }
 
-function titlePayload(payload: unknown, model: Model<Api>): unknown {
+function titlePayload(payload: unknown, model: Model<Api>, disableLocalThinking: boolean): unknown {
   if (model.api !== 'openai-completions' || !payload || typeof payload !== 'object') return payload
   const body = { ...payload } as Record<string, unknown>
   // Enforce the task budget after Pi has merged model sampling defaults.
@@ -45,7 +45,7 @@ function titlePayload(payload: unknown, model: Model<Api>): unknown {
   body[limitField] = CHAT_TITLE_MAX_OUTPUT_TOKENS
   // LocalAI, Ollama and llama.cpp accept this explicit per-request off switch.
   // Omitting reasoning is not equivalent: unregistered custom models default to false in Pi.
-  if (isLocalCompletionModel(model)) body.reasoning_effort = 'none'
+  if (disableLocalThinking && isLocalCompletionModel(model)) body.reasoning_effort = 'none'
   return body
 }
 
@@ -70,14 +70,17 @@ export async function generateChatTitle(rootPath: string | null, params: Project
         .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
       const titlePrompt = await getPromptLoader().resolvePrompt('chat-title', { userPrompt: message })
       controller.signal.throwIfAborted()
-      const router = createAuxiliaryModelRouter(rootPath, params, { timeout, max_tokens: CHAT_TITLE_MAX_OUTPUT_TOKENS })
+      const router = createAuxiliaryModelRouter(rootPath, 'title', params, { timeout, max_tokens: CHAT_TITLE_MAX_OUTPUT_TOKENS })
       return router.run(async (config, signal, timeoutMs) => {
         const levels = getSupportedThinkingLevels(config.model)
+        const effort = config.reasoningEffort
+        const automatic = levels.includes('off') ? undefined : levels.includes('minimal') ? 'minimal' : levels.includes('low') ? 'low' : undefined
         const response = await config.runtime.completeSimple(config.model, {
           messages: [{ role: 'user', timestamp: Date.now(), content: titlePrompt }],
         }, { ...config.options, maxTokens: CHAT_TITLE_MAX_OUTPUT_TOKENS, timeoutMs, maxRetries: 0,
-          signal, onPayload: titlePayload, ...chatGPTStreamIntent('off'),
-          reasoning: levels.includes('off') ? undefined : levels.includes('minimal') ? 'minimal' : levels.includes('low') ? 'low' : undefined })
+          signal, onPayload: (payload, model) => titlePayload(payload, model, !effort),
+          ...chatGPTStreamIntent(effort ?? 'off'),
+          reasoning: effort === 'off' ? undefined : effort ?? automatic })
         const identity = { provider: config.model.provider, model: config.model.id }
         onUsage?.(stageUsage(response.usage, 'title'), identity)
         signal?.throwIfAborted()

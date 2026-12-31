@@ -57,6 +57,8 @@ const electronAPI: ElectronAPI = {
   clearProjectBackground: projectRef => ipcRenderer.invoke('project:clearBackground', projectRef),
 
   // Settings / Secret operations
+  getMemoryStatus: rootPath => ipcRenderer.invoke('settings:getMemoryStatus', rootPath),
+  learnNow: rootPath => ipcRenderer.invoke('settings:learnNow', rootPath),
   getAISettings: rootPath => ipcRenderer.invoke('settings:getAISettings', rootPath),
   getModelCatalog: (rootPath, mode) => ipcRenderer.invoke('settings:getModelCatalog', rootPath, mode),
   getModelConfig: (rootPath, provider) => ipcRenderer.invoke('settings:getModelConfig', rootPath, provider),

@@ -10,7 +10,7 @@ type ObserverModel = Extract<SummarizeModel, { specificationVersion: 'v2' }>
 
 export function createMemoryExtractor(root: string, fallback: ProjectModelRef, signal: AbortSignal,
   onUsage: (usage: UsageReport, model: ProjectModelRef) => void) {
-  const route = createAuxiliaryModelRouter(root, fallback, { timeout: 45_000, max_tokens: 4096 })
+  const route = createAuxiliaryModelRouter(root, 'memory', fallback, { timeout: 45_000, max_tokens: 4096 })
   // All observers in a project share a prefix, independent of the main chat's tools and journal.
   const sessionId = sha256Hex('memory\0' + root)
   return async (instructions: string, messages: readonly MemoryMessage[], context?: unknown): Promise<unknown> => {

@@ -85,7 +85,39 @@
 .aw-ai-provider-tabs { margin-bottom: 18px; }
 .aw-ai-provider-tabs .aw-segmented button { min-width: 64px; }
 
-.aw-ai-auxiliary-page { max-width: 760px; }
+.aw-ai-auxiliary-page { display: grid; gap: 24px; max-width: 760px; container-type: inline-size; }
+.aw-ai-list .aw-task-heading {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 14px;
+  text-align: start;
+}
+.aw-task-heading span:nth-child(2) { color: var(--aw-secondary-fg); text-align: end; }
+.aw-task-body { display: grid; gap: 14px; padding: 4px 14px 16px; }
+.aw-task-body .aw-segmented { justify-self: start; }
+.aw-ai-auxiliary-page .aw-settings-switch,
+.aw-memory-row { display: flex; align-items: center; justify-content: space-between; min-height: 48px; padding: 8px 14px; }
+.aw-memory-settings > .aw-settings-switch { border-radius: 0; }
+.aw-memory-settings > .aw-settings-switch:focus-visible { outline-offset: -2px; }
+.aw-memory-row .aw-select { width: 128px; }
+.aw-auxiliary-model-row .aw-select { width: 88px; }
+.aw-auxiliary-model-row .aw-select-popup { min-width: 110px; }
+.aw-memory-settings > .aw-task-heading { border-top-left-radius: 0; border-top-right-radius: 0; }
+.aw-memory-row .aw-input { width: 100px; text-align: end; }
+.aw-memory-stats { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; margin: 0; padding: 14px; }
+.aw-memory-stats dt { color: var(--aw-secondary-fg); font-size: var(--aw-text-caption); }
+.aw-memory-stats dd { margin: 4px 0 0; font-variant-numeric: tabular-nums; }
+@container (max-width: 480px) {
+  .aw-ai-list .aw-auxiliary-model-row { flex-wrap: wrap; gap: 2px; padding-block: 8px; }
+  .aw-ai-list .aw-auxiliary-model-name { flex: 1 0 100%; }
+  .aw-auxiliary-model-row > :last-child { margin-inline-start: auto; }
+  .aw-ai-tabs .aw-segmented { gap: 2px; }
+  .aw-ai-tabs .aw-segmented button { padding-inline: 6px; }
+}
 .app-shell .aw-settings-content .aw-ai-group,
 .aw-settings-content .aw-ai-group { min-width: 0; border: 0; background: transparent; }
 .aw-ai-group > .aw-ai-group-heading { margin-bottom: 10px; }

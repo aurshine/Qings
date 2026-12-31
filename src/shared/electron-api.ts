@@ -3,7 +3,7 @@ import type { AnnotationSnapshot } from './manuscript-annotations'
 import type { ProjectRef, ProjectResourceSnapshot } from './project-ref'
 import type { ManuscriptSnapshot, ManuscriptDraft, ManuscriptRefresh, ManuscriptSearchResponse } from './manuscript'
 import type { TokenUsageRecord } from './usage-statistics'
-import type { AISettingsState } from './ai-settings'
+import type { AISettingsState, MemoryStatus } from './ai-settings'
 import type { PersistedEditorViewState, ProjectUIState } from './project-ui-state'
 import type { ProviderView } from './model-catalog'
 import type {
@@ -78,6 +78,8 @@ export interface ElectronAPI {
   readProjectBackground: (projectRef: ProjectRef) => Promise<string | null>
   writeProjectBackground: (data: string, projectRef: ProjectRef) => Promise<OperationResult>
   clearProjectBackground: (projectRef: ProjectRef) => Promise<OperationResult>
+  getMemoryStatus: (rootPath: ProjectRef) => Promise<MemoryStatus>
+  learnNow: (rootPath: ProjectRef) => Promise<MemoryStatus>
   getAISettings: (rootPath: ProjectRef) => Promise<AISettingsState>
   getModelCatalog: (rootPath: ProjectRef, mode: 'local' | 'automatic' | 'refresh') => Promise<ProviderView[]>
   updateModelConfig: (rootPath: ProjectRef, provider: string, config: import('./model-configuration').ProviderConfiguration | null) => Promise<void>

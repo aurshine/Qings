@@ -124,7 +124,9 @@ async function main() {
     await wait()
     assert.equal(learned.at(-1).requestId, 'after')
     assert.ok(learned.at(-1).messages.every(message => message.current))
-    assert.ok(!fs.existsSync(workFile))
+    assert.deepEqual(JSON.parse(fs.readFileSync(workFile, 'utf8')), {
+      pending: [], notes: [], stats: { lastLearned: runtime.getMemoryStatus(root).lastLearned, count: runtime.getMemoryStatus(root).today },
+    })
     await chat('restore', '恢复未处理轮次')
     await runtime.cancelBackgroundMemory(root)
     assert.ok(fs.existsSync(workFile))
@@ -147,7 +149,9 @@ async function main() {
     await runtime.forgetSessionMemory(root, 'long')
     await wait()
     assert.equal(learned.at(-1).requestId, 'threshold')
-    assert.ok(!fs.existsSync(workFile))
+    assert.deepEqual(JSON.parse(fs.readFileSync(workFile, 'utf8')), {
+      pending: [], notes: [], stats: { lastLearned: runtime.getMemoryStatus(root).lastLearned, count: runtime.getMemoryStatus(root).today },
+    })
     const nativeTimeout = globalThis.setTimeout
     let idle
     const observed = Promise.withResolvers()
@@ -167,6 +171,24 @@ async function main() {
       globalThis.setTimeout = nativeTimeout
       gate = undefined
     }
+    const custom = { frequency: 'custom', custom: { minutes: 7, turns: 3, characters: 12000 }, onSessionChange: false }
+    runtime.updateMemorySchedule(root, custom)
+    await chat('manual1', '一轮', 'long')
+    await chat('manual2', '另一轮', 'another')
+    assert.equal(runtime.getMemoryStatus(root).pending, 2)
+    assert.equal(learned.at(-1).requestId, 'idle')
+    const before = learned.length
+    assert.equal(runtime.learnNow(root).running, true)
+    runtime.learnNow(root)
+    await wait()
+    assert.deepEqual(learned.slice(before).map(t => t.requestId), ['manual1', 'manual2'])
+    assert.equal(runtime.getMemoryStatus(root).pending, 0)
+    await chat('change', '更新频率', 'another')
+    runtime.updateMemorySchedule(root, { ...custom, custom: { ...custom.custom, turns: 1 } })
+    assert.equal(runtime.getMemoryStatus(root).running, true)
+    await wait()
+    assert.equal(learned.at(-1).requestId, 'change')
+    runtime.updateMemorySchedule(root, custom)
     await chat('disabled', '关闭前', 'long')
     await runtime.cancelBackgroundMemory(root, true)
     assert.ok(!fs.existsSync(workFile))

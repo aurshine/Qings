@@ -65,12 +65,22 @@ app.whenReady().then(async () => {
       window.setSize(1200, 850)
       await window.webContents.executeJavaScript(`[...document.querySelectorAll('.aw-ai-tabs button')].find(button => button.textContent === '辅助模型').click(); new Promise(resolve => setTimeout(resolve, 250))`)
       await capture('ai-settings-auxiliary-models.png')
+      await window.webContents.executeJavaScript(`[...document.querySelectorAll('.aw-ai-tabs button')].find(button => button.textContent === '自主记忆').click(); new Promise(resolve => setTimeout(resolve, 250))`)
+      await capture('ai-settings-memory.png')
       await window.webContents.executeJavaScript('window.unmountPreview()')
       window.setSize(1200, 980)
       for (const [theme, name] of [['wisteria-cloud', 'wisteria'], ['velvet-plum', 'dark']]) {
         await window.webContents.executeJavaScript(`window.unmountPreview = window.mountModelSettingsPreview(${JSON.stringify(theme)}, true); new Promise(resolve => setTimeout(resolve, 180))`)
         await window.webContents.executeJavaScript(`document.querySelector('[aria-label="配置 Qwen4"]').click(); new Promise(resolve => setTimeout(resolve, 250))`)
         await capture(`ai-settings-model-editor-${name}.png`)
+        await window.webContents.executeJavaScript(`[...document.querySelectorAll('.aw-ai-tabs button')].find(button => button.textContent === '自主记忆').click(); new Promise(resolve => setTimeout(resolve, 200))`)
+        const point = await window.webContents.executeJavaScript(`(() => {
+          const rect = document.querySelector('.aw-memory-settings .aw-settings-switch').getBoundingClientRect()
+          return { x: Math.round(rect.left + 5), y: Math.round(rect.top + rect.height / 2) }
+        })()`)
+        window.webContents.sendInputEvent({ type: 'mouseMove', ...point })
+        await new Promise(resolve => setTimeout(resolve, 250))
+        await capture(`ai-settings-memory-${name}.png`)
         await window.webContents.executeJavaScript('window.unmountPreview()')
       }
       window.setSize(1200, 850)

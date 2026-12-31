@@ -1,3 +1,4 @@
+import { DEFAULT_MEMORY_SCHEDULE, MEMORY_PRESETS, type MemorySchedule, type MemoryStatus } from '../../../shared/ai-settings'
 import type { SessionManager } from '@earendil-works/pi-coding-agent'
 import type { UsageReport } from '../../../shared/ai-contracts'
 import type { ProjectModelRef } from '../../../shared/model-catalog'
@@ -123,11 +124,17 @@ function contextFromBranch(root: string, branch: Branch, requestId: string): Mem
 
 export type MemoryCallbacks = Pick<BackgroundMemoryOptions, 'onUsage' | 'onError' | 'onResourceChange'>
 type Turn = MemoryWork['pending'][number]
-const IDLE_MS = 5 * 60_000
-const BATCH_CHARS = 12_000
-const MAX_TURNS = 12
+function limits(schedule: MemorySchedule) {
+  return schedule.frequency === 'custom' ? schedule.custom : MEMORY_PRESETS[schedule.frequency]
+}
+
+function countToday(stats: MemoryWork['stats'], now: number) {
+  return stats && new Date(stats.lastLearned).toDateString() === new Date(now).toDateString() ? stats.count : 0
+}
 
 interface Queue {
+  schedule: MemorySchedule
+  error?: string
   work: MemoryWork
   callbacks: MemoryCallbacks
   timer?: NodeJS.Timeout
@@ -174,16 +181,18 @@ function materialize(root: string, turns: Turn[]) {
 async function drain(root: string, queue: Queue) {
   const { signal } = queue.controller
   while (queue.scheduled && !signal.aborted && readAISettings(root).backgroundMemory) {
+    const { turns, characters } = limits(queue.schedule)
     const pending = queue.work.pending
     const batch: Turn[] = []
     let size = 0
     for (const turn of pending) {
-      if (batch.length >= queue.scheduled || batch.length >= MAX_TURNS || turn.sessionId !== pending[0].sessionId
-        || size >= BATCH_CHARS) break
+      if (batch.length >= queue.scheduled || batch.length >= turns || turn.sessionId !== pending[0].sessionId
+        || size >= characters) break
       batch.push(turn)
       size += turn.size
     }
     const last = batch[batch.length - 1]
+    let stats = queue.work.stats
     let notes = queue.work.notes.filter(note => note.expires > Date.now())
     try {
       const messages = materialize(root, batch)
@@ -191,13 +200,17 @@ async function drain(root: string, queue: Queue) {
         const { learnMemory } = await import('../memory/learn')
         signal.throwIfAborted()
         notes = await learnMemory({ root, ...last, ...queue.callbacks, messages, signal, notes })
+        const lastLearned = Date.now()
+        stats = { lastLearned, count: countToday(stats, lastLearned) + 1 }
+        queue.error = undefined
       }
     } catch (error) {
       signal.throwIfAborted()
+      queue.error = memoryErrorMessage(error)
       report(queue.callbacks, error)
     }
     signal.throwIfAborted()
-    const work = { pending: pending.slice(batch.length), notes }
+    const work = { pending: pending.slice(batch.length), notes, stats }
     saveMemoryWork(root, work)
     queue.work = work
     queue.scheduled -= batch.length
@@ -210,6 +223,7 @@ function flush(root: string, queue: Queue) {
   queue.tail = queue.tail.then(() => drain(root, queue)).catch(error => {
     if (queue.controller.signal.aborted) return
     queue.scheduled = 0
+    queue.error = memoryErrorMessage(error)
     report(queue.callbacks, error)
   })
   return queue.tail
@@ -223,7 +237,8 @@ function openQueue(root: string, callbacks: MemoryCallbacks): Queue {
     return existing
   }
   const work = readMemoryWork(root)
-  const queue = { work, callbacks: { onUsage, onResourceChange, onError }, controller: new AbortController(), tail: Promise.resolve(), scheduled: 0 }
+  const schedule = readAISettings(root).memorySchedule ?? DEFAULT_MEMORY_SCHEDULE
+  const queue: Queue = { work, schedule, callbacks: { onUsage, onResourceChange, onError }, controller: new AbortController(), tail: Promise.resolve(), scheduled: 0 }
   queues.set(root, queue)
   return queue
 }
@@ -244,13 +259,13 @@ export function resumeBackgroundMemory(root: string, callbacks: MemoryCallbacks)
 export function startMemoryTurn(root: string, sessionId: string) {
   const queue = queues.get(root)
   if (!queue?.work.pending.length) return
-  if (queue.work.pending.at(-1)?.sessionId !== sessionId) void flush(root, queue)
+  if (queue.schedule.onSessionChange && queue.work.pending.at(-1)?.sessionId !== sessionId) void flush(root, queue)
   else defer(root, queue)
 }
 
 function defer(root: string, queue: Queue) {
   clearTimeout(queue.timer)
-  queue.timer = setTimeout(() => void flush(root, queue), IDLE_MS)
+  queue.timer = setTimeout(() => void flush(root, queue), limits(queue.schedule).minutes * 60_000)
   queue.timer.unref()
 }
 
@@ -263,13 +278,40 @@ export function scheduleBackgroundMemory(options: BackgroundMemoryOptions): void
     const turn = { sessionId, requestId, fallback, size }
     saveMemoryWork(root, { ...queue.work, pending: [...pending, turn] })
     pending.push(turn)
-    const waiting = pending.slice(queue.scheduled)
-    if (waiting.length >= MAX_TURNS || waiting.reduce((n, t) => n + t.size, 0) >= BATCH_CHARS) void flush(root, queue)
-    else defer(root, queue)
+    scheduleWaiting(root, queue)
   } catch (error) { report(options, error) }
 }
 
-/** Explicit observation boundary for evaluation and deterministic checks. */
+function scheduleWaiting(root: string, queue: Queue) {
+  const waiting = queue.work.pending.slice(queue.scheduled)
+  if (!waiting.length) return
+  const { turns, characters } = limits(queue.schedule)
+  if (waiting.length >= turns || waiting.reduce((n, t) => n + t.size, 0) >= characters) void flush(root, queue)
+  else defer(root, queue)
+}
+
+export function updateMemorySchedule(root: string, schedule: MemorySchedule) {
+  const queue = queues.get(root)
+  if (!queue) return
+  queue.schedule = schedule
+  scheduleWaiting(root, queue)
+}
+
+export function getMemoryStatus(root: string): MemoryStatus {
+  const queue = queues.get(root)
+  const stats = queue?.work.stats
+  return {
+    pending: queue?.work.pending.length ?? 0, running: !!queue?.scheduled, error: queue?.error,
+    lastLearned: stats?.lastLearned, today: countToday(stats, Date.now()),
+  }
+}
+
+export function learnNow(root: string) {
+  const queue = queues.get(root)
+  if (queue && !queue.scheduled && queue.work.pending.length && readAISettings(root).backgroundMemory) void flush(root, queue)
+  return getMemoryStatus(root)
+}
+
 export function waitForBackgroundMemory(root: string): Promise<void> {
   const queue = queues.get(root)
   return queue ? flush(root, queue) : Promise.resolve()
@@ -301,7 +343,7 @@ export async function forgetSessionMemory(root: string, sessionId: string): Prom
   const latest = readMemoryWork(root)
   const pending = latest.pending.filter(turn => turn.sessionId !== sessionId)
   const notes = latest.notes.filter(note => note.sessionId !== sessionId)
-  saveMemoryWork(root, { pending, notes })
+  saveMemoryWork(root, { ...latest, pending, notes })
   if (queue) resumeBackgroundMemory(root, queue.callbacks)
 }
 

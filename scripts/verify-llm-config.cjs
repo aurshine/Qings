@@ -49,7 +49,17 @@ async function main() {
     assert.equal(api.readAISettings(root).backgroundMemory, true)
     assert.deepEqual(parse(fs.readFileSync(file, 'utf8')).settings.auxiliaryModels, auxiliaryModels)
     assert.deepEqual(api.readAISettings(other).auxiliaryModels, [], 'Auxiliary models must be scoped to the project')
+    const memorySchedule = { frequency: 'custom', custom: { minutes: 11, turns: 9, characters: 3200 }, onSessionChange: false }
+    const auxiliaryTasks = { memory: { independent: true, models: [{ ...auxiliaryModels[0], effort: 'high' }] } }
+    api.saveAISettings(root, { ...api.readAISettings(root), memorySchedule, auxiliaryTasks })
+    assert.deepEqual(api.readAISettings(root).memorySchedule, memorySchedule)
+    assert.deepEqual(api.readAISettings(root).auxiliaryTasks, auxiliaryTasks)
+    assert.deepEqual(api.readAISettings(other).auxiliaryTasks, {})
+    assert.throws(() => api.saveAISettings(root, { ...api.readAISettings(root), memorySchedule: {
+      ...memorySchedule, custom: { ...memorySchedule.custom, turns: 0 } } }), /学习频率无效/)
+    assert.throws(() => api.saveAISettings(root, { ...api.readAISettings(root), auxiliaryTasks: { unknown: auxiliaryTasks.memory } }), /辅助任务配置无效/)
     for (const [invalid, error] of [
+      [[{ ...auxiliaryModels[0], effort: 'invalid' }], /思考强度无效/],
       [[auxiliaryModels[0], auxiliaryModels[0]], /辅助模型不能重复/],
       [[{ provider: 'deepseek', model: ' ' }], /辅助模型必须包含/],
       [[{ ...auxiliaryModels[0], API_KEY: 'unexpected' }], /辅助模型必须包含/],

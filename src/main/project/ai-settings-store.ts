@@ -1,4 +1,4 @@
-import type { AISettingsState } from '../../shared/ai-settings'
+import { DEFAULT_MEMORY_SCHEDULE, type AISettingsState } from '../../shared/ai-settings'
 import { CHATGPT_PROVIDER_ID } from '../../shared/chatgpt'
 import { isModelIdList, readLLMDocument, updateLLMDocument } from './llm-config-store'
 
@@ -9,6 +9,8 @@ export function readAISettings(root: string): AISettingsState {
   return {
     selectedModels,
     backgroundMemory: settings?.backgroundMemory ?? false,
+    memorySchedule: settings?.memorySchedule ?? DEFAULT_MEMORY_SCHEDULE,
+    auxiliaryTasks: settings?.auxiliaryTasks ?? {},
     auxiliaryModels: settings?.auxiliaryModels ?? [],
     defaultProvider: settings?.defaultProvider ?? 'openai',
     defaultModel: settings?.defaultModel ?? '',
@@ -34,6 +36,8 @@ export function saveAISettings(root: string, state: AISettingsState): void {
       defaultThinkingLevel: defaultThinkingLevel === undefined ? data.settings?.defaultThinkingLevel : defaultThinkingLevel,
       modelThinkingLevels,
       backgroundMemory: state.backgroundMemory === undefined ? data.settings?.backgroundMemory : state.backgroundMemory,
+      memorySchedule: state.memorySchedule === undefined ? data.settings?.memorySchedule : state.memorySchedule,
+      auxiliaryTasks: state.auxiliaryTasks === undefined ? data.settings?.auxiliaryTasks : state.auxiliaryTasks,
       auxiliaryModels: state.auxiliaryModels === undefined ? data.settings?.auxiliaryModels : state.auxiliaryModels,
     }
     data.chatgpt = {

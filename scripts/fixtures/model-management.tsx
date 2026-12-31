@@ -2,7 +2,6 @@ import React from 'react'
 import { createRoot } from 'react-dom/client'
 import { flushSync } from 'react-dom'
 import AISection from '../../src/renderer/src/features/settings/AISection'
-import { AuxiliaryModelsPanel } from '../../src/renderer/src/features/settings/AuxiliaryModelsPanel'
 import UsageSection from '../../src/renderer/src/features/settings/UsageSection'
 import { emptyUsage } from '../../src/shared/token-usage'
 import type { TokenUsageRecord } from '../../src/shared/usage-statistics'
@@ -47,11 +46,12 @@ export function mountModelSettingsPreview(themeId = 'ia-light', background = fal
   providers.at(-1)!.models = strataConfig.models!.map(model => ({ ...model, name: model.id, api: strataConfig.api!, baseUrl: strataConfig.baseUrl!,
     isCustom: true, contextWindow: model.contextWindow!, thinkingLevels: getConfiguredThinkingLevels(model.thinkingLevelMap) }))
   const settings: AppSettingsState = {
-    themeId, defaultModel: 'Qwen4', defaultProvider: 'strata',
+    themeId, backgroundMemory: true, defaultModel: 'Qwen4', defaultProvider: 'strata',
     selectedModels: Object.fromEntries(providers.map(provider => [provider.id, provider.models.map(model => model.id)])),
+    auxiliaryTasks: { memory: { independent: true, models: [{ provider: 'strata', model: 'Qwen4', effort: 'high' }] } },
     auxiliaryModels: [{ provider: 'strata', model: 'Qwen4' }, { provider: 'deepseek', model: 'DeepSeek V4 Flash' }],
   }
-  window.electronAPI = { getModelCatalog: async () => providers, getModelConfig: async () => structuredClone(strataConfig) } as ElectronAPI
+  window.electronAPI = { getMemoryStatus: async () => ({ pending: 3, running: false, today: 2, lastLearned: Date.now() }), getModelCatalog: async () => providers, getModelConfig: async () => structuredClone(strataConfig) } as ElectronAPI
   const bodyStyle = document.body.getAttribute('style')
   const previousTheme = document.documentElement.dataset.awThemeId
   document.body.removeAttribute('style')
@@ -171,8 +171,11 @@ export async function verifyPersistedChatModels() {
   let stored: AISettingsState = { defaultProvider: 'deepseek', defaultModel: 'model-a', selectedModels: { deepseek: [] } }
   let configured = true
   let failSave = false
+  let manual = 0
   let patch!: (value: Partial<AppSettingsState>) => void
   window.electronAPI = {
+    getMemoryStatus: async () => ({ pending: 2, running: false, today: 1 }),
+    learnNow: async () => { manual++; return { pending: 2, running: true, today: 1 } },
     getAISettings: async () => structuredClone(stored),
     saveAISettings: async (_root, value) => {
       if (failSave) throw new Error('Fixture write failure')
@@ -183,14 +186,14 @@ export async function verifyPersistedChatModels() {
     readProjectBackground: async () => null,
     getProjectName: async () => 'Selection fixture',
     getModelCatalog: async () => [{ id: 'deepseek', name: 'DeepSeek', configured, isCustom: false, selectedModels: stored.selectedModels?.deepseek,
-      models: ['model-a', 'model-b'].map(id => ({ id, name: id, api: 'openai-completions', baseUrl: 'https://example.test', contextWindow: 1000, isCustom: false, thinkingLevels: [] })) }],
+      models: ['model-a', 'model-b'].map(id => ({ id, name: id, api: 'openai-completions', baseUrl: 'https://example.test', contextWindow: 1000, isCustom: false, thinkingLevels: ['low', 'high'] })) }],
   } as unknown as ElectronAPI
   function Harness() {
     const appearance = useProjectAppearance('selection-fixture')
     patch = appearance.handleSettingsPatch
     const chat = useChatModel(appearance.appSettings, 'selection-fixture')
     return <div style={{ width: 360 }}>
-      <AuxiliaryModelsPanel settings={appearance.appSettings} onPatch={patch} rootPath="selection-fixture" />
+      <AISection settings={appearance.appSettings} onPatch={patch} rootPath="selection-fixture" />
       <output>{chat.modelOptions.map(option => option.model).join(',')}</output>
     </div>
   }
@@ -213,11 +216,30 @@ export async function verifyPersistedChatModels() {
   }
   render('initial')
   await tick()
+  const click = (label: string) => flushSync(() => [...document.querySelectorAll('button')].find(b => b.textContent === label)!.click())
   const memory = () => document.querySelector<HTMLButtonElement>('button[role="switch"]')!
+  click('自主记忆')
   assert(memory().getAttribute('aria-checked') === 'false', 'Background creation memory must be opt-in')
   flushSync(() => memory().click())
   await tick()
   assert(stored.backgroundMemory === true, 'Background memory switch was not saved')
+  flushSync(() => button('学习频率').click())
+  click('自定义')
+  await tick()
+  const minutes = document.querySelector<HTMLInputElement>('input[aria-label="空闲等待时间"]')!
+  minutes.value = '7'
+  flushSync(() => minutes.dispatchEvent(new FocusEvent('focusout', { bubbles: true })))
+  await tick()
+  assert(stored.memorySchedule?.custom.minutes === 7 && stored.memorySchedule.frequency === 'custom', 'Custom schedule was not saved ' + JSON.stringify(stored.memorySchedule))
+  const row = document.querySelector<HTMLElement>('.aw-memory-settings .aw-settings-switch')!
+  const bounds = row.getBoundingClientRect()
+  const panel = document.querySelector<HTMLElement>('.aw-memory-settings')!.getBoundingClientRect()
+  assert(panel.width - bounds.width <= 3 && bounds.height >= 48 && parseFloat(getComputedStyle(row).paddingLeft) >= 12
+    && getComputedStyle(row).borderRadius === '0px', 'Memory switch highlight must cover the full row with inset contents')
+  click('立即学习')
+  await tick()
+  assert(manual === 1, 'Manual learning did not start')
+  click('辅助模型')
   assert(document.querySelector('output')?.textContent === '' && picker().disabled, 'Unselected models appeared in chat or auxiliary settings')
   flushSync(() => patch({ selectedModels: { deepseek: ['model-a'] } }))
   await tick()
@@ -238,7 +260,21 @@ export async function verifyPersistedChatModels() {
   assert(stored.auxiliaryModels?.map(item => item.model).join(',') === 'model-b,model-a', 'Reordered models were not saved')
   render('reloaded')
   await tick()
+  click('自主记忆')
   assert(memory().getAttribute('aria-checked') === 'true', 'Changing models reset the saved memory switch')
+  flushSync(() => document.querySelector<HTMLButtonElement>('.aw-memory-settings .aw-task-heading')!.click())
+  assert(document.querySelector('.aw-task-heading[aria-expanded=true]')?.textContent?.includes('自主记忆'), 'Wrong task expanded')
+  click('独立配置')
+  await tick()
+  assert(stored.auxiliaryTasks?.memory?.models.length === 2, 'Initial task order was not copied')
+  flushSync(() => document.querySelector<HTMLButtonElement>('.aw-task-body [aria-label="思考强度"]')!.click())
+  click('高')
+  await tick()
+  assert(stored.auxiliaryTasks?.memory?.models[0].effort === 'high' && !stored.auxiliaryModels?.[0].effort, 'Effort leaked into common list')
+  click('使用通用配置')
+  await tick()
+  assert(!stored.auxiliaryTasks?.memory?.independent && stored.auxiliaryTasks?.memory?.models[0].effort === 'high', 'Task settings lost')
+
   assert(rows().join(',') === 'model-b,model-a', 'Reload did not restore the saved order')
   const list = document.querySelector<HTMLElement>('.aw-auxiliary-model-list')!
   assert(list.scrollWidth <= list.clientWidth, 'Auxiliary model controls overflowed at 360 px')
@@ -248,15 +284,17 @@ export async function verifyPersistedChatModels() {
   const saveError = document.querySelector('[role="alert"] .aw-toast-message')
   assert(rows().join(',') === 'model-b,model-a' && saveError?.firstElementChild?.textContent === '保存 AI 配置失败'
     && saveError.querySelector('.aw-toast-detail')?.textContent === 'Fixture write failure', 'Failed save did not restore the saved list and report the error')
+  click('自主记忆')
   flushSync(() => memory().click())
   await tick()
   assert(memory().getAttribute('aria-checked') === 'true', 'Failed save did not restore the memory switch')
+  click('辅助模型')
   failSave = false
   stored.selectedModels = { deepseek: ['model-b'] }
   window.dispatchEvent(new Event('focus'))
   await tick()
   assert(document.querySelector('output')?.textContent === 'model-b', 'Focus did not load externally edited selection')
-  assert(list.textContent?.includes('model-aDeepSeek · 不可选'), 'A previously saved but unchecked model was missing or still marked available')
+  assert(document.querySelector('.aw-auxiliary-model-list')?.textContent?.includes('model-aDeepSeek · 不可选'), 'A previously saved but unchecked model was missing or still marked available')
   flushSync(() => button('移除 DeepSeek model-a').click())
   await tick()
   assert(stored.auxiliaryModels?.map(item => item.model).join(',') === 'model-b', 'Unavailable auxiliary model could not be removed')
@@ -371,7 +409,7 @@ export async function verifyModelManagement() {
   const savedModel = (id: string) => configs.custom.models!.find(model => model.id === id)!
   flushSync(() => root.render(<ModelCatalogProvider root="project-a"><Harness /></ModelCatalogProvider>))
   await tick()
-  assert([...document.querySelectorAll('.aw-ai-tabs button')].map(item => item.textContent).join(',') === '模型服务,辅助模型', 'AI settings did not expose the two project sections')
+  assert([...document.querySelectorAll('.aw-ai-tabs button')].map(item => item.textContent).join(',') === '模型服务,辅助模型,自主记忆', 'AI settings did not expose the three project sections')
   assert(details().textContent?.includes('writer') && !document.querySelector('[aria-label="配置服务商 OpenAI"]'), 'The wide service page did not open the default provider or exposed an unconfigured built-in service')
   click('辅助模型')
   assert(!details() && document.querySelector('[aria-label="添加辅助模型"]'), 'Auxiliary models did not get a dedicated workspace')

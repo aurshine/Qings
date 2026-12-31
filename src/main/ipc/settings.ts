@@ -4,7 +4,7 @@ import { requireOpenedProjectPath } from '../desktop/project-context'
 import { readProjectUIState, patchProjectEditorViewState, patchProjectUIState } from '../project/project-ui-state-store'
 import type { PersistedEditorViewState, ProjectUIState } from '../../shared/project-ui-state'
 import { deleteApiKey, getApiKey, readAISettings, readProjectModelCatalog, readProviderModelConfig, saveAISettings, saveProviderApiKey, updateModelConfig } from '../llm/models/model-settings'
-import { cancelBackgroundMemory } from '../llm/conversation'
+import { cancelBackgroundMemory, getMemoryStatus, learnNow, updateMemorySchedule } from '../llm/conversation'
 import { shell } from 'electron'
 import { getChatGPTState, signInChatGPT, cancelChatGPTSignIn, selectChatGPTAccount, signOutChatGPT } from '../llm/models/chatgpt-auth'
 
@@ -23,6 +23,8 @@ export function registerSettingsHandlers(): void {
   handleTrustedIpc('settings:chatGPTSignOut', (_event, root: string, id: string) => signOutChatGPT(requireOpenedProjectPath(root), id))
   handleTrustedIpc('settings:chatGPTUsage', (_event, root: string) => { requireOpenedProjectPath(root); return shell.openExternal('https://chatgpt.com/settings/usage') })
   handleTrustedIpc('settings:getTokenUsage', (_event, root: string) => getTokenUsageRecords(requireOpenedProjectPath(root)))
+  handleTrustedIpc('settings:getMemoryStatus', (_event, root: string) => getMemoryStatus(requireOpenedProjectPath(root)))
+  handleTrustedIpc('settings:learnNow', (_event, root: string) => learnNow(requireOpenedProjectPath(root)))
   handleTrustedIpc('settings:getAISettings', (_event, root: string) => readAISettings(requireOpenedProjectPath(root)))
   handleTrustedIpc('settings:getModelCatalog', (_event, root: string, mode: 'local' | 'automatic' | 'refresh') => readProjectModelCatalog(requireOpenedProjectPath(root), mode))
   handleTrustedIpc('settings:getModelConfig', (_event, root: string, provider: string) => readProviderModelConfig(requireOpenedProjectPath(root), provider))
@@ -31,6 +33,7 @@ export function registerSettingsHandlers(): void {
     const project = requireOpenedProjectPath(root)
     saveAISettings(project, settings)
     if (settings.backgroundMemory === false) await cancelBackgroundMemory(project, true)
+    else if (settings.memorySchedule) updateMemorySchedule(project, settings.memorySchedule)
   })
   handleTrustedIpc('settings:getProjectUIState', (_event, root: string) => readProjectUIState(requireOpenedProjectPath(root)))
   handleTrustedIpc('settings:patchProjectUIState', (_event, root: string, patch: ProjectUIState) => patchProjectUIState(requireOpenedProjectPath(root), patch))
