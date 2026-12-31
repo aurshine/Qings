@@ -44,7 +44,7 @@ export function useChatStream(root: string | null, { session, sessionRef, setSes
     if (requestRef.current || settlingRef.current) return null
     const id = genId('chat')
     updateRequest({ id })
-    setSession(previous => ({ ...previous, runStatus: 'running', runPhase: 'reading', outputTokensPerSecond: undefined }))
+    setSession(previous => ({ ...previous, runStatus: 'running', runPhase: 'preparing', outputTokensPerSecond: undefined }))
     return id
   }, [setSession, updateRequest])
   const finishRequest = useCallback((id?: string) => {

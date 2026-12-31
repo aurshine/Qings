@@ -72,15 +72,6 @@ async function main() {
     assert.deepEqual(context('请不要将此内容写进长期记忆。'), [])
     assert.deepEqual(context('字'.repeat(12_001)), [])
     assert.equal(context('不要把人物说话前的犹豫全部删掉。')[0].role, 'user')
-    const access = content => runtime.mainMemoryAccess(root, { input: { content } })
-    assert.equal(access('我喜欢称呼的反差。'), 'read')
-    assert.equal(access('我改主意了，只在直播时使用敬称。'), 'read')
-    assert.equal(access('请记住称呼规则。'), 'write')
-    assert.equal(access('这版不错，记住这个节奏。'), 'write')
-    assert.equal(access('请忘掉之前说的敬称偏好。'), 'write')
-    assert.equal(access('写一段让主角记住这个约定的剧情。'), 'read')
-    assert.equal(access('让她忘掉昨晚的对话。'), 'read')
-    assert.equal(access('请记住称呼规则，但这轮先不要保存。'), 'read')
     write = { target: '/fiction/chapter.md', content: '少女把钥匙藏进袖口。' }
     const result = await chat('draft', '帮我写一段告别')
     assert.ok(!result.error, JSON.stringify(result.error))
@@ -120,7 +111,10 @@ async function main() {
     await started.promise
     await chat('queued', '排队的其他会话', 'other')
     write = { target: '/memory/memory.md', content: '作者明确指定的记忆' }
-    await chat('manual', '手动修改记忆')
+    const manual = await chat('manual', '以后画立绘都照这套来，劳驾把这条收进咱们的长期约定里。')
+    assert.ok(!manual.error, JSON.stringify(manual.error))
+    const brief = await pool.query('/memory/memory.md', tx => tx.snapshot('/memory/memory.md'))
+    assert.equal(brief.content, '作者明确指定的记忆', 'Main Agent memory writes must not depend on keywords')
     assert.equal(learned.at(-1).signal.aborted, true)
     await wait()
     assert.equal(learned.at(-1).requestId, 'blocked')

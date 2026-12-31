@@ -161,8 +161,21 @@ export async function runPiSession(
     if (root && labels?.length && !requestModel.input.includes('image')) throw new Error('当前模型不支持图片，请切换支持图片的模型')
     const startedAt = Date.now()
     logInfo('agent.model.start', { sessionId: options.sessionId, model: requestModel.id, stage: root ? 'root' : 'compaction' })
+    const send = request?.fetch ?? chatModel.options.fetch
+    const timing: { requestBytes?: number; sendMs?: number; headersMs?: number; firstEventMs?: number } = {}
     const response = await piStream(requestModel, context, {
       ...chatModel.options, ...request, env: {}, maxRetries: 0,
+      onProviderStreamEvent: (event, transportModel) => {
+        timing.firstEventMs ??= Date.now() - startedAt
+        return request?.onProviderStreamEvent?.(event, transportModel)
+      },
+      ...(send && { fetch: async (input, init) => {
+        timing.requestBytes = typeof init?.body === 'string' ? Buffer.byteLength(init.body) : undefined
+        timing.sendMs = Date.now() - startedAt
+        const result = await send(input, init)
+        timing.headersMs = Date.now() - startedAt
+        return result
+      } }),
       sessionId: root ? options.sessionId ?? manager.getSessionId() : request?.sessionId,
       cacheRetention: root ? 'short' : 'none',
       ...(root && options.onRootPayload ? { onPayload: async (payload, transportModel) => {
@@ -176,7 +189,7 @@ export async function runPiSession(
     })
     pendingUsage.push(response.result().then(message => {
       report(stageUsage(message.usage, root ? options.usageStage ?? 'conversation:root' : 'conversation:compaction'))
-      logInfo('agent.model.end', { sessionId: options.sessionId, model: requestModel.id, stopReason: message.stopReason, durationMs: Date.now() - startedAt })
+      logInfo('agent.model.end', { sessionId: options.sessionId, model: requestModel.id, stopReason: message.stopReason, ...timing, durationMs: Date.now() - startedAt })
     }))
     return response
   }

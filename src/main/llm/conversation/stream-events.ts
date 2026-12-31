@@ -15,7 +15,14 @@ export function toolPresentation(toolName: string) {
 
 export function sessionEventPhase(event: AgentSessionEvent): Extract<ChatStreamChunk, { type: 'phase' }>['phase'] | undefined {
   if (event.type === 'tool_execution_start') return getToolMetadata(event.toolName)?.category === 'write' ? 'modifying' : 'reading'
-  if (event.type === 'message_update' && event.assistantMessageEvent.type === 'text_delta') return 'finalizing'
+  if (event.type === 'turn_start') return 'waiting_model'
+  if (event.type === 'message_update') {
+    switch (event.assistantMessageEvent.type) {
+      case 'thinking_start': return 'thinking'
+      case 'text_start': return 'generating'
+      case 'toolcall_start': return 'planning_tool'
+    }
+  }
   return undefined
 }
 

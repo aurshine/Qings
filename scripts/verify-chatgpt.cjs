@@ -5,6 +5,36 @@ const path = require('node:path')
 const crypto = require('node:crypto')
 const { loadPiFixture } = require('./pi-verification-fixture.cjs')
 
+function referencePng(transparent = false) {
+  const { crc32, deflateSync } = require('node:zlib')
+  function chunk(name, data) {
+    const result = Buffer.alloc(data.length + 12)
+    result.writeUInt32BE(data.length)
+    result.write(name, 4)
+    data.copy(result, 8)
+    result.writeUInt32BE(crc32(result.subarray(4, -4)), result.length - 4)
+    return result
+  }
+  const width = 1672, height = 941
+  const header = Buffer.from([0,0,0,0, 0,0,0,0, 8,2,0,0,0])
+  header.writeUInt32BE(width)
+  header.writeUInt32BE(height, 4)
+  const pixels = Buffer.alloc((width * 3 + 1) * height)
+  let seed = 42
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+      const offset = (width * 3 + 1) * y + 1 + x * 3
+      const v = (seed >>> 28) + (x >> 3)
+      pixels[offset] = v
+      pixels[offset + 1] = v
+      pixels[offset + 2] = v
+    }
+  }
+  return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', header),
+    ...(transparent ? [chunk('tRNS', Buffer.from([0,255,0,0,0,255]))] : []), chunk('IDAT', deflateSync(pixels)), chunk('IEND', Buffer.alloc(0))]).toString('base64')
+}
+
 async function main() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'qings-chatgpt-'))
   const other = fs.mkdtempSync(path.join(os.tmpdir(), 'qings-chatgpt-other-'))
@@ -201,6 +231,21 @@ async function main() {
     const raster = new photon.PhotonImage(new Uint8Array(4 * 4 * 4).fill(255), 4, 4)
     const image = { type: 'image', mimeType: 'image/png', data: Buffer.from(raster.get_bytes()).toString('base64') }
     raster.free()
+    const original = referencePng()
+    const opaque = { ...image, data: original }
+    const transparent = { ...image, data: referencePng(true) }
+    for (const content of [[opaque, transparent], [opaque]]) {
+      await config.runtime.completeSimple(config.model, { ...context, messages: [{ role: 'user', content, timestamp: 1 }] }, { maxRetries: 0 })
+      const sent = inference.at(-1).body.input.find(item => item.role === 'user').content
+      const url = sent[0].image_url
+      assert.match(url.slice(0, 30), /^data:image\/jpeg;base64,/)
+      assert(url.length < original.length / 2)
+      const decoded = photon.PhotonImage.new_from_byteslice(Buffer.from(url.split(',')[1], 'base64'))
+      assert.deepEqual([decoded.get_width(), decoded.get_height()], [1672, 941])
+      decoded.free()
+      assert.equal(opaque.data, original)
+      if (content.length > 1) assert(sent[1].image_url === 'data:image/png;base64,' + transparent.data)
+    }
     const imageURL = `data:${image.mimeType};base64,${image.data}`
     for (const content of [[image], [{ type: 'text', text: 'Describe the reference' }, image, image]]) {
       await config.runtime.completeSimple(config.model, { ...context, messages: [{ role: 'user', content, timestamp: 1 }] }, { maxRetries: 0 })

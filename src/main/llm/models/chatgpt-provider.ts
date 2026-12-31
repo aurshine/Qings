@@ -1,6 +1,6 @@
-import { createAssistantMessageEventStream, getSupportedThinkingLevels, type Model, type Api, type ProviderStreams, type AssistantMessage, type ModelThinkingLevel } from '@earendil-works/pi-ai'
+import { createAssistantMessageEventStream, getSupportedThinkingLevels, type Model, type Api, type ProviderStreams, type AssistantMessage, type ImageContent, type ModelThinkingLevel } from '@earendil-works/pi-ai'
 import { openAIResponsesApi } from '@earendil-works/pi-ai/api/openai-responses.lazy'
-import type { ModelRuntime } from '@earendil-works/pi-coding-agent'
+import { resizeImage, type ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { CHATGPT_API_URL, CHATGPT_PROVIDER_ID } from '../../../shared/chatgpt'
 import { getChatGPTConnection, getChatGPTAccess, trackChatGPTRequest } from './chatgpt-auth'
 import { chatGPTThinkingLevelMap } from './chatgpt-reasoning'
@@ -28,6 +28,31 @@ function chatGPTPayload(payload: unknown): unknown {
   }
   return body
 }
+
+// Only optimize the wire copy. History and project assets retain the original.
+const IMAGE_BASE64_BUDGET = 1_500_000
+const wireImages = new WeakMap<ImageContent, ImageContent>()
+
+async function wireImage(image: ImageContent): Promise<ImageContent> {
+  if (image.mimeType !== 'image/png' || image.data.length <= IMAGE_BASE64_BUDGET) return image
+  const cached = wireImages.get(image)
+  if (cached) return cached
+
+  const bytes = Buffer.from(image.data, 'base64')
+  // PNG truecolor only. Palette, alpha, transparency keys and animations must survive.
+  if (bytes[25] !== 2) return image
+  for (let offset = 8; offset + 12 <= bytes.length; offset += 12 + bytes.readUInt32BE(offset)) {
+    const chunk = bytes.toString('ascii', offset + 4, offset + 8)
+    if (chunk === 'tRNS' || chunk === 'acTL') return image
+    if (chunk === 'IDAT') break
+  }
+  const copy = await resizeImage(bytes, image.mimeType, { maxBytes: IMAGE_BASE64_BUDGET, jpegQuality: 90 })
+  const result = copy && copy.width === copy.originalWidth && copy.height === copy.originalHeight && copy.data.length < image.data.length
+    ? { ...image, mimeType: copy.mimeType, data: copy.data } : image
+  wireImages.set(image, result)
+  return result
+}
+
 export function registerChatGPTProvider(runtime: ModelRuntime, root: string) {
   const unknownWindows = new Set<string>()
   const { accountId, sharing, models: entries } = getChatGPTConnection(root)
@@ -57,7 +82,21 @@ export function registerChatGPTProvider(runtime: ModelRuntime, root: string) {
         signal.throwIfAborted()
         // Pi's native OpenAI adapter owns Responses item IDs, encrypted reasoning and tool results.
         const transportModel = { ...model, provider: 'openai' }
-        const transportContext = { ...context, messages: context.messages.map(message => message.role === 'assistant' && message.provider === CHATGPT_PROVIDER_ID ? { ...message, provider: 'openai' } : message) }
+        const messages = []
+        for (const message of context.messages) {
+          if (message.role === 'user' && Array.isArray(message.content)) {
+            const content = []
+            for (const part of message.content) {
+              signal.throwIfAborted()
+              content.push(part.type === 'image' ? await wireImage(part) : part)
+            }
+            messages.push({ ...message, content })
+          } else {
+            messages.push(message.role === 'assistant' && message.provider === CHATGPT_PROVIDER_ID ? { ...message, provider: 'openai' } : message)
+          }
+        }
+        signal.throwIfAborted()
+        const transportContext = { ...context, messages }
         let incomplete = false
         const stream = (simple ? pi.streamSimple : pi.stream)(transportModel, transportContext, { ...options, signal, apiKey: access,
           env: {}, onPayload: async (payload, requestModel) => {

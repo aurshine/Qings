@@ -13,7 +13,7 @@ async function main() {
   initializeRuntimeConfiguration(root)
   initializeToolRegistryConfiguration(root)
 
-  const context = { memoryAccess: 'write', rootPath: root, resourceAccess: { workspace: 'write', plot: 'write', skills: 'write' }, sendResourceChanged: () => {} }
+  const context = { canAccessMemory: true, rootPath: root, resourceAccess: { workspace: 'write', plot: 'write', skills: 'write' }, sendResourceChanged: () => {} }
   const tools = createProjectTools(context, projectTools(context).map(tool => tool.name))
   const get = name => {
     const tool = tools.find(item => item.name === name)

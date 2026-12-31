@@ -53,7 +53,7 @@ export interface ContextUsage {
   contextModel?: ProjectModelRef
 }
 export type AgentRunStatus = 'idle' | 'running' | 'completed' | 'incomplete' | 'failed' | 'stopped' | 'interrupted'
-export type AgentRunPhase = 'reading' | 'modifying' | 'waiting_author' | 'finalizing' | 'stopping'
+export type AgentRunPhase = 'preparing' | 'waiting_model' | 'thinking' | 'generating' | 'planning_tool' | 'reading' | 'modifying' | 'waiting_author' | 'finalizing' | 'stopping'
 
 /** Display events produced by the conversation adapter. */
 type ChatModelEvent =

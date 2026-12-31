@@ -17,7 +17,7 @@ export function accessVfs(context: AiToolExecutionContext, path: string, operati
   if (!root) throw new VfsError('CONFLICT', '项目尚未打开', path)
   const allowed = PARTITIONS.filter(partition => {
     const scope = resourceScopes[partition]
-    return scope === 'memory' ? context.memoryAccess === 'write' || (operation === 'read' && context.memoryAccess === 'read')
+    return scope === 'memory' ? context.canAccessMemory
       : canAccessResource(context.resourceAccess, scope, operation)
   })
   const area = partitionOf(path)

@@ -321,6 +321,10 @@ app.whenReady().then(async () => {
     await waitFor("document.querySelector('[aria-label=发送消息]')?.disabled === false && !document.querySelector('[aria-label=停止生成]')", 'Draft could not be appended during a run')
     await fit()
     await shot('ai-chat-steering.png')
+    await js("emitChatChunk({type:'phase',phase:'waiting_model'})")
+    await waitFor("document.querySelector('.chat-run-status').textContent.includes('等待模型响应 · 1 秒')", 'Model wait timer did not advance')
+    await js("emitChatChunk({type:'phase',phase:'generating'})")
+    assert.equal(await js("document.querySelector('.chat-run-status').textContent.trim()"), '任务：生成回复')
     const updateRetry = (attempt, status) => js(`emitChatChunk(${JSON.stringify({ type: 'session_event',
       event: { type: 'model_retry', message: { id: 'model-retry', role: 'model_retry', attempt, maxAttempts: 2, status, timestamp: 1 } } })})`)
     const retrySelector = '.chat-timeline .chat-model-retry-card'

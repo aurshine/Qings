@@ -362,7 +362,7 @@ async function verifyProject() {
   assert.deepEqual((await listVfsSkills(root)).skills.filter(item => item.valid).map(item => item.name).sort(),
     ['custom-skill-creator', 'fiction-style-analysis', 'media-design', 'media-translator'])
   const notifications = []
-  const context = { rootPath: root, resourceAccess: { workspace: 'write', skills: 'write', plot: 'write' }, memoryAccess: 'write', sendResourceChanged: value => notifications.push(value) }
+  const context = { rootPath: root, resourceAccess: { workspace: 'write', skills: 'write', plot: 'write' }, canAccessMemory: true, sendResourceChanged: value => notifications.push(value) }
   const tools = new Map(createProjectTools(context).map(tool => [tool.name, tool]))
   assert.deepEqual([...tools.keys()].sort(), ['edit', 'move', 'read', 'search', 'write'])
   const call = (name, args) => tools.get(name).execute('sample', args)

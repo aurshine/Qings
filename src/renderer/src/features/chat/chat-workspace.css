@@ -224,6 +224,7 @@
 .chat-tool-status { flex: none; white-space: nowrap; font-size: var(--aw-text-caption); color: var(--aw-success); }
 .chat-tool-card[data-state='running'] > :is(.chat-tool-trigger, .chat-model-retry-row) .chat-tool-status { color: var(--aw-active-fg); }
 .chat-tool-card[data-state='error'] > :is(.chat-tool-trigger, .chat-model-retry-row) .chat-tool-status { color: var(--aw-danger); }
+.chat-model-retry-card { scroll-margin-block: 2px; }
 .chat-model-retry-card:is([data-state='stopped'], [data-state='interrupted']) .chat-tool-status { color: var(--aw-secondary-fg); }
 .chat-tool-card[data-state='partial'] > .chat-tool-trigger .chat-tool-status, .chat-tool-warning { color: var(--aw-warning); }
 .chat-tool-chevron { flex: none; color: var(--aw-secondary-fg); }

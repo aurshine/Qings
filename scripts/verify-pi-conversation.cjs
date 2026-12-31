@@ -71,8 +71,10 @@ async function main() {
       const breakdowns = []
       const contextLeaves = []
       const displayEvents = []
+      const phases = []
       assert.equal(runtime.hasRunningChats(), false)
       const pendingChat = runtime.chat(root, params, (channel, payload) => {
+        if (payload.chunk?.type === 'phase') phases.push(payload.chunk.phase)
         if (channel === 'ai:chat-stream:end') finish(payload)
         if (channel === 'ai:chat-stream:chunk' && 'error' in payload.chunk) errors.push(payload.chunk)
         if (channel === 'ai:chat-stream:chunk' && payload.chunk.type === 'context_usage') {
@@ -100,6 +102,8 @@ async function main() {
         await runtime.abortChat(status)
       }
       const end = await ended
+      if (status === 'tools') assert(phases.filter(phase => phase === 'waiting_model').length >= 2, 'Each model round needs a waiting status')
+      if (status === 'completed') assert(phases.includes('generating'))
       assert.equal(runtime.hasRunningChats(), false, 'A settled turn must not trigger an exit warning')
       display = await owner.load()
       assert.ok(contexts.length > 0, 'Conversation never published context usage')

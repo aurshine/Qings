@@ -44,6 +44,15 @@ interface PaneProps extends Omit<ChatDialogProps, 'onActiveSessionChange' | 'onR
   deleted: (id: string) => void;
 }
 
+function PhaseElapsed({ start }: { start: number }) {
+  const [seconds, setSeconds] = useState(() => Math.floor((performance.now() - start) / 1000));
+  useEffect(() => {
+    const timer = window.setInterval(() => setSeconds(Math.round((performance.now() - start) / 1000)), 1000);
+    return () => window.clearInterval(timer);
+  }, [start]);
+  return seconds > 0 ? <span aria-hidden="true"> · {seconds} 秒</span> : null;
+}
+
 function CompanionSessions({ rootPath, session, running, onSelect }: {
   rootPath: string | null;
   session: ChatSession;
@@ -214,7 +223,7 @@ export const ChatSessionPane: React.FC<PaneProps> = ({
     if (!steering) {
       submittedMessage.requestId = requestId;
       nextSession.runStatus = 'running';
-      nextSession.runPhase = 'reading';
+      nextSession.runPhase = 'preparing';
       setSession(nextSession);
     }
     shouldAutoScrollRef.current = true;
@@ -371,11 +380,13 @@ export const ChatSessionPane: React.FC<PaneProps> = ({
     }
   };
 
+  const phaseStarted = useMemo(() => performance.now(), [session.runStatus, session.runPhase]);
   if (!active) return null;
 
   const toolOccurrences = new Map<string, number>();
   const runStatusText = session.runStatus === 'running'
-    ? { reading: '阅读资料', modifying: '修改资源', waiting_author: '等待作者', finalizing: '收尾中', stopping: '停止收尾中' }[session.runPhase ?? 'reading']
+    ? { preparing: '准备请求', waiting_model: '等待模型响应', thinking: '模型思考中', generating: '生成回复', planning_tool: '生成工具调用',
+        reading: '阅读资料', modifying: '修改资源', waiting_author: '等待作者', finalizing: '收尾中', stopping: '停止收尾中' }[session.runPhase ?? 'preparing']
     : session.runStatus && session.runStatus !== 'idle'
       ? { completed: '已完成', incomplete: '部分完成 · Skill 未完成', failed: '失败', stopped: '已停止', interrupted: '上次运行中断' }[session.runStatus]
       : undefined;
@@ -392,7 +403,9 @@ export const ChatSessionPane: React.FC<PaneProps> = ({
                 : <h2 className="truncate text-sm font-semibold">{session.title}</h2>}
               {!isSidebar && <IconButton label="修改当前会话标题" type="button" className="chat-header-action chat-rename-title" disabled={!session.id} onClick={() => setRenameTitleOpen(true)}><Pencil size={13} /></IconButton>}
             </div>
-            {runStatusText && <div className="chat-run-status mt-0.5 text-xs aw-text-muted" role="status">任务：{runStatusText}</div>}
+            {runStatusText && <div className="chat-run-status mt-0.5 text-xs aw-text-muted" role="status">任务：{runStatusText}
+              {session.runStatus === 'running' && <PhaseElapsed key={session.runPhase} start={phaseStarted} />}
+            </div>}
           </div>
         </div>
         <div className="chat-header-actions">

@@ -31,7 +31,7 @@ try {
   assert.equal(path.dirname(path.resolve(fixture)), path.resolve(temp))
   fs.rmSync(fixture, { recursive: true, force: true })
 }
-const tools = createProjectTools({ rootPath: temp, resourceAccess: { workspace: 'write', plot: 'write', skills: 'write' }, memoryAccess: 'write', sendResourceChanged() {} })
+const tools = createProjectTools({ rootPath: temp, resourceAccess: { workspace: 'write', plot: 'write', skills: 'write' }, canAccessMemory: true, sendResourceChanged() {} })
 const configured = parse(catalog).tools.filter(item => item.enabled).map(item => item.id).sort()
 assert.deepEqual(tools.map(tool => tool.name).sort(), configured)
 assert.deepEqual(fs.readdirSync(path.join(root, 'tool-descriptions')).map(file => path.basename(file, '.md')).sort(), [...configured, 'subagent'].sort())

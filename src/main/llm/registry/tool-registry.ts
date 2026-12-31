@@ -45,14 +45,13 @@ export function createProjectTools(context: AiToolExecutionContext, toolIds?: st
   const tools = implementations.require(configured.map(tool => tool.id))
   return tools.filter(tool => {
     const metadata = getToolMetadata(tool.name), operation = metadata?.category === 'write' ? 'write' : 'read'
-    const memoryAllowed = context.memoryAccess === 'write' || (operation === 'read' && context.memoryAccess === 'read')
     const searchAllowed = (['workspace', 'plot', 'skills'] as const).some(scope => canAccessResource(context.resourceAccess, scope, 'read') && (!context.resourceSearchScopes || context.resourceSearchScopes.includes(scope)))
-      || (memoryAllowed && (!context.resourceSearchScopes || context.resourceSearchScopes.includes('memory')))
+      || (context.canAccessMemory && (!context.resourceSearchScopes || context.resourceSearchScopes.includes('memory')))
     return !!context.rootPath
       && (tool.name !== 'search' || searchAllowed)
       && (toolIds ? toolIds.includes(tool.name) : metadata?.visibility === 'public')
       && (!metadata?.scopes?.length || metadata.scopes.some(scope => canAccessResource(context.resourceAccess, scope, operation))
-        || memoryAllowed)
+        || context.canAccessMemory)
       && (operation !== 'write' || !!context.sendResourceChanged)
   }).map(tool => {
     if (!Object.hasOwn(TOOL_PRESENTERS, tool.name)) throw new Error('Tool 缺少执行详情展示：' + tool.name)

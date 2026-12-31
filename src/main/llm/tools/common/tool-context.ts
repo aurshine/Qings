@@ -3,7 +3,7 @@ import type { TurnFileChange } from '../../../../shared/turn-changes'
 import type { ResourceScope, ResourceAccess } from '../../runtime/runtime-config'
 
 export interface AiToolExecutionContext {
-  memoryAccess?: 'none' | 'read' | 'write'
+  canAccessMemory?: boolean
   rootPath: string | null
   onFilesCommitted?: (files: readonly TurnFileChange[]) => void
   workspaceReadPaths?: readonly string[]

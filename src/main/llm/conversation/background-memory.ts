@@ -1,5 +1,5 @@
 import type { SessionManager } from '@earendil-works/pi-coding-agent'
-import type { AiChatParams, UsageReport } from '../../../shared/ai-contracts'
+import type { UsageReport } from '../../../shared/ai-contracts'
 import type { ProjectModelRef } from '../../../shared/model-catalog'
 import type { ResourceChange } from '../../../shared/project-ref'
 import { logError } from '../../desktop/debug-log'
@@ -32,20 +32,9 @@ export interface BackgroundMemoryOptions {
 // Check untruncated author text, including delivered steering, before any auxiliary request.
 function declinesMemory(text: string) {
   const compact = text.replace(/\s+/g, '')
-  return /只读|(?:不(?:要|用|许|得|必|能|想让你)?|别|禁止|无需|勿)(?:再|自动|主动)?(?:保存|记录|记住|学习|留存|存储|(?:修改|更新|改|写入|写进|存入|记入|写)(?:任何|项目|长期)?(?:记忆|资源|文件))/.test(compact)
+  return /只读|(?:不(?:要|用|许|得|必|能|想让你)?|别|禁止|无需|勿)(?:再|自动|主动)?(?:保存|记录|记住|记一下|记下来|学习|留存|存储|(?:修改|更新|改|写入|写进|存入|记入|写)(?:任何|项目|长期)?(?:记忆|资源|文件))/.test(compact)
     || /(?:别|不要|勿)(?:把|将)[^。！？]{0,64}(?:保存|记住|记入|记到|记为|当作创作偏好|记忆)/.test(compact)
     || /\bread[- ]only\b|\b(?:do not|don't|don’t|never)\s+(?:save|remember|store|record|learn|memorize|write)\b/i.test(text)
-}
-
-/** Normal creation turns leave memory writes to the observer. */
-export function mainMemoryAccess(root: string, params: AiChatParams): 'read' | 'write' {
-  const content = params.input.content
-  const text = params.inputMetadata?.sourceText ?? (typeof content === 'string' ? content
-    : content.flatMap(part => part.type === 'text' ? [part.text] : []).join(''))
-  if (declinesMemory(text)) return 'read'
-  if (!readAISettings(root).backgroundMemory) return 'write'
-  const maintenance = /(?:^|[，。！？；：\n]\s*)(?:请|帮我|麻烦|你|以后|后续|接下来)?(?:先|也|再|把|将)?(?:记住|记下来|记一下|忘掉|遗忘)|(?:保存|写入|记入|存入|更新|修改|整理|清理|更正|修订|删除|移除|撤回|删掉|编辑|维护)[^。！？\n]{0,40}(?:记忆|\/memory)|(?:记忆|\/memory)[^。！？\n]{0,40}(?:保存|改成|改为|更新|修改|整理|清理|更正|删除|删掉|移除)|\b(?:remember|forget|(?:save|update|delete|edit) .*memory)\b/i
-  return maintenance.test(text) ? 'write' : 'read'
 }
 
 type Branch = ReturnType<SessionManager['getBranch']>

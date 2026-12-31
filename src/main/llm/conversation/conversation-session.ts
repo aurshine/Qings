@@ -132,7 +132,7 @@ export class ConversationSession {
 
   async runTurn({ model, prompt, projectMemory, input, tools, createDelegation, signal, onChunk, onUsage }: ConversationRunOptions) {
     if (!this.requestId) throw new Error('会话未准备好执行本轮消息')
-    onChunk?.({ type: 'phase', phase: 'reading' })
+    onChunk?.({ type: 'phase', phase: 'preparing' })
     const reportUsage = (usage: UsageReport, identity?: ProjectModelRef) => {
       onUsage?.(usage, identity)
       onChunk?.({ type: 'usage', usage })
