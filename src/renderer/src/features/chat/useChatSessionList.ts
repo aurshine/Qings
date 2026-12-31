@@ -7,6 +7,7 @@ const noRuns: ChatSessionMeta[] = [];
 
 export function useChatSessionList(rootPath: string | null, running: ChatSessionMeta[] = noRuns) {
   const [sessions, setSessions] = useState<ChatSessionMeta[]>([]);
+  const [contentRevision, setContentRevision] = useState(0);
   const generation = useRef(0);
   const reload = useCallback(async () => {
     const request = ++generation.current;
@@ -21,10 +22,14 @@ export function useChatSessionList(rootPath: string | null, running: ChatSession
   useEffect(() => {
     setSessions([]);
     void reload();
-    window.addEventListener(CHAT_SESSIONS_UPDATED_EVENT, reload);
+    const onUpdated = (event: Event) => {
+      if (event instanceof CustomEvent && event.detail === 'content') setContentRevision(value => value + 1);
+      void reload();
+    };
+    window.addEventListener(CHAT_SESSIONS_UPDATED_EVENT, onUpdated);
     return () => {
       generation.current++;
-      window.removeEventListener(CHAT_SESSIONS_UPDATED_EVENT, reload);
+      window.removeEventListener(CHAT_SESSIONS_UPDATED_EVENT, onUpdated);
     };
   }, [reload]);
 
@@ -35,5 +40,5 @@ export function useChatSessionList(rootPath: string | null, running: ChatSession
       .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
     return { merged, ids };
   }, [running, sessions]);
-  return { sessions: merged, runningIds: ids, reload };
+  return { sessions: merged, runningIds: ids, contentRevision, reload };
 }

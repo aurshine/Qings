@@ -353,6 +353,7 @@ export const ChatSessionPane: React.FC<PaneProps> = ({
     const replacement = next.messages.filter(message => message.role === 'user')[index];
     if (replacement) preserveVersionPosition(messageId, replacement.id);
     setSession(normalizeLoadedSession(next));
+    window.dispatchEvent(new CustomEvent(CHAT_SESSIONS_UPDATED_EVENT, { detail: 'content' }));
   });
 
   const handleDeleteSession = async () => {

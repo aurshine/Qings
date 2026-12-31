@@ -1,4 +1,5 @@
 import React from 'react'
+import { CHAT_SESSIONS_UPDATED_EVENT } from '../../src/renderer/src/constants'
 import { createRoot } from 'react-dom/client'
 import { flushSync } from 'react-dom'
 import { ChatDialog } from '../../src/renderer/src/features/chat/ChatDialog'
@@ -47,15 +48,19 @@ export async function verifyChatBranches() {
   const updateVersions = () => {
     for (const snapshot of snapshots.values()) for (const message of snapshot.messages) if (message.role === 'user' && versionUsers.includes(message.id)) message.versions = versionUsers.length > 1 ? { current: versionUsers.indexOf(message.id) + 1, branchIds: [...versionLeaves] } : undefined
   }
+  let searches = 0
   window.electronAPI = {
     onAiResourceChanged: () => () => {},
     onAiChatStreamChunk: callback => { chunks.add(callback); return () => { chunks.delete(callback) } },
     aiChatSteer: async params => { additions.push(params) },
     chatListSessions: async () => [original],
-    chatSearchMessages: async () => [
-      { sessionId: original.id, messageId: 'user', role: 'user', excerpt: '尝试另一个结局。' },
-      { sessionId: original.id, messageId: 'answer', role: 'assistant', excerpt: '原始讨论与结局仍然保留。' },
-    ],
+    chatSearchMessages: async () => {
+      searches++
+      return [
+        { sessionId: original.id, messageId: 'user', role: 'user', excerpt: '尝试另一个结局。' },
+        { sessionId: original.id, messageId: 'answer', role: 'assistant', excerpt: '原始讨论与结局仍然保留。' },
+      ]
+    },
     chatBranchSession: async (_, id, point) => {
       assert(id === original.id && point === 'point', 'Branch must use the native turn boundary')
       copies++
@@ -126,6 +131,12 @@ export async function verifyChatBranches() {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, '结局')
   search.dispatchEvent(new Event('input', { bubbles: true }))
   await new Promise(resolve => setTimeout(resolve, 350))
+  window.dispatchEvent(new CustomEvent(CHAT_SESSIONS_UPDATED_EVENT))
+  await new Promise(resolve => setTimeout(resolve, 350))
+  assert(searches === 1, 'Metadata changes must not rescan all transcripts')
+  window.dispatchEvent(new CustomEvent(CHAT_SESSIONS_UPDATED_EVENT, { detail: 'content' }))
+  await new Promise(resolve => setTimeout(resolve, 350))
+  assert(Number(searches) === 2, 'New transcript content must refresh active search')
   const hits = sidebar.querySelectorAll<HTMLButtonElement>('.chat-search-hit')
   assert(hits.length === 2 && sidebar.querySelectorAll('mark').length === 3, 'Expected highlighted title and both message excerpts')
   for (const index of [1, 0, 1]) {

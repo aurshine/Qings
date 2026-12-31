@@ -69,37 +69,43 @@ async function main() {
   assert.equal(session.contentCount, characterCount('disk'), 'Rebase invalidates derived count')
   await session.finish()
 
+  // Moving a file flushes the old session first. A failed recovery write must keep the prior snapshot.
   const previousAddress = '/backstage/主线/旧名.md'
   const nextAddress = '/backstage/主线/新名.md'
   const snapshots = new Map()
   let rejectNewDraft = true
-  const renamed = new DocumentSession(root, previousAddress, { value: '正文', version: 'v1' }, async (value, version, document) => {
-    assert.equal(document.key, previousAddress)
-    assert.equal(version, 'v1')
-    document.change('改名后继续写')
-    document.relocateDraft(nextAddress)
-    return { value, version: 'v2' }
-  }, undefined, {
+  const drafts = {
     read: async () => null,
     write: async (value, key) => {
-      if (key === nextAddress && rejectNewDraft) throw new Error('恢复草稿写入失败')
+      if (snapshots.has(key) && rejectNewDraft) throw new Error('恢复草稿写入失败')
       if (value === null) snapshots.delete(key)
       else snapshots.set(key, value)
     },
-  })
-  await renamed.whenReady()
-  renamed.change('改名时的正文')
-  await assert.rejects(renamed.flush(), /恢复草稿写入失败/)
-  assert.equal(renamed.value, '改名后继续写')
-  assert.equal(renamed.key, nextAddress)
-  assert.ok(snapshots.has(previousAddress), 'Keep the old recovery copy until its replacement is durable')
+  }
+  const previous = new DocumentSession(root, previousAddress, { value: '正文', version: 'v1' }, async (value, version) => {
+    if (version === 'v1') previous.change('保存期间继续写')
+    return { value, version: 'v2' }
+  }, undefined, drafts)
+  await previous.whenReady()
+  const revision = previous.getRevision()
+  previous.change('改名时的正文')
+  assert.ok(previous.getRevision() > revision)
+  await assert.rejects(previous.flush(), /恢复草稿写入失败/)
+  assert.equal(previous.value, '保存期间继续写')
+  assert.equal(JSON.parse(snapshots.get(previousAddress)).value, '改名时的正文')
   rejectNewDraft = false
-  await renamed.persist()
+  await previous.persist()
+  const recovered = JSON.parse(snapshots.get(previousAddress))
+  assert.equal(recovered.value, '保存期间继续写')
+  assert.equal(recovered.baseline.version, 'v2')
+  await previous.flush()
+  assert.equal(snapshots.size, 0)
+  const moved = new DocumentSession(root, nextAddress, previous.baseline, async value => ({ value, version: 'v3' }), undefined, drafts)
+  await moved.whenReady()
+  moved.change('改名后继续写')
+  await moved.persist()
   assert.deepEqual([...snapshots.keys()], [nextAddress])
-  const recoveredRename = JSON.parse(snapshots.get(nextAddress))
-  assert.equal(recoveredRename.value, '改名后继续写')
-  assert.equal(recoveredRename.baseline.version, 'v2')
-  await renamed.finish()
+  await moved.finish()
   assert.equal(snapshots.size, 0)
 
   let tempRaw = null, tempWrites = 0

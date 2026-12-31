@@ -42,6 +42,7 @@ CODE_AUDIT.md
 
 # Local project data and credentials
 .llm.yaml
+.qings-backup-*/
 /vfs/
 /pi/
 /chat/

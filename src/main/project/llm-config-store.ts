@@ -4,7 +4,7 @@ import { parseDocument, stringify } from 'yaml'
 import { resolveProjectPath } from './project-path-guard'
 import { writeTextFileAtomicSync } from '../desktop/atomic-write'
 import { CHATGPT_PROVIDER_ID } from '../../shared/chatgpt'
-import { AUXILIARY_TASKS, MEMORY_MAX, MEMORY_PRESETS, type AISettingsState } from '../../shared/ai-settings'
+import { AUXILIARY_TASKS, MEMORY_PRESETS, type AISettingsState } from '../../shared/ai-settings'
 import type { ProviderConfiguration } from '../../shared/model-configuration'
 import { REASONING_EFFORTS } from '../../shared/model-catalog'
 
@@ -48,7 +48,6 @@ function validateSettings(settings: unknown): void {
   if (settings === undefined) return
   if (!isMapping(settings) || (settings.defaultProvider !== undefined && typeof settings.defaultProvider !== 'string')
     || (settings.defaultModel !== undefined && typeof settings.defaultModel !== 'string')) throw new Error('默认模型配置无效')
-  if (settings.defaultThinkingLevel !== undefined && !REASONING_EFFORTS.some(level => level === settings.defaultThinkingLevel)) throw new Error('思考强度无效')
   const levels = settings.modelThinkingLevels
   if (levels !== undefined && (!isMapping(levels) || Object.entries(levels).some(([key, level]) =>
     key.indexOf('/') <= 0 || !REASONING_EFFORTS.some(effort => effort === level)))) throw new Error('模型思考强度无效')
@@ -63,15 +62,8 @@ function validateSettings(settings: unknown): void {
     }
   }
   const schedule = settings.memorySchedule
-  if (schedule !== undefined) {
-    if (!isMapping(schedule) || Object.keys(schedule).length !== 3 || typeof schedule.onSessionChange !== 'boolean'
-      || typeof schedule.frequency !== 'string' || !(schedule.frequency === 'custom' || Object.hasOwn(MEMORY_PRESETS, schedule.frequency))
-      || !isMapping(schedule.custom) || Object.keys(schedule.custom).length !== 3) throw new Error('学习频率无效')
-    for (const [key, max] of Object.entries(MEMORY_MAX)) {
-      const value = schedule.custom[key]
-      if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > max) throw new Error('自定义学习频率无效')
-    }
-  }
+  if (schedule !== undefined && (!isMapping(schedule) || Object.keys(schedule).length !== 1 || typeof schedule.frequency !== 'string'
+    || !Object.hasOwn(MEMORY_PRESETS, schedule.frequency))) throw new Error('学习频率无效')
 }
 
 function validateChatGPT(value: unknown): void {
@@ -134,9 +126,13 @@ export function readLLMDocument(root: string): LLMConfigDocument {
   const file = llmConfigPath(root)
   if (!fs.existsSync(file)) return { llm: [] }
   if (fs.statSync(file).size > 1024 * 1024) throw new Error('LLM 配置文件过大')
+  return parseLLMDocument(fs.readFileSync(file, 'utf8'))
+}
+
+export function parseLLMDocument(content: string): LLMConfigDocument {
   // Parser diagnostics can contain source lines with credentials. Never expose them.
   try {
-    const document = parseDocument(fs.readFileSync(file, 'utf8'))
+    const document = parseDocument(content)
     if (document.errors.length) throw new Error()
     const data = document.toJS({ maxAliasCount: 0 })
     if (!data || typeof data !== 'object') throw new Error()

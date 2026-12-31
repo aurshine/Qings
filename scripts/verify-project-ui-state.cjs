@@ -198,11 +198,11 @@ async function verifyPortability() {
   const first = path.join(sandbox, 'first')
   const second = path.join(sandbox, 'second')
   const copy = path.join(sandbox, 'copied')
-  const { readAISettings, saveAISettings } = await loadPiFixture(`export { readAISettings, saveAISettings } from './src/main/project/ai-settings-store';`, 'portability')
+  const { readAISettings, patchAISettings } = await loadPiFixture(`export { readAISettings, patchAISettings } from './src/main/project/ai-settings-store';`, 'portability')
   try {
     fs.mkdirSync(first)
     fs.mkdirSync(second)
-    await saveAISettings(first, { defaultProvider: 'custom', defaultModel: 'writer',
+    await patchAISettings(first, { defaultProvider: 'custom', defaultModel: 'writer',
       modelThinkingLevels: { 'custom/writer': 'high', 'custom/editor': 'low' } })
     patchProjectUIState(first, { appearance: { themeId: 'ia-dark' } })
     patchProjectUIState(first, { lastActiveFile: '/fiction/chapters/opening.md' })

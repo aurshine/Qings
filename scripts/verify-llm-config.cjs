@@ -14,50 +14,75 @@ async function main() {
   try {
     const api = await loadPiFixture(`
       export { setApiKey, getApiKey, deleteApiKey } from './src/main/desktop/secretStore';
-      export { readAISettings, saveAISettings } from './src/main/project/ai-settings-store';
+      export { readAISettings, patchAISettings } from './src/main/project/ai-settings-store';
       export { readLLMConfig } from './src/main/project/llm-config-store';
       export { updateModelConfig } from './src/main/project/model-config-store';
       export { getModelCatalog, createProjectModelRuntime } from './src/main/llm/models/project-model-runtime';
       export { resolveClientConfig } from './src/main/llm/models/model-resolver';
     `, 'llm-config', { electron: `export const app = { getPath: () => globalThis.__llmUserData }; export const safeStorage = { isEncryptionAvailable: () => { throw new Error('API keys must not use OS encryption'); } }; export const net = {};` })
     const file = path.join(root, '.llm.yaml')
-    await api.saveAISettings(root, { defaultProvider: 'deepseek', defaultModel: 'deepseek-flash', selectedModels: { deepseek: ['deepseek-flash'] } })
+    await api.patchAISettings(root, { defaultProvider: 'deepseek', defaultModel: 'deepseek-flash', selectedModels: { deepseek: ['deepseek-flash'] } })
     assert.deepEqual(parse(fs.readFileSync(file, 'utf8')).llm, [], 'Unconfigured providers must not persist')
     for (const legacy of ['models.json', 'settings.json', 'model-selection.json']) {
       assert(!fs.existsSync(path.join(root, 'pi', legacy)), `Saving must not create ${legacy}`)
     }
     assert.equal(api.setApiKey('deepseek', 'fixture-key', root, 'https://api.deepseek.com').ok, true)
-    await api.saveAISettings(root, { defaultProvider: 'deepseek', defaultModel: 'deepseek-flash', selectedModels: { deepseek: ['deepseek-flash'] } })
+    await api.patchAISettings(root, { defaultProvider: 'deepseek', defaultModel: 'deepseek-flash', selectedModels: { deepseek: ['deepseek-flash'] } })
     assert.deepEqual(parse(fs.readFileSync(file, 'utf8')).llm, [{ provider: 'deepseek', API_KEY: 'fixture-key', url: 'https://api.deepseek.com', models: ['deepseek-flash'] }])
     assert.equal(api.getApiKey('deepseek', other).key, '')
-    const catalog = await api.getModelCatalog(root)
+    const read = fs.readFileSync
+    let yamlReads = 0
+    fs.readFileSync = function (target, ...args) {
+      if (target === file) yamlReads++
+      return read.call(this, target, ...args)
+    }
+    let catalog
+    try { catalog = await api.getModelCatalog(root) }
+    finally { fs.readFileSync = read }
+    console.log(`Catalog refresh: ${yamlReads} YAML reads for ${catalog.length} providers`)
+    assert(yamlReads > 0 && yamlReads < catalog.length, 'Catalog must not reparse YAML per provider')
     const provider = catalog.find(entry => entry.id === 'deepseek')
     assert.equal(provider.configured, true)
-    assert.deepEqual(provider.selectedModels, ['deepseek-flash'])
+    assert(catalog.every(entry => !Object.hasOwn(entry, 'selectedModels')), 'Selection belongs to AI settings only')
     assert(!JSON.stringify(catalog).includes('fixture-key'), 'Catalog must not expose credentials')
     assert.deepEqual(api.readAISettings(root).selectedModels.deepseek, ['deepseek-flash'])
     assert.deepEqual(api.readAISettings(root).auxiliaryModels, [])
     assert.equal(api.readAISettings(root).backgroundMemory, false)
-    api.saveAISettings(root, { ...api.readAISettings(root), backgroundMemory: true })
-    assert.throws(() => api.saveAISettings(root, { ...api.readAISettings(root), backgroundMemory: 'yes' }), /后台记忆开关无效/)
+    api.patchAISettings(root, { backgroundMemory: true })
+    assert.throws(() => api.patchAISettings(root, { backgroundMemory: 'yes' }), /后台记忆开关无效/)
     assert.equal(api.readAISettings(other).backgroundMemory, false)
     const auxiliaryModels = [
       { provider: 'deepseek', model: 'deepseek-flash' },
       { provider: 'custom', model: 'deepseek-flash' },
     ]
-    api.saveAISettings(root, { ...api.readAISettings(root), auxiliaryModels })
+    api.patchAISettings(root, { auxiliaryModels })
     assert.equal(api.readAISettings(root).backgroundMemory, true)
     assert.deepEqual(parse(fs.readFileSync(file, 'utf8')).settings.auxiliaryModels, auxiliaryModels)
     assert.deepEqual(api.readAISettings(other).auxiliaryModels, [], 'Auxiliary models must be scoped to the project')
-    const memorySchedule = { frequency: 'custom', custom: { minutes: 11, turns: 9, characters: 3200 }, onSessionChange: false }
+    const memorySchedule = { frequency: 'high' }
+    assert.throws(() => api.patchAISettings(root, { themeId: 'x' }), /字段无效/)
+    assert.throws(() => api.patchAISettings(root, { defaultModel: 123 }), /默认模型配置无效/)
+    assert.deepEqual(api.readAISettings(root).selectedModels.deepseek, ['deepseek-flash'])
+    const originalConfig = fs.readFileSync(file, 'utf8')
+    const previous = parse(originalConfig)
+    for (const frequency of ['custom', 'high']) {
+      previous.settings.memorySchedule = { frequency, custom: { minutes: 11, turns: 9, characters: 3200 }, onSessionChange: false }
+      const oldConfig = stringify(previous)
+      fs.writeFileSync(file, oldConfig)
+      assert.throws(() => api.readAISettings(root), /配置无效/)
+      assert.throws(() => api.patchAISettings(root, { backgroundMemory: true }), /配置无效/)
+      assert.equal(fs.readFileSync(file, 'utf8'), oldConfig, 'Application must not migrate old settings')
+    }
+    fs.writeFileSync(file, originalConfig)
     const auxiliaryTasks = { memory: { independent: true, models: [{ ...auxiliaryModels[0], effort: 'high' }] } }
-    api.saveAISettings(root, { ...api.readAISettings(root), memorySchedule, auxiliaryTasks })
+    api.patchAISettings(root, { memorySchedule, auxiliaryTasks })
     assert.deepEqual(api.readAISettings(root).memorySchedule, memorySchedule)
     assert.deepEqual(api.readAISettings(root).auxiliaryTasks, auxiliaryTasks)
     assert.deepEqual(api.readAISettings(other).auxiliaryTasks, {})
-    assert.throws(() => api.saveAISettings(root, { ...api.readAISettings(root), memorySchedule: {
-      ...memorySchedule, custom: { ...memorySchedule.custom, turns: 0 } } }), /学习频率无效/)
-    assert.throws(() => api.saveAISettings(root, { ...api.readAISettings(root), auxiliaryTasks: { unknown: auxiliaryTasks.memory } }), /辅助任务配置无效/)
+    for (const frequency of ['custom', 'invalid', null]) {
+      assert.throws(() => api.patchAISettings(root, { memorySchedule: { frequency } }), /学习频率无效/)
+    }
+    assert.throws(() => api.patchAISettings(root, { auxiliaryTasks: { unknown: auxiliaryTasks.memory } }), /辅助任务配置无效/)
     for (const [invalid, error] of [
       [[{ ...auxiliaryModels[0], effort: 'invalid' }], /思考强度无效/],
       [[auxiliaryModels[0], auxiliaryModels[0]], /辅助模型不能重复/],
@@ -65,7 +90,7 @@ async function main() {
       [[{ ...auxiliaryModels[0], API_KEY: 'unexpected' }], /辅助模型必须包含/],
       [null, /辅助模型必须是列表/],
     ]) {
-      assert.throws(() => api.saveAISettings(root, { ...api.readAISettings(root), auxiliaryModels: invalid }), error)
+      assert.throws(() => api.patchAISettings(root, { auxiliaryModels: invalid }), error)
       assert.deepEqual(api.readAISettings(root).auxiliaryModels, auxiliaryModels)
     }
 
@@ -74,7 +99,7 @@ async function main() {
     edited.llm[0].models = ['deepseek-v4-pro']
     fs.writeFileSync(file, stringify(edited))
     const refreshed = (await api.getModelCatalog(root)).find(entry => entry.id === 'deepseek')
-    assert.deepEqual(refreshed.selectedModels, ['deepseek-v4-pro'])
+    assert.deepEqual(api.readAISettings(root).selectedModels.deepseek, ['deepseek-v4-pro'])
     assert.equal(refreshed.models.find(model => model.id === 'deepseek-flash').baseUrl, edited.llm[0].url)
     const resolved = await api.resolveClientConfig(root, { provider: 'deepseek', model: 'deepseek-flash' })
     assert.equal(resolved.model.baseUrl, edited.llm[0].url)
@@ -100,7 +125,7 @@ async function main() {
     assert.equal(fs.readFileSync(path.join(root, 'pi/models.json'), 'utf8'), 'obsolete model configuration')
 
     await Promise.all([
-      api.saveAISettings(root, { defaultProvider: 'deepseek', defaultModel: 'deepseek-flash', selectedModels: { deepseek: ['deepseek-flash'] } }),
+      api.patchAISettings(root, { defaultProvider: 'deepseek', defaultModel: 'deepseek-flash', selectedModels: { deepseek: ['deepseek-flash'] } }),
       Promise.resolve().then(() => api.setApiKey('deepseek', 'replacement-key', root)),
       api.updateModelConfig(root, 'custom', { baseUrl: 'https://example.test/v1', api: 'openai-completions' }),
     ])
@@ -110,10 +135,10 @@ async function main() {
     assert.equal(api.deleteApiKey('deepseek', root), true)
     assert.deepEqual(api.readLLMConfig(root), [])
     assert.equal((await api.getModelCatalog(root)).find(entry => entry.id === 'deepseek').configured, false)
-    await api.saveAISettings(root, { defaultProvider: 'deepseek', defaultModel: '', selectedModels: { deepseek: ['deepseek-flash'] } })
+    await api.patchAISettings(root, { defaultProvider: 'deepseek', defaultModel: '', selectedModels: { deepseek: ['deepseek-flash'] } })
     assert.deepEqual(api.readLLMConfig(root), [], 'A stale settings save must not resurrect deleted keys')
     assert.deepEqual(api.readAISettings(root).auxiliaryModels, auxiliaryModels, 'Other settings saves must preserve the ordered list')
-    api.saveAISettings(root, { ...api.readAISettings(root), auxiliaryModels: [] })
+    api.patchAISettings(root, { auxiliaryModels: [] })
     assert.deepEqual(parse(fs.readFileSync(file, 'utf8')).settings.auxiliaryModels, [])
     for (const invalid of [
       'llm: [secret-in-invalid-source: [',

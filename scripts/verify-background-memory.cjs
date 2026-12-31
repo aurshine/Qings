@@ -25,7 +25,7 @@ async function main() {
     export { initPromptLoader } from './src/main/llm/prompt-loader'
     export { initializeRuntimeConfiguration } from './src/main/llm/runtime/runtime-config'
     export { initializeToolRegistryConfiguration } from './src/main/llm/registry/tool-registry'
-    export { saveAISettings } from './src/main/project/ai-settings-store'
+    export { patchAISettings } from './src/main/project/ai-settings-store'
     export { getProjectVfs } from './src/main/project/project-vfs'
     export { recordTokenUsage, getTokenUsageRecords, releaseTokenUsageCache } from './src/main/project/token-usage-store'
   `, 'background-memory', {
@@ -62,16 +62,16 @@ async function main() {
     await pool.transaction('/fiction', tx => tx.declare('/fiction/chapter.md', 'file'))
     assert.ok(!(await chat('off', '未开启时的材料')).error)
     assert.equal(learned.length, 0)
-    runtime.saveAISettings(root, { defaultProvider: 'fixture', defaultModel: 'fixture', backgroundMemory: true })
-    const context = (...texts) => runtime.memoryContext(root, { getBranch: () => texts.flatMap((text, i) => [
+    runtime.patchAISettings(root, { defaultProvider: 'fixture', defaultModel: 'fixture', backgroundMemory: true })
+    const context = (...texts) => runtime.memoryInputSize(root, { getBranch: () => texts.flatMap((text, i) => [
       { type: 'custom', customType: 'qings.input', data: { requestId: 'context', sourceText: text } },
       { type: 'message', id: String(i), message: { role: 'user', content: text } },
     ]) }, 'context')
-    assert.deepEqual(context('这段可以记住。', '先不要保存任何记忆。'), [], 'A delivered correction must veto learning')
-    assert.deepEqual(context('Do not store this conversation.'), [])
-    assert.deepEqual(context('请不要将此内容写进长期记忆。'), [])
-    assert.deepEqual(context('字'.repeat(12_001)), [])
-    assert.equal(context('不要把人物说话前的犹豫全部删掉。')[0].role, 'user')
+    assert.deepEqual(context('这段可以记住。', '先不要保存任何记忆。'), 0, 'A delivered correction must veto learning')
+    assert.deepEqual(context('Do not store this conversation.'), 0)
+    assert.deepEqual(context('请不要将此内容写进长期记忆。'), 0)
+    assert.deepEqual(context('字'.repeat(12_001)), 0)
+    assert.equal(context('不要把人物说话前的犹豫全部删掉。'), '不要把人物说话前的犹豫全部删掉。'.length)
     write = { target: '/fiction/chapter.md', content: '少女把钥匙藏进袖口。' }
     const result = await chat('draft', '帮我写一段告别')
     assert.ok(!result.error, JSON.stringify(result.error))
@@ -124,9 +124,7 @@ async function main() {
     await wait()
     assert.equal(learned.at(-1).requestId, 'after')
     assert.ok(learned.at(-1).messages.every(message => message.current))
-    assert.deepEqual(JSON.parse(fs.readFileSync(workFile, 'utf8')), {
-      pending: [], notes: [], stats: { lastLearned: runtime.getMemoryStatus(root).lastLearned, count: runtime.getMemoryStatus(root).today },
-    })
+    assert.ok(!fs.existsSync(workFile), 'An empty queue must not leave a statistics file')
     await chat('restore', '恢复未处理轮次')
     await runtime.cancelBackgroundMemory(root)
     assert.ok(fs.existsSync(workFile))
@@ -149,9 +147,7 @@ async function main() {
     await runtime.forgetSessionMemory(root, 'long')
     await wait()
     assert.equal(learned.at(-1).requestId, 'threshold')
-    assert.deepEqual(JSON.parse(fs.readFileSync(workFile, 'utf8')), {
-      pending: [], notes: [], stats: { lastLearned: runtime.getMemoryStatus(root).lastLearned, count: runtime.getMemoryStatus(root).today },
-    })
+    assert.ok(!fs.existsSync(workFile), 'An empty queue must not leave a statistics file')
     const nativeTimeout = globalThis.setTimeout
     let idle
     const observed = Promise.withResolvers()
@@ -171,24 +167,23 @@ async function main() {
       globalThis.setTimeout = nativeTimeout
       gate = undefined
     }
-    const custom = { frequency: 'custom', custom: { minutes: 7, turns: 3, characters: 12000 }, onSessionChange: false }
-    runtime.updateMemorySchedule(root, custom)
+    runtime.updateMemorySchedule(root, { frequency: 'low' })
     await chat('manual1', '一轮', 'long')
-    await chat('manual2', '另一轮', 'another')
-    assert.equal(runtime.getMemoryStatus(root).pending, 2)
+    await chat('manual2', '另一轮', 'long')
+    assert.deepEqual(JSON.parse(fs.readFileSync(workFile, 'utf8')).pending.map(t => t.size), [2, 3])
     assert.equal(learned.at(-1).requestId, 'idle')
     const before = learned.length
-    assert.equal(runtime.learnNow(root).running, true)
-    runtime.learnNow(root)
+    assert.equal(runtime.learnNow(root), 'started')
+    assert.equal(runtime.learnNow(root), 'busy')
     await wait()
-    assert.deepEqual(learned.slice(before).map(t => t.requestId), ['manual1', 'manual2'])
-    assert.equal(runtime.getMemoryStatus(root).pending, 0)
-    await chat('change', '更新频率', 'another')
-    runtime.updateMemorySchedule(root, { ...custom, custom: { ...custom.custom, turns: 1 } })
-    assert.equal(runtime.getMemoryStatus(root).running, true)
+    assert.deepEqual(learned.slice(before).map(t => t.requestId), ['manual2'])
+    assert.equal(runtime.learnNow(root), 'empty')
+    await chat('change', '字'.repeat(6000), 'another')
+    assert.equal(learned.at(-1).requestId, 'manual2')
+    runtime.updateMemorySchedule(root, { frequency: 'high' })
+    assert.equal(runtime.learnNow(root), 'busy')
     await wait()
     assert.equal(learned.at(-1).requestId, 'change')
-    runtime.updateMemorySchedule(root, custom)
     await chat('disabled', '关闭前', 'long')
     await runtime.cancelBackgroundMemory(root, true)
     assert.ok(!fs.existsSync(workFile))

@@ -1,3 +1,4 @@
+import type { AssetImageMime } from './image-limits'
 import type { ProjectRef } from './project-ref'
 import type { ProjectModelRef, ReasoningEffort } from './model-catalog'
 import type { ModelRetryMessage, SubagentStep } from './app-contracts'
@@ -23,7 +24,7 @@ export type ResourceAccess = 'none' | 'read' | 'write'
 interface ChatImageAssetInput {
   type: 'image_asset'
   assetId: string
-  mimeType: 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif'
+  mimeType: AssetImageMime
 }
 export interface ChatTurnInput { content: string | Array<ChatTextContent | ChatImageAssetInput> }
 

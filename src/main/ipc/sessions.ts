@@ -16,7 +16,17 @@ export function registerSessionHandlers(): void {
     branchChatSession(requireOpenedProjectPath(rootPath), sessionId, point))
   handleTrustedIpc('chat:forkBranch', (_event, rootPath: string, sessionId: string, userId: string) => forkChatBranch(requireOpenedProjectPath(rootPath), sessionId, userId))
   handleTrustedIpc('chat:selectBranch', (_event, rootPath: string, sessionId: string, branchId: string) => selectChatBranch(requireOpenedProjectPath(rootPath), sessionId, branchId))
-  handleTrustedIpc('chat:searchMessages', (_event, rootPath: string, query: string) => searchChatMessages(requireOpenedProjectPath(rootPath), query))
+  // Each window has one search field. Clearing it also cancels a pending read.
+  const searches = new WeakMap<Electron.WebContents, AbortController>()
+  handleTrustedIpc('chat:searchMessages', async ({ sender }, rootPath: string, query: string) => {
+    const root = requireOpenedProjectPath(rootPath)
+    searches.get(sender)?.abort()
+    if (!query.trim()) return []
+    const current = new AbortController()
+    searches.set(sender, current)
+    try { return await searchChatMessages(root, query, current.signal) }
+    finally { if (searches.get(sender) === current) searches.delete(sender) }
+  })
   handleTrustedIpc('chat:listSessions', async (_event, rootPath: string) => listChatSessions(requireOpenedProjectPath(rootPath)))
   handleTrustedIpc('chat:loadSession', (_event, rootPath: string, sessionId: string) => loadChatSession(requireOpenedProjectPath(rootPath), sessionId))
   handleTrustedIpc('chat:readToolText', (_event, rootPath: string, sessionId: string, toolCallId: string, index: number, offset: number, childCallId?: string) =>

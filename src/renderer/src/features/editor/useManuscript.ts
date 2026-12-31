@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { showError, showToast } from '../../utils/toastManager'
 import type { ManuscriptDraft, ManuscriptSnapshot } from '../../../../shared/manuscript'
 import { MAX_MANUSCRIPT_BYTES } from '../../../../shared/manuscript'
-import { acquireDocumentSession, observeDocument, flushEditorSaves, discardEditorSave, editorDiscardPending, registerEditorSave } from '../../hooks/useRecoverableSave'
+import { acquireDocumentSession, useDocumentRevision, flushEditorSaves, discardEditorSave, editorDiscardPending, registerEditorSave } from '../../hooks/useRecoverableSave'
 import { DocumentSession, DocumentConflict, type SavedValue } from '../../hooks/document-session'
 import { settleEditorInputs } from '../../hooks/editor-input'
 
@@ -12,7 +12,6 @@ const api = () => window.electronAPI
 const normalize = (path: string) => path.toLowerCase()
 interface ActiveDocument {
   session: DocumentSession<string>
-  path: string
   observedDisk?: { baseline: SavedValue<string>; digest: string }
 }
 
@@ -21,7 +20,7 @@ export function useManuscript(rootPath: string | null, setRoot: (path: string) =
   const lastKey = area === 'fiction' ? 'lastActiveFile' : area === 'memory' ? 'lastMemoryFile' : 'lastBackstageFile'
   const [document, setDocument] = useState<ActiveDocument | null>(null)
   const current = useRef<ActiveDocument | null>(null)
-  const [, redraw] = useState(0)
+  useDocumentRevision(document?.session ?? null)
   const activeProjectRoot = useRef(rootPath)
   const refreshing = useRef<object | null>(null)
   const ready = useRef(false)
@@ -57,7 +56,7 @@ export function useManuscript(rootPath: string | null, setRoot: (path: string) =
         throw error
       }
     }
-    const session = acquireDocumentSession(root, path, () => new DocumentSession(root, path, { value: disk.content, version: disk.digest }, writer, value => typeof value === 'string', {
+    return acquireDocumentSession(root, path, () => new DocumentSession(root, path, { value: disk.content, version: disk.digest }, writer, value => typeof value === 'string', {
       read: async () => {
         const draft = await api().readManuscriptDraft(path, root)
         baselineRef = draft?.baselineRef; baselineVersion = draft?.digest
@@ -74,23 +73,12 @@ export function useManuscript(rootPath: string | null, setRoot: (path: string) =
         baselineRef = ref ?? undefined; baselineVersion = draft?.digest
       },
     }, 800))
-    return { session }
   }
-  const bind = async (next: ActiveDocument) => {
-    await next.session.whenReady()
-    if (next.session.root !== activeProjectRoot.current) return
+  const setActiveDocument = (next: ActiveDocument | null) => {
     detach.current?.()
+    detach.current = next ? registerEditorSave(next.session) : null
     current.current = next
     setDocument(next)
-    const unregister = registerEditorSave(next.session)
-    const unsubscribe = observeDocument(next.session, () => redraw(value => value + 1))
-    detach.current = () => { unsubscribe(); unregister() }
-  }
-  const clearDocument = () => {
-    detach.current?.()
-    detach.current = null
-    current.current = null
-    setDocument(null)
   }
   const handleMissingDocument = (active: ActiveDocument, removedByProject = false): boolean => {
     if (current.current !== active) return false
@@ -99,7 +87,7 @@ export function useManuscript(rootPath: string | null, setRoot: (path: string) =
       session.markConflict('文稿已移出项目，请另存保留当前输入。')
       return false
     }
-    clearDocument()
+    setActiveDocument(null)
     discardEditorSave(session)
     remember(null)
     return true
@@ -114,7 +102,7 @@ export function useManuscript(rootPath: string | null, setRoot: (path: string) =
       if (result.projectRef !== root || result.resourceId !== path) throw new Error('文稿读取响应地址不匹配')
       disk = result
     } catch { missing = true }
-    const { session } = makeSession(root, path, disk)
+    const session = makeSession(root, path, disk)
     await session.whenReady()
     if (!missing) session.reconcile({ value: disk.content, version: disk.digest })
     if (missing) {
@@ -122,12 +110,14 @@ export function useManuscript(rootPath: string | null, setRoot: (path: string) =
       session.markConflict('已恢复草稿，但原文稿无法读取。请另存为。')
     }
     const observedDisk = missing ? undefined : { baseline: session.baseline, digest: disk.digest }
-    await bind({ session, path, observedDisk }); if (root === activeProjectRoot.current) remember(path)
+    if (root !== activeProjectRoot.current) return
+    setActiveDocument({ session, observedDisk })
+    remember(path)
   }
   useEffect(() => {
     if (area === 'fiction') return
     let active = true
-    clearDocument()
+    setActiveDocument(null)
     activeProjectRoot.current = rootPath
     ready.current = Boolean(rootPath)
     lock(true)
@@ -139,7 +129,7 @@ export function useManuscript(rootPath: string | null, setRoot: (path: string) =
     return () => { active = false; activeProjectRoot.current = null; detach.current?.() }
   }, [rootPath, area])
   const change = (value: string) => {
-    if (busy.current || !ready.current) return
+    if (isTransitionBlocked()) return
     if (value.length > MAX_MANUSCRIPT_BYTES / 3 && new TextEncoder().encode(value).byteLength > MAX_MANUSCRIPT_BYTES) {
       showToast('error', '文稿不能超过 32 MiB')
       current.current?.session.rejectEdit()
@@ -153,8 +143,8 @@ export function useManuscript(rootPath: string | null, setRoot: (path: string) =
     try { await active.session.flush(); return true }
     catch (error) {
       if (current.current !== active) return true
-      const disk = await api().readManuscript(active.path, active.session.root, active.session.baseline.version).catch(() => undefined)
-      if (disk?.projectRef === active.session.root && disk.resourceId === active.path
+      const disk = await api().readManuscript(active.session.key, active.session.root, active.session.baseline.version).catch(() => undefined)
+      if (disk?.projectRef === active.session.root && disk.resourceId === active.session.key
         && disk.status === 'missing' && handleMissingDocument(active)) return true
       if (current.current !== active) return true
       try { await active.session.persist() } catch { /* The session exposes recovery failure. */ }
@@ -164,12 +154,12 @@ export function useManuscript(rootPath: string | null, setRoot: (path: string) =
     }
   }
   const settleBeforeMutation = async () => {
-    try { await settleEditorInputs(); return !busy.current && ready.current }
+    try { await settleEditorInputs(); return !isTransitionBlocked() }
     catch (error) { showError('请先完成输入法候选，再切换文稿', error); return false }
   }
   const open = async (path: string): Promise<boolean> => {
-    if (path === current.current?.path) return true
-    if (busy.current || !ready.current) return false
+    if (path === current.current?.session.key) return true
+    if (isTransitionBlocked()) return false
     if (!await settleBeforeMutation()) return false
     lock(true); generation.current++
     const oldRoot = activeProjectRoot.current
@@ -183,7 +173,7 @@ export function useManuscript(rootPath: string | null, setRoot: (path: string) =
     } finally { if (oldRoot === activeProjectRoot.current) lock(false) }
   }
   const changeProject = async (path: string): Promise<boolean> => {
-    if (busy.current || !ready.current) return false
+    if (isTransitionBlocked()) return false
     if (!await settleBeforeMutation()) return false
     lock(true); generation.current++
     const oldRoot = activeProjectRoot.current
@@ -195,8 +185,8 @@ export function useManuscript(rootPath: string | null, setRoot: (path: string) =
       const state = await loadProjectUIState(path)
       if (safeRelative(state.lastActiveFile)) {
         try { await load(state.lastActiveFile) }
-        catch { clearDocument() }
-      } else clearDocument()
+        catch { setActiveDocument(null) }
+      } else setActiveDocument(null)
       setRoot(path); return true
     } catch (error) {
       await api().setCurrentProjectPath(oldRoot ?? '').catch(() => {})
@@ -204,14 +194,14 @@ export function useManuscript(rootPath: string | null, setRoot: (path: string) =
       showError('切换项目失败', error); return false
     } finally { lock(false) }
   }
-  const saveAs = async (path = current.current?.path) => {
+  const saveAs = async (path = current.current?.session.key) => {
     const root = activeProjectRoot.current
     if (busy.current || !root || !path || !await settleBeforeMutation()) return
     lock(true)
     try {
       const source = current.current
       let content: string
-      if (source?.path === path) {
+      if (source?.session.key === path) {
         if (source.session.saving) await source.session.flush().catch(() => {})
         content = source.session.value
       } else {
@@ -225,7 +215,7 @@ export function useManuscript(rootPath: string | null, setRoot: (path: string) =
   }
   const refresh = async (structureChanged = false) => {
     const active = current.current
-    if (!ready.current || busy.current || !active?.path) return
+    if (isTransitionBlocked() || !active) return
     if (!structureChanged && (refreshing.current || active.session.saving)) return
     const request = {}
     refreshing.current = request
@@ -235,7 +225,7 @@ export function useManuscript(rootPath: string | null, setRoot: (path: string) =
     const baseline = session.baseline
     const knownDigest = active.observedDisk?.baseline === baseline ? active.observedDisk.digest : baseline.version
     try {
-      const disk = await api().readManuscript(active.path, session.root, knownDigest)
+      const disk = await api().readManuscript(session.key, session.root, knownDigest)
       if (!isCurrent()) return
       if (disk.projectRef !== session.root || disk.resourceId !== session.key) {
         if (!session.saving) session.markConflict('原文稿已删除或被替换，可另存保留。')
@@ -252,11 +242,11 @@ export function useManuscript(rootPath: string | null, setRoot: (path: string) =
   }
   const resolveConflict = async (useDisk: boolean) => {
     const active = current.current
-    if (!active?.path || busy.current) return
+    if (!active || busy.current) return
     if (!await settleBeforeMutation()) return
     lock(true); generation.current++
     try {
-      const disk = await api().readManuscript(active.path, active.session.root)
+      const disk = await api().readManuscript(active.session.key, active.session.root)
       if (disk.resourceId !== active.session.key || disk.projectRef !== active.session.root) throw new Error('文稿身份已改变，请另存保留当前输入')
       active.session.rebase({ value: disk.content, version: disk.digest }, useDisk)
       if (useDisk) await active.session.persist()
@@ -266,11 +256,11 @@ export function useManuscript(rootPath: string | null, setRoot: (path: string) =
   }
   const relocate = (oldPath: string, newPath?: string) => {
     const active = current.current
-    if (!active?.path || !(normalize(active.path) === normalize(oldPath) || normalize(active.path).startsWith(normalize(oldPath) + '/'))) return
+    if (!active || !(normalize(active.session.key) === normalize(oldPath) || normalize(active.session.key).startsWith(normalize(oldPath) + '/'))) return
     if (!newPath) { handleMissingDocument(active, true); return }
     generation.current++
     lock(true)
-    const path = newPath + active.path.slice(oldPath.length)
+    const path = newPath + active.session.key.slice(oldPath.length)
     void load(path).catch(error => showError('打开文稿失败', error)).finally(() => lock(false))
   }
   useEffect(() => {
@@ -280,8 +270,8 @@ export function useManuscript(rootPath: string | null, setRoot: (path: string) =
       try {
         const lastProject = await api().getLastProjectPath()
         if (!mounted) return
-        if (lastProject) { ready.current = true; lock(false); if (!await changeProject(lastProject)) clearDocument() }
-        else { await api().setCurrentProjectPath(''); clearDocument() }
+        if (lastProject) { ready.current = true; lock(false); if (!await changeProject(lastProject)) setActiveDocument(null) }
+        else { await api().setCurrentProjectPath(''); setActiveDocument(null) }
       } catch (error) { showError('文稿无法恢复', error) }
       finally { if (mounted) { ready.current = true; lock(false); setStartupReady(true) } }
     })()
@@ -295,14 +285,14 @@ export function useManuscript(rootPath: string | null, setRoot: (path: string) =
       if (!active || event.projectRef !== active.session.root || event.scope !== 'workspace') return
       const structural = event.kind === 'structure' || event.kind === 'deleted'
       const paths = [event.resourceId, event.previousPath, ...(event.resourceIds ?? [])]
-      const affected = paths.some(path => path === active.path || (structural && path && (path === '/' || active.path.startsWith(path + '/'))))
+      const affected = paths.some(path => path === active.session.key || (structural && path && (path === '/' || active.session.key.startsWith(path + '/'))))
       if (affected) void refresh(structural)
     })
     window.addEventListener('focus', focus)
     return () => { clearInterval(timer); dispose(); window.removeEventListener('focus', focus) }
   }, [])
   const performMutation = async <T,>(operation: () => Promise<T>): Promise<T | null> => {
-    if (busy.current || !ready.current) return null
+    if (isTransitionBlocked()) return null
     if (!await settleBeforeMutation()) return null
     lock(true); generation.current++
     try { return await flush() ? await operation() : null }
@@ -310,6 +300,14 @@ export function useManuscript(rootPath: string | null, setRoot: (path: string) =
   }
   const session = document?.session
   const status = session?.status ?? 'loading'
-  const labels = { loading: '正在加载…', clean: document?.path ? '已保存' : '草稿已保留', dirty: '尚未保存', saving: '保存中…', conflict: '内容冲突', error: '保存失败 · 点击重试' }
-  return { isTransitionBlocked, lock, busy: isBusy || Boolean(session && !session.loaded), startupReady, performMutation, content: session?.value ?? '', count: session?.contentCount ?? 0, editRevision: session?.editRevision ?? 0, sessionId: session ? JSON.stringify([session.root, session.key]) : 'loading', activeFilePath: document?.path ?? null, change, open, flush, changeProject, saveAs, relocate, status: labels[status], saveState: status, conflict: session?.conflict ?? null, resolveConflict, setComposing: (composing: boolean) => current.current?.session.setComposing(composing) }
+  const labels = { loading: '正在加载…', clean: '已保存', dirty: '尚未保存', saving: '保存中…', conflict: '内容冲突', error: '保存失败 · 点击重试' }
+  return {
+    isTransitionBlocked, lock, busy: isBusy, startupReady, performMutation,
+    content: session?.value ?? '', count: session?.contentCount ?? 0, editRevision: session?.editRevision ?? 0,
+    sessionId: session ? JSON.stringify([session.root, session.key]) : 'loading',
+    activeFilePath: session?.key ?? null,
+    change, open, flush, changeProject, saveAs, relocate,
+    status: labels[status], saveState: status, conflict: session?.conflict ?? null, resolveConflict,
+    setComposing: (composing: boolean) => current.current?.session.setComposing(composing),
+  }
 }

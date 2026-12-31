@@ -67,7 +67,7 @@ async function main() {
     export { chat, abortChat } from './src/main/llm/conversation/chat-run'
     export { readMemoryWork } from './src/main/project/memory-work-store'
     export { waitForBackgroundMemory, cancelBackgroundMemory } from './src/main/llm/conversation/background-memory'
-    export { saveAISettings } from './src/main/project/ai-settings-store'
+    export { patchAISettings } from './src/main/project/ai-settings-store'
     export { ConversationSession, releaseProjectConversations } from './src/main/llm/conversation/conversation-session'
     export { initPromptLoader } from './src/main/llm/prompt-loader'
     export { initializeRuntimeConfiguration } from './src/main/llm/runtime/runtime-config'
@@ -109,7 +109,7 @@ async function main() {
       fs.mkdirSync(root)
       runtime.initPromptLoader(path.dirname(aiDirectory))
       const backgroundMemory = Boolean(resource.memoryPrompt)
-      if (backgroundMemory) runtime.saveAISettings(root, { defaultProvider: descriptor.provider, defaultModel: modelId, backgroundMemory })
+      if (backgroundMemory) runtime.patchAISettings(root, { defaultProvider: descriptor.provider, defaultModel: modelId, backgroundMemory })
       const pool = await runtime.getProjectVfs(root)
       await pool.transaction('/fiction', async tx => {
         for (const [name, content] of Object.entries(item.fiction ?? {})) {

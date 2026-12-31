@@ -23,7 +23,7 @@ export function getProjectModelCapabilities(model: Model<Api>, provider?: Provid
 /** Each snapshot is bound to one explicit project; never uses auth.json or global credentials. */
 export async function createProjectModelRuntime(root: string) {
   const { runtime, providers } = await restoreModelRuntime(root)
-  applyLLMConfig(runtime, root, providers)
+  applyLLMConfig(runtime, readLLMConfig(root), providers)
   registerChatGPTProvider(runtime, root)
   return { runtime, providers }
 }
@@ -36,8 +36,8 @@ async function restoreModelRuntime(root: string) {
   if (runtime.getError()) throw new Error(runtime.getError())
   return { runtime, providers }
 }
-function applyLLMConfig(runtime: ModelRuntime, root: string, definitions: Record<string, ProviderConfiguration>): void {
-  for (const entry of readLLMConfig(root)) {
+function applyLLMConfig(runtime: ModelRuntime, entries: ReturnType<typeof readLLMConfig>, definitions: Record<string, ProviderConfiguration>): void {
+  for (const entry of entries) {
     // Recompose from Pi's latest baseline before applying the project address.
     runtime.unregisterProvider(entry.provider)
     if (!runtime.getProvider(entry.provider)) continue
@@ -67,10 +67,11 @@ export async function getModelCatalog(root: string, mode: 'automatic' | 'refresh
 }
 async function loadModelCatalog(root: string, accountId: string | undefined, automatic: boolean): Promise<ProviderView[]> {
   const { runtime } = await restoreModelRuntime(root)
+  const entries = readLLMConfig(root)
   const configuredProviders: string[] = []
   for (const provider of runtime.getProviders()) {
     if (provider.id === CHATGPT_PROVIDER_ID) continue
-    const key = getApiKey(provider.id, root).key
+    const key = getApiKey(provider.id, root, entries).key
     if (!key) continue
     await runtime.setRuntimeApiKey(provider.id, key)
     configuredProviders.push(provider.id)
@@ -95,15 +96,14 @@ async function loadModelCatalog(root: string, accountId: string | undefined, aut
 function projectCatalogView(runtime: ModelRuntime, root: string, config: Record<string, ProviderConfiguration>): ProviderView[] {
   const unknownWindows = registerChatGPTProvider(runtime, root)
   if (runtime.getError()) throw new Error(runtime.getError())
-  applyLLMConfig(runtime, root, config)
-  const selected = new Map(readLLMConfig(root).map(entry => [entry.provider, entry.models]))
+  const entries = readLLMConfig(root)
+  applyLLMConfig(runtime, entries, config)
   const chatGPT = getChatGPTConnection(root)
   const status = discoveryStatus(root, chatGPT.accountId)
   return runtime.getProviders().map(provider => ({
     id: provider.id, name: provider.name,
-    ...(provider.id !== CHATGPT_PROVIDER_ID ? { selectedModels: selected.get(provider.id) ?? [] } : {}),
     baseUrl: provider.baseUrl, api: config[provider.id]?.api, isCustom: Object.hasOwn(config, provider.id),
-    configured: provider.id === CHATGPT_PROVIDER_ID ? chatGPT.sharing : !!getApiKey(provider.id, root).key,
+    configured: provider.id === CHATGPT_PROVIDER_ID ? chatGPT.sharing : !!getApiKey(provider.id, root, entries).key,
     ...(provider.id === CHATGPT_PROVIDER_ID ? { ...status, error: chatGPT.error ?? status.error } : {}),
     models: runtime.getModels(provider.id).map(model => {
       return { id: model.id, name: model.name, api: model.api, baseUrl: model.baseUrl,

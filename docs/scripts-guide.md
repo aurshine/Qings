@@ -14,6 +14,19 @@
 | `npm run preview` | 构建并启动生产版本。使用 `npm run preview -- --skipBuild` 可预览已有构建。 |
 | `npm run build:icons` | 重新生成 Windows 图标和 renderer 标记。更新图标后可运行 `npm run verify:branding` 检查资源。 |
 
+## 旧作品离线迁移
+
+从 0.0.54 升级时，先关闭 Qings，在已安装依赖的仓库根目录运行 [迁移脚本](../scripts/migrate-project.cjs)。每次指定一个作品根目录。第一条命令只预览，确认内容后再执行第二条。没有待转换项的作品可直接使用。
+
+```powershell
+npm run migrate:project -- "D:\作品\示例"
+npm run migrate:project -- "D:\作品\示例" --apply
+```
+
+- `.llm.yaml` 清除未使用的默认思考档位，保留按模型设置的档位。已有预设频率保持原值，自定义转为标准档。移除自定义阈值与跨会话开关，保留学习总开关。启用学习后，另一会话开始对话时会触发学习。
+- `pi/memory-work.json` 移除旧统计，保留待处理轮次、原有长度估算和暂存笔记。脚本不改动稿件、草稿、长期记忆或聊天记录，也不处理更早的目录布局。
+- 脚本先校验全部转换结果，再将待改文件的原件按相对路径备份到作品内的 `.qings-backup-*` 目录，逐文件原子替换。备份可能包含明文密钥、登录令牌和笔记，请妥善保管。重复执行会跳过已转换的文件。若中途写入失败，可排除故障后重跑。若要撤回，关闭应用，将该次备份按相对路径复制回作品目录，确认不会覆盖之后的新修改。
+
 ## 按改动选择验证
 
 提交前运行 `npm run typecheck`、`npm run build` 和下表中受改动影响的检查。涉及交接、IPC 安全、存储、Electron fuses 或写作工作流时，运行对应的专项检查。源码入口见 [开发索引](development-index.md)。
@@ -21,26 +34,27 @@
 | 改动范围 | 命令 |
 | --- | --- |
 | 启动、窗口安全、单实例、IPC 桥接 | `verify:app-startup`、`verify:window-security`、`verify:single-instance`、`verify:trusted-ipc` |
+| 旧作品离线迁移 | `verify:project-migration` 使用临时作品验证预览、备份、频率转换、队列保留、损坏文件拒绝写入、重复运行与日志脱敏。另跑 `verify:llm-config` 和 `verify:background-memory`。 |
 | 项目授权、切换、释放、关闭 | `verify:project-identity`、`verify:project-lifecycle`、`verify:window-close`、`verify:window-close-ui` |
 | 资源声明、磁盘读取、改名顺序、提交、修订版本 | `verify:vfs`、`verify:atomic-write`、`verify:project-identity`。覆盖 `vfs/` 挂载、提交路径边界、挂载期间的外部修改、条件读取和过期保存拦截。 |
 | 项目缓存清理 | `verify:vfs`、`verify:project-identity`、`verify:app-update-ui`。覆盖未声明文件和子树、损坏或缺失的声明、链接边界、仍被引用的快照、项目授权和确认反馈。 |
 | 文件侧栏、文件树、文稿、名称和分区正文搜索、统计 | `verify:vfs`、`verify:vfs-ui`。检查搜索和统计线程暂停时的并发保存、保存前后的统计快照、外部改稿刷新与草稿保留、跨目录插入和分区根目录拖放、排序失败时的移动回滚、单次排序的刷新次数、统计失败时的目录更新与恢复、树内过滤、折叠及滚动恢复和命中定位。 |
 | 幕后企划、可编辑文件夹、右栏企划编辑 | `verify:vfs`、`verify:vfs-ui`、`verify:display-performance`、`verify:document-sessions` |
-| 项目记忆 | `verify:background-memory` 验证主会话不依赖关键词即可写入记忆、手动写入取消后台学习、合批、自定义触发、手动学习、会话切换、恢复、成稿上下文和取消，`verify:memory-extractor` 验证 Mastra、标题与记忆的任务路由及实际思考参数，`verify:light-novel-memory` 验证暂存、转正、遗忘、角色声线范围、证据校验、专题读取与更正。另跑 `verify:vfs`、`verify:vfs-ui`、`verify:pi-conversation`、`verify:memory-evaluation`，真实模型评测用 `evaluate:memory` |
+| 项目记忆 | `verify:background-memory` 验证主会话不依赖关键词即可写入记忆、手动写入取消后台学习、合批、作者输入计数、预设频率触发、手动学习、会话切换、恢复、成稿上下文和取消，`verify:memory-extractor` 验证 Mastra、标题与记忆的任务路由及实际思考参数，`verify:light-novel-memory` 验证暂存、转正、遗忘、角色声线范围、证据校验、专题读取与更正。另跑 `verify:vfs`、`verify:vfs-ui`、`verify:pi-conversation`、`verify:memory-evaluation`，真实模型评测用 `evaluate:memory` |
 | Skill 管理、内置刷新、阅读、发现 | `verify:skills`、`verify:pi-skills`、`verify:vfs-ui` |
 | 小说风格分析与风格档案 | `verify:skills`，真实模型评测用 `evaluate:skill-routing` |
 | 正文批注的右键创建、右栏输入与取消、切换页签保留草稿、行内定位、重载恢复、外部修改、失联保留、批量删除与取消、多条交接与发送快照 | `verify:vfs-ui`、`verify:chat-mention-ui`、`verify:document-sessions` |
 | Markdown 虚拟路径跳转 | `verify:chat-message-ui` 检查用户消息、回复、单行、行范围及无效行号，`verify:vfs-ui` 检查搜索卡片与跨分区链接定位、范围首行的空选区、Skill 编辑和阅读模式。 |
-| 编辑、源文件换行符、滚动条、恢复草稿、选区、阅读 | `verify:live-markdown-editor`、`verify:document-sessions`、`verify:chat-mention-ui`、`verify:reading-interactions`、`verify:display-performance`。检查未修改文稿切换时的写入和通知、长文稿非正文更新时的全文读取次数。 |
+| 编辑、源文件换行符、滚动条、恢复草稿、选区、阅读 | `verify:live-markdown-editor`、`verify:document-sessions`、`verify:chat-mention-ui`、`verify:reading-interactions`、`verify:display-performance`。检查保存期间继续编辑、草稿写入失败后保留上次快照、新地址独立恢复、未修改文稿切换时的写入和通知、长文稿非正文更新时的全文读取次数。 |
 | 工作台布局、光标恢复、侧栏折叠、项目名称、外观、设置中的排版预览与正文同步、偏好持久化、文档位置 | `verify:project-ui-state`、`verify:vfs-ui`、`verify:workbench-design` |
 | 应用主题、公共控件、错误通知、编辑器主题 | `verify:ui-system`、`verify:vfs-ui`、`verify:live-markdown-editor`、`verify:manuscript-diff-ui`、`verify:window-close-ui` |
 | 错误通知、恢复控件、本地诊断日志 | `verify:app-update-ui`、`verify:vfs-ui`、`verify:window-close`、`verify:tool-output-ui`、`verify:debug-log` |
 | 作品背景上传与拖放、主题筛选与跟随、一次匹配、预设及细调、鼠标与键盘构图、宽窄预览、重载与参数校验、黑白背景下的正文对比度 | `verify:vfs-ui`、`verify:project-ui-state`、`verify:image-assets`、`verify:ui-system` |
-| 聊天运行、原生会话、固定会话提示、分支、附件 | `verify:pi-conversation`、`verify:pi-sessions`、`verify:system-messages`、`verify:chat-lifecycle`、`verify:chat-branches`、`verify:chat-images`、`verify:chat-errors`、`verify:chat-state`。覆盖会话正文搜索的用户原文、回复、分支隔离与思考和工具内容排除，片段高亮及跨会话和同会话消息定位，多会话并行和独立停止、切回草稿、编辑和重试时保留草稿、版本切换定位、复制反馈、防止重复建分支、工具执行后追加输入、未交付消息恢复、独立分支历史与图片隔离、通知异常、指数退避、自动重试和失败片段投影、轮次收尾、上下文去重、压缩和分支重开。 |
+| 聊天运行、原生会话、固定会话提示、分支、附件 | `verify:pi-conversation`、`verify:pi-sessions`、`verify:system-messages`、`verify:chat-lifecycle`、`verify:chat-branches`、`verify:chat-images`、`verify:chat-errors`、`verify:chat-state`。`verify:project-identity` 检查同窗口搜索取消与不同窗口隔离。覆盖仅刷新会话标题时避免重复搜索、会话正文搜索的用户原文、回复、分支隔离与思考和工具内容排除，片段高亮及跨会话和同会话消息定位，多会话并行和独立停止、切回草稿、编辑和重试时保留草稿、版本切换定位、复制反馈、防止重复建分支、工具执行后追加输入、未交付消息恢复、独立分支历史与图片隔离、通知异常、指数退避、自动重试和失败片段投影、轮次收尾、上下文去重、压缩和分支重开。 |
 | 聊天消息展开、收起与滚动，跨主题检查消息下方的操作栏及分支入口，全页及伴随栏的时间线和操作布局 | `verify:chat-message-ui`、`verify:chat-usage-ui`。后者也覆盖新会话布局、生成期间编辑草稿和发送与停止按钮的切换、输入框下方的统计和占用提醒、详情弹层的方向和焦点、流式用量和输出速度更新，阶段等待计时与重置，以及重试卡片的进度。 |
 | 聊天虚拟路径补全、选区引用、添加上下文菜单与引用移除 | `verify:chat-mentions`、`verify:chat-mention-ui`、`verify:project-identity` |
 | 聊天图片上传、粘贴、`@/images`、预览、行内引用 | `verify:chat-images`、`verify:chat-mentions`、`verify:chat-mention-ui`、`verify:chat-branches`、`verify:current-protocols` |
-| 模型设置、辅助模型、ChatGPT、传输、缓存、用量、凭据 | `verify:llm-config`、`verify:model-catalog`、`verify:chatgpt`、`verify:pi-reasoning`、`verify:model-transports`、`verify:token-usage`、`verify:model-management-ui`、`verify:chat-usage-ui`、`verify:pi-caching`、`verify:api-keys`。传输检查通过回环服务覆盖自定义容量、输出上限、压缩阈值和思考请求。聊天用量检查覆盖切换模型后的窗口和档位菜单。`verify:chatgpt` 检查大图传输体积、分辨率及透明度保护、模型列表刷新退避、授权暂停、订阅窗口优先级及目录与运行时的窗口值，`verify:ui-system` 与 `verify:model-management-ui` 区分后台静默失败和手动刷新通知。 |
+| 模型设置、辅助模型、ChatGPT、传输、缓存、用量、凭据 | `verify:llm-config`、`verify:model-catalog`、`verify:chatgpt`、`verify:pi-reasoning`、`verify:model-transports`、`verify:token-usage`、`verify:model-management-ui`、`verify:chat-usage-ui`、`verify:pi-caching`、`verify:api-keys`。`verify:llm-config` 覆盖目录读取配置次数、模型勾选来源、局部更新、无关字段保留和频率校验。传输检查通过回环服务覆盖自定义容量、输出上限、压缩阈值和思考请求。聊天用量检查覆盖切换模型后的窗口和档位菜单。`verify:chatgpt` 检查大图传输体积、分辨率及透明度保护、模型列表刷新退避、授权暂停、订阅窗口优先级及目录与运行时的窗口值，`verify:ui-system` 与 `verify:model-management-ui` 区分后台静默失败和手动刷新通知。 |
 | 聊天上下文与提示词计数 | `verify:context-counting`、`verify:pi-sessions`、`verify:chat-usage-ui`。计数检查通过回环服务验证 OpenAI、Anthropic 和 Gemini 请求、缓存输入、提示变更、分支重开和失败回退。 |
 | 辅助模型路由、标题生成、委派、用量归属、共享限流与退避 | `verify:pi-model-requests`、`verify:model-transports`、`verify:pi-subagents`、`verify:pi-conversation`、`verify:token-usage` |
 | AI 设置页签、服务商工作区、模型表单 | `verify:model-management-ui`、`verify:ui-system`。覆盖任务独立列表、思考强度、学习频率与立即学习、宽窄布局、模型搜索、表单回填、保存失败后保留输入、思考档位的显式启用与关闭、下拉框键盘操作，以及账号和密钥操作。 |

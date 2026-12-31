@@ -101,16 +101,10 @@
 .aw-task-body .aw-segmented { justify-self: start; }
 .aw-ai-auxiliary-page .aw-settings-switch,
 .aw-memory-row { display: flex; align-items: center; justify-content: space-between; min-height: 48px; padding: 8px 14px; }
-.aw-memory-settings > .aw-settings-switch { border-radius: 0; }
-.aw-memory-settings > .aw-settings-switch:focus-visible { outline-offset: -2px; }
 .aw-memory-row .aw-select { width: 128px; }
 .aw-auxiliary-model-row .aw-select { width: 88px; }
 .aw-auxiliary-model-row .aw-select-popup { min-width: 110px; }
 .aw-memory-settings > .aw-task-heading { border-top-left-radius: 0; border-top-right-radius: 0; }
-.aw-memory-row .aw-input { width: 100px; text-align: end; }
-.aw-memory-stats { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; margin: 0; padding: 14px; }
-.aw-memory-stats dt { color: var(--aw-secondary-fg); font-size: var(--aw-text-caption); }
-.aw-memory-stats dd { margin: 4px 0 0; font-variant-numeric: tabular-nums; }
 @container (max-width: 480px) {
   .aw-ai-list .aw-auxiliary-model-row { flex-wrap: wrap; gap: 2px; padding-block: 8px; }
   .aw-ai-list .aw-auxiliary-model-name { flex: 1 0 100%; }

@@ -1,4 +1,4 @@
-import { DEFAULT_MEMORY_SCHEDULE, MEMORY_PRESETS, type MemorySchedule, type MemoryStatus } from '../../../shared/ai-settings'
+import { DEFAULT_MEMORY_SCHEDULE, MEMORY_PRESETS, type MemorySchedule } from '../../../shared/ai-settings'
 import type { SessionManager } from '@earendil-works/pi-coding-agent'
 import type { UsageReport } from '../../../shared/ai-contracts'
 import type { ProjectModelRef } from '../../../shared/model-catalog'
@@ -40,7 +40,8 @@ function declinesMemory(text: string) {
 
 type Branch = ReturnType<SessionManager['getBranch']>
 
-function turnMessages(entries: Branch, current: boolean): MemoryMessage[] {
+function turnMessages(entries: Branch, mode: 'authors' | 'current' | 'prior'): MemoryMessage[] {
+  const current = mode !== 'prior'
   let metadata: InputMetadata | undefined
   const messages: MemoryMessage[] = []
   let available = current ? 12_000 : 6_000
@@ -48,7 +49,7 @@ function turnMessages(entries: Branch, current: boolean): MemoryMessage[] {
     if (entry.type === 'custom' && entry.customType === 'qings.input') metadata = entry.data as InputMetadata
     if (entry.type !== 'message') continue
     const { role } = entry.message
-    if (role !== 'user' && role !== 'assistant') continue
+    if (role !== 'user' && (mode === 'authors' || role !== 'assistant')) continue
     const { content } = entry.message
     const plain = typeof content === 'string' ? content : content.flatMap(part => part.type === 'text' ? [part.text] : []).join('\n')
     let text = plain.trim()
@@ -93,48 +94,22 @@ function appendDraft(root: string, requestId: string, messages: MemoryMessage[])
   }
 }
 
-/** Snapshot the active branch before appending its terminal run marker. */
-export function memoryContext(root: string, manager: SessionManager, requestId: string): MemoryMessage[] {
-  if (!readAISettings(root).backgroundMemory) return []
-  return contextFromBranch(root, manager.getBranch(), requestId)
-}
-
-function contextFromBranch(root: string, branch: Branch, requestId: string): MemoryMessage[] {
-  const start = branch.findIndex(entry => entry.type === 'custom' && entry.customType === 'qings.input'
+// Only author input contributes to the trigger. Drafts and replies are read at analysis time.
+export function memoryInputSize(root: string, manager: SessionManager, requestId: string): number {
+  if (!readAISettings(root).backgroundMemory) return 0
+  const branch = manager.getBranch()
+  const start = branch.findLastIndex(entry => entry.type === 'custom' && entry.customType === 'qings.run') + 1
+  const entries = branch.slice(start)
+  const input = entries.findIndex(entry => entry.type === 'custom' && entry.customType === 'qings.input'
     && (entry.data as InputMetadata).requestId === requestId)
-  if (start === -1) return []
-  const current = turnMessages(branch.slice(start), true)
-  if (!current.length) return []
-  // A reply produced after the feedback cannot be evidence for that feedback.
-  const lastAuthor = current.findLastIndex(message => message.role === 'user')
-  current.splice(lastAuthor + 1)
-  for (const message of current) message.turn = requestId
-  const previous = branch.slice(0, start).findLast(entry => entry.type === 'custom' && entry.customType === 'qings.run')
-  if (previous?.type !== 'custom') return current
-  const run = previous.data as { requestId: string; status: string; memoryContext?: boolean }
-  if (run.status !== 'completed' || !run.memoryContext) return current
-  const index = branch.findIndex(entry => entry.type === 'custom' && entry.customType === 'qings.input'
-    && (entry.data as InputMetadata).requestId === run.requestId)
-  if (index === -1) return current
-  const prior = turnMessages(branch.slice(index, branch.indexOf(previous)), false)
-  appendDraft(root, run.requestId, prior)
-  for (const message of prior) message.turn = run.requestId
-  return [...prior, ...current]
+  if (input < 0) return 0
+  return turnMessages(entries.slice(input), 'authors').reduce((size, message) => size + message.text.length, 0)
 }
 
 export type MemoryCallbacks = Pick<BackgroundMemoryOptions, 'onUsage' | 'onError' | 'onResourceChange'>
 type Turn = MemoryWork['pending'][number]
-function limits(schedule: MemorySchedule) {
-  return schedule.frequency === 'custom' ? schedule.custom : MEMORY_PRESETS[schedule.frequency]
-}
-
-function countToday(stats: MemoryWork['stats'], now: number) {
-  return stats && new Date(stats.lastLearned).toDateString() === new Date(now).toDateString() ? stats.count : 0
-}
-
 interface Queue {
   schedule: MemorySchedule
-  error?: string
   work: MemoryWork
   callbacks: MemoryCallbacks
   timer?: NodeJS.Timeout
@@ -164,16 +139,36 @@ function report(callbacks: MemoryCallbacks, error: unknown) {
 function materialize(root: string, turns: Turn[]) {
   const branch = openPiSession(root, turns[0].sessionId).getBranch()
   const messages = new Map<string, MemoryMessage>()
-  for (const turn of turns) {
-    const end = branch.findIndex(entry => entry.type === 'custom' && entry.customType === 'qings.run'
-      && (entry.data as { requestId: string }).requestId === turn.requestId)
-    const marker = branch[end]
-    if (marker?.type !== 'custom') continue
-    const run = marker.data as { status: string; memoryContext?: boolean }
-    if (run.status !== 'completed' || !run.memoryContext) continue
-    for (const m of contextFromBranch(root, branch.slice(0, end), turn.requestId)) {
-      if (!messages.has(m.id) || m.current) messages.set(m.id, m)
+  const wanted = new Set(turns.map(turn => turn.requestId))
+  let previous: { id: string; start: number; end: number } | undefined
+  const inputs = new Map<string, number>()
+  for (const [end, entry] of branch.entries()) {
+    if (entry.type !== 'custom') continue
+    if (entry.customType === 'qings.input') {
+      const id = (entry.data as InputMetadata).requestId
+      if (!inputs.has(id)) inputs.set(id, end)
     }
+    if (entry.customType !== 'qings.run') continue
+    const run = entry.data as { requestId: string; status: string; memoryContext?: boolean }
+    const id = run.requestId
+    const start = inputs.get(id)
+    inputs.clear()
+    if (start === undefined || run.status !== 'completed' || !run.memoryContext) {
+      previous = undefined
+      continue
+    }
+    if (wanted.has(id)) {
+      const current = turnMessages(branch.slice(start, end), 'current')
+      // A reply produced after the feedback cannot be evidence for that feedback.
+      current.splice(current.findLastIndex(message => message.role === 'user') + 1)
+      if (current.length && previous) {
+        const prior = turnMessages(branch.slice(previous.start, previous.end), 'prior')
+        appendDraft(root, previous.id, prior)
+        for (const m of prior) if (!messages.has(m.id)) messages.set(m.id, { ...m, turn: previous.id })
+      }
+      for (const m of current) messages.set(m.id, { ...m, turn: id })
+    }
+    previous = { id, start, end }
   }
   return [...messages.values()]
 }
@@ -181,7 +176,7 @@ function materialize(root: string, turns: Turn[]) {
 async function drain(root: string, queue: Queue) {
   const { signal } = queue.controller
   while (queue.scheduled && !signal.aborted && readAISettings(root).backgroundMemory) {
-    const { turns, characters } = limits(queue.schedule)
+    const { turns, characters } = MEMORY_PRESETS[queue.schedule.frequency]
     const pending = queue.work.pending
     const batch: Turn[] = []
     let size = 0
@@ -192,7 +187,6 @@ async function drain(root: string, queue: Queue) {
       size += turn.size
     }
     const last = batch[batch.length - 1]
-    let stats = queue.work.stats
     let notes = queue.work.notes.filter(note => note.expires > Date.now())
     try {
       const messages = materialize(root, batch)
@@ -200,17 +194,13 @@ async function drain(root: string, queue: Queue) {
         const { learnMemory } = await import('../memory/learn')
         signal.throwIfAborted()
         notes = await learnMemory({ root, ...last, ...queue.callbacks, messages, signal, notes })
-        const lastLearned = Date.now()
-        stats = { lastLearned, count: countToday(stats, lastLearned) + 1 }
-        queue.error = undefined
       }
     } catch (error) {
       signal.throwIfAborted()
-      queue.error = memoryErrorMessage(error)
       report(queue.callbacks, error)
     }
     signal.throwIfAborted()
-    const work = { pending: pending.slice(batch.length), notes, stats }
+    const work = { pending: pending.slice(batch.length), notes }
     saveMemoryWork(root, work)
     queue.work = work
     queue.scheduled -= batch.length
@@ -223,7 +213,6 @@ function flush(root: string, queue: Queue) {
   queue.tail = queue.tail.then(() => drain(root, queue)).catch(error => {
     if (queue.controller.signal.aborted) return
     queue.scheduled = 0
-    queue.error = memoryErrorMessage(error)
     report(queue.callbacks, error)
   })
   return queue.tail
@@ -259,22 +248,21 @@ export function resumeBackgroundMemory(root: string, callbacks: MemoryCallbacks)
 export function startMemoryTurn(root: string, sessionId: string) {
   const queue = queues.get(root)
   if (!queue?.work.pending.length) return
-  if (queue.schedule.onSessionChange && queue.work.pending.at(-1)?.sessionId !== sessionId) void flush(root, queue)
+  if (queue.work.pending.at(-1)?.sessionId !== sessionId) void flush(root, queue)
   else defer(root, queue)
 }
 
 function defer(root: string, queue: Queue) {
   clearTimeout(queue.timer)
-  queue.timer = setTimeout(() => void flush(root, queue), limits(queue.schedule).minutes * 60_000)
+  queue.timer = setTimeout(() => void flush(root, queue), MEMORY_PRESETS[queue.schedule.frequency].minutes * 60_000)
   queue.timer.unref()
 }
 
-export function scheduleBackgroundMemory(options: BackgroundMemoryOptions): void {
-  const { root, sessionId, requestId, fallback, messages, onUsage, onResourceChange, onError } = options
+export function scheduleBackgroundMemory(options: Omit<BackgroundMemoryOptions, 'messages'> & { size: number }): void {
+  const { root, sessionId, requestId, fallback, size, onUsage, onResourceChange, onError } = options
   try {
     const queue = openQueue(root, { onUsage, onResourceChange, onError })
     const pending = queue.work.pending
-    const size = messages.reduce((n, m) => n + m.text.length, 0)
     const turn = { sessionId, requestId, fallback, size }
     saveMemoryWork(root, { ...queue.work, pending: [...pending, turn] })
     pending.push(turn)
@@ -285,7 +273,7 @@ export function scheduleBackgroundMemory(options: BackgroundMemoryOptions): void
 function scheduleWaiting(root: string, queue: Queue) {
   const waiting = queue.work.pending.slice(queue.scheduled)
   if (!waiting.length) return
-  const { turns, characters } = limits(queue.schedule)
+  const { turns, characters } = MEMORY_PRESETS[queue.schedule.frequency]
   if (waiting.length >= turns || waiting.reduce((n, t) => n + t.size, 0) >= characters) void flush(root, queue)
   else defer(root, queue)
 }
@@ -297,19 +285,12 @@ export function updateMemorySchedule(root: string, schedule: MemorySchedule) {
   scheduleWaiting(root, queue)
 }
 
-export function getMemoryStatus(root: string): MemoryStatus {
-  const queue = queues.get(root)
-  const stats = queue?.work.stats
-  return {
-    pending: queue?.work.pending.length ?? 0, running: !!queue?.scheduled, error: queue?.error,
-    lastLearned: stats?.lastLearned, today: countToday(stats, Date.now()),
-  }
-}
-
 export function learnNow(root: string) {
   const queue = queues.get(root)
-  if (queue && !queue.scheduled && queue.work.pending.length && readAISettings(root).backgroundMemory) void flush(root, queue)
-  return getMemoryStatus(root)
+  if (!queue?.work.pending.length || !readAISettings(root).backgroundMemory) return 'empty'
+  if (queue.scheduled) return 'busy'
+  void flush(root, queue)
+  return 'started'
 }
 
 export function waitForBackgroundMemory(root: string): Promise<void> {

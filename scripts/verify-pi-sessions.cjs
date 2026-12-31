@@ -72,6 +72,10 @@ async function main() {
     ] }))
     journal.appendMessage({ role: 'toolResult', toolCallId: 'call', toolName: 'read',
       content: [{ type: 'text', text: 'hidden-result' }], isError: false, timestamp: 2 })
+    const search = new AbortController()
+    const pendingSearch = runtime.searchChatMessages(root, 'authortext', search.signal)
+    search.abort()
+    assert.deepEqual(await pendingSearch, [], 'Cancelled search must not publish stale hits')
     assert.deepEqual(await runtime.searchChatMessages(root, ' authortext '), [
       { sessionId: 'search-test', messageId: parent, role: 'user', excerpt: 'AuthorText' },
     ])

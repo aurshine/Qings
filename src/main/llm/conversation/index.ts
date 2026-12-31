@@ -5,7 +5,7 @@ import { ConversationSession } from './conversation-session'
 
 export { abortChat, chat, hasRunningChats } from './chat-run'
 export { releaseProjectConversations } from './conversation-session'
-export { getMemoryStatus, learnNow, updateMemorySchedule, resumeBackgroundMemory, type MemoryCallbacks, cancelAllBackgroundMemory, cancelBackgroundMemory, waitForBackgroundMemory, scheduleBackgroundMemory } from './background-memory'
+export { learnNow, updateMemorySchedule, resumeBackgroundMemory, type MemoryCallbacks, cancelAllBackgroundMemory, cancelBackgroundMemory, waitForBackgroundMemory, scheduleBackgroundMemory } from './background-memory'
 export { generateChatTitle } from './model-requests'
 export { listChatSessions, searchChatMessages, saveChatAssets } from '../../sessions/chat-session-store'
 

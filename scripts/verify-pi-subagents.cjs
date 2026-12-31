@@ -11,7 +11,7 @@ async function main() {
     export { ConversationSession } from './src/main/llm/conversation/conversation-session';
     export { setApiKey } from './src/main/desktop/secretStore';
     export { updateModelConfig } from './src/main/project/model-config-store';
-    export { saveAISettings } from './src/main/project/ai-settings-store';
+    export { patchAISettings } from './src/main/project/ai-settings-store';
     export { getProjectVfs } from './src/main/project/project-vfs';
     export { initPromptLoader } from './src/main/llm/prompt-loader';
     export { initializeRuntimeConfiguration } from './src/main/llm/runtime/runtime-config';
@@ -103,7 +103,7 @@ async function main() {
       await runtime.updateModelConfig(root, provider, { api: 'openai-completions', baseUrl, models: ids.map(id => id === 'main' ? { id } : { id, thinkingLevelMap: { low: 'low', high: 'high' } }) })
       assert.equal(runtime.setApiKey(provider, 'fixture-key', root, baseUrl).ok, true)
     }
-    runtime.saveAISettings(root, { defaultProvider: 'main-fixture', defaultModel: 'main', selectedModels,
+    runtime.patchAISettings(root, { defaultProvider: 'main-fixture', defaultModel: 'main', selectedModels,
       auxiliaryTasks: { subagent: { independent: true, models: ['first', 'second'].map(model =>
         ({ provider: 'aux-fixture', model, effort: model === 'first' ? 'low' : 'high' })) } } })
     const pool = await runtime.getProjectVfs(root)

@@ -75,7 +75,7 @@ app.whenReady().then(async () => {
         await capture(`ai-settings-model-editor-${name}.png`)
         await window.webContents.executeJavaScript(`[...document.querySelectorAll('.aw-ai-tabs button')].find(button => button.textContent === '自主记忆').click(); new Promise(resolve => setTimeout(resolve, 200))`)
         const point = await window.webContents.executeJavaScript(`(() => {
-          const rect = document.querySelector('.aw-memory-settings .aw-settings-switch').getBoundingClientRect()
+          const rect = document.querySelector('.aw-memory-settings .aw-task-heading').getBoundingClientRect()
           return { x: Math.round(rect.left + 5), y: Math.round(rect.top + rect.height / 2) }
         })()`)
         window.webContents.sendInputEvent({ type: 'mouseMove', ...point })

@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useMemo, useState } from 'react'
 import { File, Folder, ChevronDown, ChevronRight } from 'lucide-react'
 import type { ManuscriptSearchResult } from '../../../../shared/manuscript'
 import { Button } from '../../components/ui/controls'
@@ -35,10 +35,18 @@ interface FileTreeProps {
 }
 
 export function FileTree({ fileTree, search, activeFilePath, revealedPath, arranging, expandedFolders, toggleFolder, focusedPath, setFocusedPath, onFileSelect, onMove, onReorder, bindContextMenu }: FileTreeProps) {
-  const visiblePaths = (nodes: FileNode[]): string[] => nodes.flatMap(node => [node.path,
-    ...(node.isDirectory && expandedFolders.has(node.path) ? visiblePaths(node.children ?? []) : [])])
-  const treePaths = visiblePaths(fileTree)
-  const treeFocusPath = [focusedPath, activeFilePath, treePaths[0]].find(path => path && treePaths.includes(path))
+  const treePaths = useMemo(() => {
+    const paths = new Set<string>()
+    const visit = (nodes: FileNode[]) => {
+      for (const node of nodes) {
+        paths.add(node.path)
+        if (node.isDirectory && expandedFolders.has(node.path)) visit(node.children ?? [])
+      }
+    }
+    visit(fileTree)
+    return paths
+  }, [fileTree, expandedFolders])
+  const treeFocusPath = [focusedPath, activeFilePath, fileTree[0]?.path].find(path => path && treePaths.has(path))
   const [dragSource, setDragSource] = useState<FileNode | null>(null)
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null)
 

@@ -12,7 +12,7 @@ async function main() {
     export { generateChatTitle } from './src/main/llm/conversation/model-requests'
     export { createMemoryExtractor } from './src/main/llm/memory/extractor'
     export { updateModelConfig } from './src/main/project/model-config-store'
-    export { saveAISettings } from './src/main/project/ai-settings-store'
+    export { patchAISettings } from './src/main/project/ai-settings-store'
     export { setApiKey } from './src/main/desktop/secretStore'
   `, 'memory-extractor')
   const captures = [], accounting = []
@@ -49,7 +49,7 @@ async function main() {
     const baseUrl = 'http://127.0.0.1:' + server.address().port + '/v1'
     assert(runtime.setApiKey(provider, 'fixture', root, baseUrl).ok)
     await runtime.updateModelConfig(root, provider, { api: 'openai-completions', baseUrl, models: ids.map(id => ({ id, thinkingLevelMap: { low: 'low', high: 'high', off: 'off' } })) })
-    runtime.saveAISettings(root, { defaultProvider: provider, defaultModel: 'main', selectedModels: { [provider]: ids },
+    runtime.patchAISettings(root, { defaultProvider: provider, defaultModel: 'main', selectedModels: { [provider]: ids },
       auxiliaryModels: [{ provider, model: 'main' }],
       auxiliaryTasks: {
         memory: { independent: true, models: ids.slice(0, 2).map(model => ({ provider, model, effort: 'high' })) },

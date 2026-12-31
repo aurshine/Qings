@@ -6,7 +6,7 @@ import { writeTextFileAtomicSync } from '../desktop/atomic-write'
 import { resolveProjectPath } from './project-path-guard'
 import { BACKGROUND_LIMITS, mergeProjectUIState, type PersistedEditorViewState, type ProjectUIState } from '../../shared/project-ui-state'
 import { WRITING_LAYOUT_LIMITS } from '../../shared/manuscript'
-import { TITLE_MAX_LENGTH } from '../../shared/title-constants'
+import { countTitleCharacters, TITLE_MAX_LENGTH } from '../../shared/title-constants'
 import { isWritingFont } from '../../shared/writing-fonts'
 import { isDocumentAddress, partitionOf } from './project-vfs'
 
@@ -19,7 +19,7 @@ interface StoredProjectUIState extends ProjectUIState {
 function projectNameError(value: string): string | null {
   const name = value.trim()
   if (!name) return '项目名不能为空'
-  if (Array.from(name).length > TITLE_MAX_LENGTH) return `项目名不能超过 ${TITLE_MAX_LENGTH} 个字符`
+  if (countTitleCharacters(name) > TITLE_MAX_LENGTH) return `项目名不能超过 ${TITLE_MAX_LENGTH} 个字符`
   if (/[\p{Cc}\p{Zl}\p{Zp}]/u.test(name)) return '项目名不能包含控制字符或换行符'
   return null
 }

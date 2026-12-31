@@ -106,9 +106,13 @@ class WorkspaceResources {
     if (!paths || !previous) return window.electronAPI.getProjectWritingStatistics(this.projectRef)
     const counts = await window.electronAPI.getProjectWritingStatistics(this.projectRef, paths)
     const files = { ...previous.files }
-    for (const path of paths) delete files[path]
+    let total = previous.total
+    for (const path of paths) {
+      total -= files[path] ?? 0
+      delete files[path]
+    }
     Object.assign(files, counts.files)
-    return { files, total: Object.values(files).reduce((sum, count) => sum + count, 0) }
+    return { files, total: total + counts.total }
   }
 
   get inUse() { return this.listeners.size > 0 }

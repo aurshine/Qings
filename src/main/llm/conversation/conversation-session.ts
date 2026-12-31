@@ -21,7 +21,7 @@ import { redactDiagnostic } from '../../../shared/diagnostic-text'
 import type { ProjectModel } from '../models/model-resolver'
 import type { ProjectModelRef } from '../../../shared/model-catalog'
 import { prepareSteeringMessage, runPiSession } from '../runtime/pi-agent-runtime'
-import { memoryContext } from './background-memory'
+import { memoryInputSize } from './background-memory'
 
 const owners = new Map<string, ConversationSession>()
 
@@ -233,8 +233,8 @@ export class ConversationSession {
     return { assistant: assistant && assistantForDisplay(assistant), toolCallsExecuted: result.toolCallsExecuted }
   }
 
-  memoryMessages(requestId: string) {
-    return memoryContext(this.root, this.manager, requestId)
+  memoryInputSize(requestId: string) {
+    return memoryInputSize(this.root, this.manager, requestId)
   }
 
   finish(status: AgentRunStatus, failureMessage?: string, allowMemory = false): void {

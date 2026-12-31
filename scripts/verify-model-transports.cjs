@@ -13,7 +13,7 @@ async function main() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'qings-model-runtime-'))
   const other = fs.mkdtempSync(path.join(os.tmpdir(), 'qings-model-other-'))
   globalThis.__modelKeys = new Map([[root, 'key-project-a'], [other, 'key-project-b']])
-  const runtime = await loadPiFixture(`export { getModelCatalog } from './src/main/llm/models/project-model-runtime'; export { resolveClientConfig } from './src/main/llm/models/model-resolver'; export { readModelConfig, updateModelConfig } from './src/main/project/model-config-store'; export { readAISettings, saveAISettings } from './src/main/project/ai-settings-store'; export { generateChatTitle } from './src/main/llm/conversation/model-requests'; export { initPromptLoader } from './src/main/llm/prompt-loader';`, 'model-transports', {
+  const runtime = await loadPiFixture(`export { getModelCatalog } from './src/main/llm/models/project-model-runtime'; export { resolveClientConfig } from './src/main/llm/models/model-resolver'; export { readModelConfig, updateModelConfig } from './src/main/project/model-config-store'; export { readAISettings, patchAISettings } from './src/main/project/ai-settings-store'; export { generateChatTitle } from './src/main/llm/conversation/model-requests'; export { initPromptLoader } from './src/main/llm/prompt-loader';`, 'model-transports', {
     '../../desktop/secretStore': 'export const getApiKey = (provider, root) => ({ key: globalThis.__modelKeys.get(root) ?? "", encrypted: true });',
   })
   const captures = []
@@ -151,7 +151,7 @@ async function main() {
       await run(await resolve(qwen.id, level), '测试思考档位')
       assert.equal(captures.at(-1).body.reasoning_effort, effort, `${level} used the wrong provider effort value`)
     }
-    runtime.saveAISettings(root, { defaultProvider: provider, defaultModel: qwen.id, modelThinkingLevels: { [`${provider}/${qwen.id}`]: 'medium' } })
+    runtime.patchAISettings(root, { defaultProvider: provider, defaultModel: qwen.id, modelThinkingLevels: { [`${provider}/${qwen.id}`]: 'medium' } })
     await assert.rejects(resolve(qwen.id, 'medium'), /不支持选择的思考强度/)
     assert.equal((await resolve(qwen.id)).reasoningEffort, undefined, 'Removing an active thinking level must return to Auto')
     await assert.rejects(resolve(verre.id, 'off'), /不支持选择的思考强度/, 'Off also requires opt-in')
@@ -184,7 +184,7 @@ async function main() {
     assert.equal((await resolve(legacy.id)).model.maxTokens, 16384, 'Existing ID-only models lost their output default')
 
     responseMode = 'error'
-    await runtime.saveAISettings(root, { defaultProvider: 'fixture', defaultModel: 'openai-completions', defaultThinkingLevel: 'off', modelThinkingLevels: {} })
+    await runtime.patchAISettings(root, { defaultProvider: 'fixture', defaultModel: 'openai-completions', modelThinkingLevels: {} })
     const { settings } = parse(fs.readFileSync(configFile, 'utf8'))
     assert.equal(settings.defaultProvider, 'fixture')
     assert.equal(settings.defaultModel, 'openai-completions')

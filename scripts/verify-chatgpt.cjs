@@ -105,7 +105,7 @@ async function main() {
     }
     throw new Error(`Unexpected network destination: ${url}`)
   }
-  const api = await loadPiFixture(`export { readChatGPTConfig, writeChatGPTConfig, updateLLMConfig, readLLMConfig } from './src/main/project/llm-config-store'; export { readAISettings, saveAISettings } from './src/main/project/ai-settings-store'; export * from './src/main/llm/models/chatgpt-auth'; export * from './src/main/llm/models/chatgpt-provider'; export * from './src/main/llm/models/project-model-runtime'; export * from './src/main/llm/models/model-resolver'; export * from './src/main/project/model-config-store'; export { runPiSession } from './src/main/llm/runtime/pi-agent-runtime'; export { initializeRuntimeConfiguration } from './src/main/llm/runtime/runtime-config';`, 'chatgpt', {
+  const api = await loadPiFixture(`export { readChatGPTConfig, writeChatGPTConfig, updateLLMConfig, readLLMConfig } from './src/main/project/llm-config-store'; export { readAISettings, patchAISettings } from './src/main/project/ai-settings-store'; export * from './src/main/llm/models/chatgpt-auth'; export * from './src/main/llm/models/chatgpt-provider'; export * from './src/main/llm/models/project-model-runtime'; export * from './src/main/llm/models/model-resolver'; export * from './src/main/project/model-config-store'; export { runPiSession } from './src/main/llm/runtime/pi-agent-runtime'; export { initializeRuntimeConfiguration } from './src/main/llm/runtime/runtime-config';`, 'chatgpt', {
     '../../desktop/secretStore': `export const getApiKey = () => ({key: '', encrypted: true});
       import { readChatGPTConfig, writeChatGPTConfig } from './src/main/project/llm-config-store';
       export const readChatGPTSecret = readChatGPTConfig;
@@ -142,7 +142,7 @@ async function main() {
     assert(!JSON.stringify(state).includes('fixture-refresh'))
     assert(fs.readFileSync(path.join(root, '.llm.yaml'), 'utf8').includes('fixture-refresh'), 'Login must persist plaintext OAuth in the unified YAML')
     const first = state.activeAccountId
-    api.saveAISettings(root, { defaultProvider: 'chatgpt', defaultModel: 'fixture-chatgpt', selectedModels: { chatgpt: ['fixture-chatgpt'] } })
+    api.patchAISettings(root, { defaultProvider: 'chatgpt', defaultModel: 'fixture-chatgpt', selectedModels: { chatgpt: ['fixture-chatgpt'] } })
     assert.equal(api.getChatGPTState(root).activeAccountId, first, 'Saving model selection must preserve the active account')
     assert.equal(api.getChatGPTState(root).accounts[0].connected, true, 'Saving model selection must preserve OAuth tokens')
     await api.signInChatGPT(root, first, browser)
@@ -199,7 +199,7 @@ async function main() {
     modelFailure = undefined
     assert(!JSON.stringify(catalog).includes('fixture-access'))
     await assert.rejects(api.updateModelConfig(root, 'chatgpt', { baseUrl: 'https://attacker.test', models: [] }), /不能/)
-    api.saveAISettings(root, { ...api.readAISettings(root), modelThinkingLevels: { 'chatgpt/fixture-chatgpt': 'off' } })
+    api.patchAISettings(root, { ...api.readAISettings(root), modelThinkingLevels: { 'chatgpt/fixture-chatgpt': 'off' } })
     await assert.rejects(api.resolveClientConfig(root, { provider: 'chatgpt', model: 'fixture-chatgpt', reasoning_effort: 'off' }), /不支持/)
     const config = await api.resolveClientConfig(root, { provider: 'chatgpt', model: 'fixture-chatgpt' })
     assert.equal(config.reasoningEffort, undefined, 'Unavailable saved effort must fall back to automatic')

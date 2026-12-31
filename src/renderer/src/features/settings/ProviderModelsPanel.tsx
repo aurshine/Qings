@@ -36,7 +36,7 @@ export function ProviderModelsPanel({ rootPath, settings, onPatch, provider, can
     }
   }, [editor])
 
-  const selected = settings.selectedModels?.[provider.id] ?? provider.selectedModels ?? []
+  const selected = settings.selectedModels?.[provider.id] ?? []
   const inheritApi = !!provider.api || !provider.isCustom || provider.models.some(model => !model.isCustom)
   const term = query.trim().toLocaleLowerCase()
   const models = provider.models.filter(model => !term || model.name.toLocaleLowerCase().includes(term) || model.id.toLocaleLowerCase().includes(term))

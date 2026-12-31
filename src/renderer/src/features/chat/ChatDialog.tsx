@@ -84,7 +84,7 @@ export const ChatDialog: React.FC<ChatDialogProps> = props => {
     setCreatingBranch(point)
     try {
       const branch = await window.electronAPI.chatBranchSession(rootPath, id, point)
-      window.dispatchEvent(new CustomEvent(CHAT_SESSIONS_UPDATED_EVENT))
+      window.dispatchEvent(new CustomEvent(CHAT_SESSIONS_UPDATED_EVENT, { detail: 'content' }))
       if (token === navigation.current) open(branch)
     } catch (error) { showError('新建分支会话失败', error) }
     finally { copying.current = false; setCreatingBranch(undefined) }

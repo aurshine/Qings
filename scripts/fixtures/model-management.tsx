@@ -12,7 +12,7 @@ import { withModelReasoningSetting, type AISettingsState } from '../../src/share
 import { ToastProvider, useToast, showError, showToast } from '../../src/renderer/src/utils/toastManager'
 import { ToastContainer } from '../../src/renderer/src/components/ToastNotification'
 import type { ChatGPTStateView } from '../../src/shared/chatgpt'
-import { useProjectAppearance } from '../../src/renderer/src/hooks/useProjectAppearance'
+import { useProjectAISettings } from '../../src/renderer/src/hooks/useProjectAISettings'
 import { useChatModel } from '../../src/renderer/src/features/chat/useChatModel'
 import { API_KEY_CHANGED_EVENT } from '../../src/renderer/src/constants'
 import { ModelCatalogProvider } from '../../src/renderer/src/modelProviders'
@@ -51,7 +51,7 @@ export function mountModelSettingsPreview(themeId = 'ia-light', background = fal
     auxiliaryTasks: { memory: { independent: true, models: [{ provider: 'strata', model: 'Qwen4', effort: 'high' }] } },
     auxiliaryModels: [{ provider: 'strata', model: 'Qwen4' }, { provider: 'deepseek', model: 'DeepSeek V4 Flash' }],
   }
-  window.electronAPI = { getMemoryStatus: async () => ({ pending: 3, running: false, today: 2, lastLearned: Date.now() }), getModelCatalog: async () => providers, getModelConfig: async () => structuredClone(strataConfig) } as ElectronAPI
+  window.electronAPI = { getModelCatalog: async () => providers, getModelConfig: async () => structuredClone(strataConfig) } as ElectronAPI
   const bodyStyle = document.body.getAttribute('style')
   const previousTheme = document.documentElement.dataset.awThemeId
   document.body.removeAttribute('style')
@@ -174,10 +174,10 @@ export async function verifyPersistedChatModels() {
   let manual = 0
   let patch!: (value: Partial<AppSettingsState>) => void
   window.electronAPI = {
-    getMemoryStatus: async () => ({ pending: 2, running: false, today: 1 }),
-    learnNow: async () => { manual++; return { pending: 2, running: true, today: 1 } },
+    learnNow: async () => { manual++; return 'started' },
     getAISettings: async () => structuredClone(stored),
-    saveAISettings: async (_root, value) => {
+    patchAISettings: async (_root, value) => {
+      if ('backgroundMemory' in value) assert(Object.keys(value).length === 1, 'Memory switch sent unrelated settings')
       if (failSave) throw new Error('Fixture write failure')
       stored = structuredClone({ ...stored, ...value })
     },
@@ -185,23 +185,28 @@ export async function verifyPersistedChatModels() {
     getProjectUIState: async () => ({}),
     readProjectBackground: async () => null,
     getProjectName: async () => 'Selection fixture',
-    getModelCatalog: async () => [{ id: 'deepseek', name: 'DeepSeek', configured, isCustom: false, selectedModels: stored.selectedModels?.deepseek,
+    getModelCatalog: async () => [{ id: 'deepseek', name: 'DeepSeek', configured, isCustom: false,
       models: ['model-a', 'model-b'].map(id => ({ id, name: id, api: 'openai-completions', baseUrl: 'https://example.test', contextWindow: 1000, isCustom: false, thinkingLevels: ['low', 'high'] })) }],
   } as unknown as ElectronAPI
   function Harness() {
-    const appearance = useProjectAppearance('selection-fixture')
-    patch = appearance.handleSettingsPatch
-    const chat = useChatModel(appearance.appSettings, 'selection-fixture')
+    const { settings, patchAISettings, refreshSelection } = useProjectAISettings('selection-fixture')
+    patch = patchAISettings
+    const appSettings = { ...settings, themeId: 'fixture' }
+    return <ModelCatalogProvider root="selection-fixture" onRefresh={refreshSelection}>
+      <Selection settings={appSettings} />
+    </ModelCatalogProvider>
+  }
+  function Selection({ settings }: { settings: AppSettingsState }) {
+    const chat = useChatModel(settings, 'selection-fixture')
     return <div style={{ width: 360 }}>
-      <AISection settings={appearance.appSettings} onPatch={patch} rootPath="selection-fixture" />
+      <AISection settings={settings} onPatch={patch} rootPath="selection-fixture" />
       <output>{chat.modelOptions.map(option => option.model).join(',')}</output>
     </div>
   }
   const root = createRoot(document.getElementById('root')!)
   const tick = () => new Promise(resolve => setTimeout(resolve, 100))
-  const render = (key: string) => flushSync(() => root.render(<ToastProvider><ModelCatalogProvider root="selection-fixture">
-    <Harness key={key} />
-  </ModelCatalogProvider><Notifications /></ToastProvider>))
+  const render = (key: string) => flushSync(() => root.render(<ToastProvider>
+    <Harness key={key} /><Notifications /></ToastProvider>))
   const button = (label: string) => document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!
   const picker = () => button('添加辅助模型')
   const rows = () => [...document.querySelectorAll('.aw-auxiliary-model-list li')].map(row => row.querySelector('span')?.textContent)
@@ -224,18 +229,11 @@ export async function verifyPersistedChatModels() {
   await tick()
   assert(stored.backgroundMemory === true, 'Background memory switch was not saved')
   flushSync(() => button('学习频率').click())
-  click('自定义')
+  assert(![...document.querySelectorAll('[role="option"]')].some(option => option.textContent === '自定义'), 'Custom frequency still available')
+  click('高频')
   await tick()
-  const minutes = document.querySelector<HTMLInputElement>('input[aria-label="空闲等待时间"]')!
-  minutes.value = '7'
-  flushSync(() => minutes.dispatchEvent(new FocusEvent('focusout', { bubbles: true })))
-  await tick()
-  assert(stored.memorySchedule?.custom.minutes === 7 && stored.memorySchedule.frequency === 'custom', 'Custom schedule was not saved ' + JSON.stringify(stored.memorySchedule))
-  const row = document.querySelector<HTMLElement>('.aw-memory-settings .aw-settings-switch')!
-  const bounds = row.getBoundingClientRect()
-  const panel = document.querySelector<HTMLElement>('.aw-memory-settings')!.getBoundingClientRect()
-  assert(panel.width - bounds.width <= 3 && bounds.height >= 48 && parseFloat(getComputedStyle(row).paddingLeft) >= 12
-    && getComputedStyle(row).borderRadius === '0px', 'Memory switch highlight must cover the full row with inset contents')
+  assert(stored.memorySchedule?.frequency === 'high', 'Preset frequency was not saved')
+  assert(!document.querySelector('.aw-memory-settings input, .aw-memory-settings .aw-settings-switch, .aw-memory-stats'), 'Advanced controls remain')
   click('立即学习')
   await tick()
   assert(manual === 1, 'Manual learning did not start')

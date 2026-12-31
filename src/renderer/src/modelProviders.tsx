@@ -1,5 +1,5 @@
 import { showError } from './utils/toastManager'
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useEffectEvent, useState, type ReactNode } from 'react'
 import type { ProjectModelRef, ProviderView, ReasoningEffort } from '../../shared/model-catalog'
 import { API_KEY_CHANGED_EVENT } from './constants'
 
@@ -17,7 +17,7 @@ export function modelSelectionKey({ provider, model }: ProjectModelRef): string 
 export function getSelectableProjectModels(providers: ProviderView[], selectedModels?: Record<string, string[]>): ProjectModelOption[] {
   return providers.flatMap(provider => {
     if (!provider.configured) return []
-    const selected = provider.selectedModels ?? selectedModels?.[provider.id] ?? []
+    const selected = selectedModels?.[provider.id] ?? []
     return provider.models.filter(model => selected.includes(model.id)).map(model => ({
       provider: provider.id, model: model.id, label: model.name, providerName: provider.name,
       contextWindow: model.contextWindow, thinkingLevels: model.thinkingLevels,
@@ -35,7 +35,8 @@ const emptyCatalog: ModelCatalog = { providers: [], loading: false, error: '' }
 const loadingCatalog: ModelCatalog = { ...emptyCatalog, loading: true }
 const ModelCatalogContext = createContext<ModelCatalog | null>(null)
 
-export function ModelCatalogProvider({ root, children }: { root: string | null; children: ReactNode }) {
+export function ModelCatalogProvider({ root, children, onRefresh }: { root: string | null; children: ReactNode; onRefresh?: () => void }) {
+  const refreshSelection = useEffectEvent(() => onRefresh?.())
   const [snapshot, setSnapshot] = useState<{ root: string | null; catalog: ModelCatalog }>({ root, catalog: root ? loadingCatalog : emptyCatalog })
 
   useEffect(() => {
@@ -47,6 +48,7 @@ export function ModelCatalogProvider({ root, children }: { root: string | null; 
     let refreshing = false
     let authorizationNotice = ''
     const refresh = async (event?: Event) => {
+      if (event) refreshSelection()
       if (event?.type === 'focus' && refreshing) return
       const manual = event?.type === 'qings:refresh-models'
       refreshing = true

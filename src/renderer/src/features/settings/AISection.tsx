@@ -141,7 +141,7 @@ function ProjectAISettings({ settings, onPatch, rootPath }: SectionProps) {
           {services.length ? <ul className="aw-ai-service-list">
             {services.map(item => {
               const active = activeId === item.id
-              const selection = settings.selectedModels?.[item.id] ?? item.selectedModels ?? []
+              const selection = settings.selectedModels?.[item.id] ?? []
               const count = item.models.filter(model => selection.includes(model.id)).length
               const status = item.configured ? item.id === CHATGPT_PROVIDER_ID ? '已授权' : '已配置' : '未配置密钥'
               const Icon = item.id === CHATGPT_PROVIDER_ID ? Bot : item.isCustom ? SlidersHorizontal : Server

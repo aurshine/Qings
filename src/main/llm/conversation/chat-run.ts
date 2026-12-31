@@ -8,7 +8,7 @@ import type { ProjectModelRef } from '../../../shared/model-catalog'
 import { addTokenUsage } from '../../../shared/token-usage'
 import { ConversationSession } from './conversation-session'
 import { prepareConversationTurn } from './conversation-turn'
-import { cancelBackgroundMemory, startMemoryTurn, scheduleBackgroundMemory, type BackgroundMemoryOptions, type MemoryMessage } from './background-memory'
+import { cancelBackgroundMemory, startMemoryTurn, scheduleBackgroundMemory, type BackgroundMemoryOptions } from './background-memory'
 import { logError, logInfo, logWarn } from '../../desktop/debug-log'
 import { formatDiagnosticMessage } from '../../../shared/diagnostic-text'
 
@@ -113,20 +113,20 @@ export async function chat(currentRootPath: string | null, params: AiChatParams,
       }
       try { turnChanges?.finish(status()) }
       catch (error) { saveFailed('agent.chat.changeSet', error, '保存本轮修改记录失败') }
-      let messages: MemoryMessage[] = []
+      let memorySize = 0
       if (memory && session && status() === 'completed' && !editedMemory) {
-        try { messages = session.memoryMessages(requestId) }
+        try { memorySize = session.memoryInputSize(requestId) }
         catch (error) {
           logError('agent.memory.context', error, { requestId })
-          try { memory.onError('无法读取后台记忆所需的会话与改稿记录') }
+          try { memory.onError('无法读取后台记忆所需的会话记录') }
           catch (notificationError) { logError('agent.memory.notification', notificationError, { requestId }) }
         }
       }
-      try { session?.finish(status(), failure?.message, messages.length > 0) }
+      try { session?.finish(status(), failure?.message, memorySize > 0) }
       catch (error) { saveFailed('agent.session.finish', error, '保存会话失败') }
-      if (memory && session && status() === 'completed' && messages.length) {
+      if (memory && session && status() === 'completed' && memorySize) {
         scheduleBackgroundMemory({
-          ...memory, root: session.root, requestId, sessionId: session.id, fallback: mainModel, messages,
+          ...memory, root: session.root, requestId, sessionId: session.id, fallback: mainModel, size: memorySize,
           onResourceChange: payload => publish('ai:resource-changed', payload),
         })
       }

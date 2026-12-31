@@ -6,7 +6,7 @@ import type { ProviderConfiguration } from '../../../shared/model-configuration'
 import { createProjectModelRuntime, getModelCatalog, readLocalModelCatalog } from './project-model-runtime'
 
 export { deleteApiKey, getApiKey } from '../../desktop/secretStore'
-export { readAISettings, saveAISettings } from '../../project/ai-settings-store'
+export { readAISettings, patchAISettings } from '../../project/ai-settings-store'
 export { updateModelConfig } from '../../project/model-config-store'
 
 export async function readProjectModelCatalog(root: string, mode: 'local' | 'automatic' | 'refresh'): Promise<ProviderView[]> {

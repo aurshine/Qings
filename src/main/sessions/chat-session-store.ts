@@ -5,7 +5,7 @@ import { chatSearchPattern, type ChatSearchHit } from '../../shared/chat-search'
 import { collectBranchMatches } from './pi-session-projection'
 import { parseSessionEntries, SessionManager, type SessionEntry } from '@earendil-works/pi-coding-agent'
 import type { ChatImageAttachment, ChatSessionMeta } from '../../shared/app-contracts'
-import { TITLE_MAX_LENGTH } from '../../shared/title-constants'
+import { validateTitleLength } from '../../shared/title-constants'
 import { chatImageAttachmentSchema } from './chat-input-schema'
 import { parseSchema } from '../../shared/pi-schema'
 import { saveChatImageAssets } from './chat-image-assets'
@@ -15,19 +15,20 @@ export async function listChatSessions(root: string): Promise<ChatSessionMeta[]>
   const sessions = await SessionManager.list(path.resolve(root), piSessionDirectory(root))
   return sessions.map(session => ({ id: session.id, title: session.name ?? '新会话',
     createdAt: session.created.toISOString(), updatedAt: session.modified.toISOString() }))
-    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
 }
 
-export async function searchChatMessages(root: string, query: string): Promise<ChatSearchHit[]> {
+export async function searchChatMessages(root: string, query: string, signal?: AbortSignal): Promise<ChatSearchHit[]> {
   const needle = query.trim()
-  if (!needle) return []
+  if (!needle || signal?.aborted) return []
   const pattern = chatSearchPattern(needle)
   const matches: ChatSearchHit[] = []
   for (const file of piSessionFiles(root)) {
-    const data = await readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => {
-      if (error.code === 'ENOENT') return ''
+    if (signal?.aborted) return []
+    const data = await readFile(file, { encoding: 'utf8', signal }).catch((error: NodeJS.ErrnoException) => {
+      if (signal?.aborted || error.code === 'ENOENT') return ''
       throw error
     })
+    if (signal?.aborted) return []
     const entries = parseSessionEntries(data)
     const header = entries[0]
     if (header?.type !== 'session') continue
@@ -48,7 +49,7 @@ export async function searchChatMessages(root: string, query: string): Promise<C
 export function validateSessionTitle(rawTitle: string): string {
   const title = typeof rawTitle === 'string' ? rawTitle.trim() : ''
   if (!title) throw new Error('标题不能为空')
-  if (Array.from(title).length > TITLE_MAX_LENGTH) throw new Error('会话标题不能超过 ' + TITLE_MAX_LENGTH + ' 个字符')
+  validateTitleLength(title, '会话标题')
   return title
 }
 

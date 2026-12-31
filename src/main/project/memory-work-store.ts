@@ -15,9 +15,8 @@ const note = Type.Object({
 })
 export const MAX_NOTES = 12
 const schema = Type.Object({
-  stats: Type.Optional(Type.Object({ lastLearned: Type.Number(), count: Type.Integer({ minimum: 1 }) })),
   pending: Type.Array(turn), notes: Type.Array(note, { maxItems: MAX_NOTES }),
-})
+}, { additionalProperties: false })
 export type WorkingNote = Static<typeof note>
 export type MemoryWork = Static<typeof schema>
 const MAX_BYTES = 2 * 1024 * 1024
@@ -30,14 +29,18 @@ export function readMemoryWork(root: string): MemoryWork {
   const file = filename(root)
   if (!fs.existsSync(file)) return { pending: [], notes: [] }
   if (fs.statSync(file).size > MAX_BYTES) throw new Error('记忆工作记录过大')
-  const data: unknown = JSON.parse(fs.readFileSync(file, 'utf8'))
+  return parseMemoryWork(fs.readFileSync(file, 'utf8'))
+}
+
+export function parseMemoryWork(content: string): MemoryWork {
+  const data: unknown = JSON.parse(content)
   if (!Value.Check(schema, data)) throw new Error('记忆工作记录损坏')
   return data
 }
 
 export function saveMemoryWork(root: string, work: MemoryWork) {
   const file = filename(root)
-  if (!work.stats && !work.notes.length && !work.pending.length) {
+  if (!work.notes.length && !work.pending.length) {
     fs.rmSync(file, { force: true })
     return
   }

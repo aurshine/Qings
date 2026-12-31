@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react'
 import { showError } from '../utils/toastManager'
 
 import { DocumentSession, type SavedValue, type Writer } from './document-session'
@@ -15,15 +15,7 @@ export function acquireDocumentSession<T>(root: string, key: string, create: () 
   return session
 }
 
-export function relocateDocumentSession<T>(document: DocumentSession<T>, key: string) {
-  if (document.key === key) return
-  const previous = JSON.stringify([document.root, document.key])
-  if (documents.get(previous) === document) documents.delete(previous)
-  document.relocateDraft(key)
-  documents.set(JSON.stringify([document.root, key]), document as DocumentSession<unknown>)
-}
-
-export function observeDocument<T>(document: DocumentSession<T>, redraw: () => void) {
+function observeDocument<T>(document: DocumentSession<T>, redraw: () => void) {
   let previous = ''
   const update = () => {
     const problem = document.recoveryError || document.conflict || document.error
@@ -133,18 +125,24 @@ export function attachRecoverableEditor<T>(document: DocumentSession<T>, redraw:
   }
 }
 
+const noDocument = () => 0
+
+export function useDocumentRevision<T>(document: DocumentSession<T> | null, attach = observeDocument<T>) {
+  const subscribe = useCallback((notify: () => void) => {
+    if (!document) return () => {}
+    const detach = attach(document, notify)
+    return () => { void detach() }
+  }, [document, attach])
+  useSyncExternalStore(subscribe, document?.getRevision ?? noDocument)
+}
+
 export function useRecoverableSave<T>(root: string | null, key: string, initial: SavedValue<T> | null, write: Writer<T>, delay: number, paused = false, validate?: (value: unknown) => boolean, recoveryOnly = false) {
-  const [, redraw] = useState(0)
   const document = useMemo(() => {
     if (!root || !initial) return null
     return acquireDocumentSession(root, key, () => new DocumentSession(root, key, initial, write, validate, undefined, delay, recoveryOnly))
   }, [root, key, initial !== null])
   if (document) document.write = write
-  useEffect(() => {
-    if (!document) return
-    const detach = attachRecoverableEditor(document, () => redraw(value => value + 1))
-    return () => { void detach() }
-  }, [document])
+  useDocumentRevision(document, attachRecoverableEditor)
   const incoming = useMemo(() => JSON.stringify(initial), [initial])
   useEffect(() => { if (initial && document) document.reconcile(initial) }, [document, incoming])
   useEffect(() => { document?.configure(delay, paused) }, [document, delay, paused])

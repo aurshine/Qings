@@ -7,7 +7,7 @@ require('./register-typescript.cjs')
 const { getModelReasoningSetting, withModelReasoningSetting } = require('../src/shared/ai-settings.ts')
 async function main() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'qings-thinking-'))
-  const runtime = await loadPiFixture(`export { getModelCatalog } from './src/main/llm/models/project-model-runtime'; export { updateModelConfig } from './src/main/project/model-config-store'; export { readAISettings, saveAISettings } from './src/main/project/ai-settings-store';`, 'reasoning', {
+  const runtime = await loadPiFixture(`export { getModelCatalog } from './src/main/llm/models/project-model-runtime'; export { updateModelConfig } from './src/main/project/model-config-store'; export { readAISettings, patchAISettings } from './src/main/project/ai-settings-store';`, 'reasoning', {
     '../../desktop/secretStore': 'export const getApiKey = () => ({ key: "", encrypted: true });',
   })
   try {
@@ -31,11 +31,11 @@ async function main() {
     let settings = { defaultProvider: 'custom', defaultModel: 'explicit', modelThinkingLevels: {}, selectedModels: { custom: ['explicit'], other: [] } }
     settings.modelThinkingLevels = withModelReasoningSetting(settings, 'custom', 'explicit', 'high')
     settings.modelThinkingLevels = withModelReasoningSetting(settings, 'other', 'explicit', 'low')
-    await runtime.saveAISettings(root, settings)
+    await runtime.patchAISettings(root, settings)
     assert.deepEqual(runtime.readAISettings(root).selectedModels, { chatgpt: [] }, 'Providers without saved keys must not persist model selection')
     assert.equal(getModelReasoningSetting(runtime.readAISettings(root), 'custom', 'explicit'), 'high')
     settings.modelThinkingLevels = withModelReasoningSetting(settings, 'custom', 'explicit', 'auto')
-    await runtime.saveAISettings(root, settings)
+    await runtime.patchAISettings(root, settings)
     assert.equal(getModelReasoningSetting(runtime.readAISettings(root), 'custom', 'explicit'), 'auto')
     assert.equal(getModelReasoningSetting(runtime.readAISettings(root), 'other', 'explicit'), 'low')
     console.log('Verified every builtin thinking level against Pi metadata, explicit custom metadata, no guessed capability and native per-model settings.')

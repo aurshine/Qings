@@ -24,7 +24,7 @@ export function useChatSession(rootPath: string | null, initial?: ChatSession) {
     if (!rootPath || !next.id) return
     const loaded = await window.electronAPI.chatLoadSession(rootPath, next.id)
     if (loaded && projectRef.current === rootPath) setSession(current => current.id === next.id && current.runStatus !== 'running' ? loaded : current)
-    window.dispatchEvent(new CustomEvent(CHAT_SESSIONS_UPDATED_EVENT))
+    window.dispatchEvent(new CustomEvent(CHAT_SESSIONS_UPDATED_EVENT, { detail: 'content' }))
   }, [rootPath, setSession])
 
   const startSession = useCallback(async (next: ChatSession, model: Pick<AiChatParams, 'provider' | 'model'>) => {

@@ -1,6 +1,6 @@
 import { Type } from 'typebox'
 import { StringEnum } from '../../shared/pi-schema'
-import { MAX_TURN_IMAGES } from '../../shared/image-limits'
+import { IMAGE_MIME_TYPES, MAX_TURN_IMAGES } from '../../shared/image-limits'
 import type { ChatInputMetadata } from '../../shared/ai-contracts'
 
 export interface InputMetadata extends ChatInputMetadata { requestId: string; steeringId?: string }
@@ -9,7 +9,7 @@ const assetId = Type.String({ pattern: '^[a-zA-Z0-9_-]+$', maxLength: 255 })
 
 export const chatImageAttachmentSchema = Type.Object({
   id: Type.String({ minLength: 1 }), assetId, name: Type.String({ minLength: 1 }), originalName: Type.String({ minLength: 1 }),
-  mimeType: StringEnum(['image/png', 'image/jpeg', 'image/webp', 'image/gif'] as const),
+  mimeType: StringEnum(IMAGE_MIME_TYPES),
   dataUrl: Type.String({ minLength: 1 }), size: Type.Integer({ minimum: 0 }),
 }, { additionalProperties: false })
 

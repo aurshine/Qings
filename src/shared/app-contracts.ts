@@ -1,3 +1,4 @@
+import type { AssetImageMime } from './image-limits'
 import type { ContextUsage, UsageReport } from './ai-contracts'
 import type { ProjectModelRef } from './model-catalog'
 
@@ -41,7 +42,7 @@ export interface ChatImageAttachment {
   assetId: string
   name: string
   originalName: string
-  mimeType: 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif'
+  mimeType: AssetImageMime
   dataUrl: string
   size: number
 }

@@ -25,7 +25,6 @@ export interface ProviderView {
   baseUrl?: string
   api?: string
   isCustom: boolean
-  selectedModels?: string[]
   configured: boolean
   error?: string
   authorizationRequired?: boolean

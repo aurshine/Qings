@@ -22,8 +22,8 @@ export function setApiKey(endpoint: string, key: string, root: string, url?: str
   }
 }
 
-export function getApiKey(endpoint: string, root: string): { key: string; encrypted: boolean } {
-  return { key: readLLMConfig(root).find(entry => entry.provider === endpoint)?.API_KEY ?? '', encrypted: false }
+export function getApiKey(endpoint: string, root: string, entries = readLLMConfig(root)): { key: string; encrypted: boolean } {
+  return { key: entries.find(entry => entry.provider === endpoint)?.API_KEY ?? '', encrypted: false }
 }
 
 export function deleteApiKey(endpoint: string, root: string): boolean {

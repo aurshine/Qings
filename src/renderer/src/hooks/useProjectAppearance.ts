@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { API_KEY_CHANGED_EVENT, DEFAULTS } from '../constants';
-import type { AppSettingsState } from '../global';
+import { DEFAULTS } from '../constants';
 import { loadProjectUIState, queueProjectUIState } from './project-ui-state';
-import { pickAISettings } from '../../../shared/ai-settings';
 import { showError, showToast } from '../utils/toastManager';
 import { matchBackgroundTheme } from '../themes/matchBackgroundTheme';
 import { centeredCrop, defaultBackground } from '../themes/appThemes';
@@ -23,11 +21,10 @@ async function prepareBackgroundImage(dataUrl: string): Promise<void> {
   await image.decode().catch(() => {});
 }
 
-/** Owns project configuration and presentation; page navigation remains in App. */
+/** Project presentation and background assets. */
 export function useProjectAppearance(rootPath: string | null) {
   const activeRoot = useRef(rootPath);
   activeRoot.current = rootPath;
-  const settingsRevision = useRef(0);
   const backgroundRevision = useRef(0);
   const backgroundWrite = useRef<{ root: string } | null>(null);
   const themeMatch = useRef<AbortController | null>(null);
@@ -36,57 +33,30 @@ export function useProjectAppearance(rootPath: string | null) {
   const [bgImage, setBgImage] = useState<string | null>(null);
   const [background, setBackground] = useState(defaultBackground);
 
-  const [appSettings, setAppSettings] = useState<AppSettingsState>(DEFAULTS);
+  const [themeId, setThemeId] = useState(DEFAULTS.themeId);
   const [settingsReadyRoot, setSettingsReadyRoot] = useState<string | null>(null);
-
 
   useEffect(() => {
     setSettingsReadyRoot(null);
     setBackground(defaultBackground);
     if (!rootPath) {
-      setAppSettings(DEFAULTS);
+      setThemeId(DEFAULTS.themeId);
       return;
     }
     let active = true;
-    void Promise.all([window.electronAPI.getAISettings(rootPath), loadProjectUIState(rootPath)]).then(([saved, ui]) => {
+    void loadProjectUIState(rootPath).then(ui => {
       if (!active) return;
       const { themeId = DEFAULTS.themeId, ...preferences } = ui.appearance ?? {};
-      setAppSettings({ ...DEFAULTS, themeId, ...(saved ?? {}) });
+      setThemeId(themeId);
       setBackground({ ...defaultBackground, ...preferences });
       setSettingsReadyRoot(rootPath);
     }).catch(error => {
       if (!active) return;
-      setAppSettings(DEFAULTS);
+      setThemeId(DEFAULTS.themeId);
       setSettingsReadyRoot(rootPath);
       showError('加载项目设置失败', error);
     });
     return () => { active = false; };
-  }, [rootPath]);
-
-  useEffect(() => {
-    if (!rootPath) return;
-    let active = true, refreshId = 0;
-    const refreshSelection = async () => {
-      const current = ++refreshId;
-      const revision = settingsRevision.current;
-      try {
-        const saved = await window.electronAPI.getAISettings(rootPath);
-        if (active && current === refreshId && revision === settingsRevision.current) {
-          setAppSettings(previous => ({ ...previous, selectedModels: saved.selectedModels ?? {} }));
-        }
-      } catch (error) {
-        if (active) showError('加载模型选择失败', error);
-      }
-    };
-    window.addEventListener(API_KEY_CHANGED_EVENT, refreshSelection);
-    window.addEventListener('qings:models-changed', refreshSelection);
-    window.addEventListener('focus', refreshSelection);
-    return () => {
-      active = false;
-      window.removeEventListener(API_KEY_CHANGED_EVENT, refreshSelection);
-      window.removeEventListener('qings:models-changed', refreshSelection);
-      window.removeEventListener('focus', refreshSelection);
-    };
   }, [rootPath]);
 
   const patchBackground = (patch: Partial<BackgroundPreferences>) => {
@@ -96,33 +66,10 @@ export function useProjectAppearance(rootPath: string | null) {
     queueProjectUIState(rootPath, { appearance: patch });
   };
 
-  const handleSettingsPatch = (patch: Partial<AppSettingsState>, matched = false) => {
-    if (patch.themeId !== undefined && !matched) patchBackground({ followBackground: false });
-    settingsRevision.current += 1;
-    setAppSettings(prev => ({ ...prev, ...patch }));
-    if (!rootPath || settingsReadyRoot !== rootPath) return;
-    if (patch.themeId !== undefined) queueProjectUIState(rootPath, { appearance: { themeId: patch.themeId } });
-    const aiPatch = pickAISettings(patch);
-    if (Object.keys(aiPatch).length) {
-      const { auxiliaryModels, auxiliaryTasks, memorySchedule, backgroundMemory } = aiPatch;
-      void window.electronAPI.saveAISettings(rootPath, pickAISettings({ ...appSettings, ...aiPatch, auxiliaryModels, auxiliaryTasks, memorySchedule, backgroundMemory })).then(() => {
-        if (activeRoot.current === rootPath && aiPatch.selectedModels !== undefined) window.dispatchEvent(new Event('qings:models-changed'));
-      }).catch(async error => {
-        if (activeRoot.current !== rootPath) return;
-        showError('保存 AI 配置失败', error);
-        const saved = await window.electronAPI.getAISettings(rootPath).catch(() => null);
-        if (activeRoot.current !== rootPath) return;
-        setAppSettings(previous => {
-          const next = { ...previous };
-          for (const key of ['backgroundMemory', 'auxiliaryModels', 'auxiliaryTasks', 'memorySchedule'] as const) {
-            if (aiPatch[key] !== undefined && previous[key] === aiPatch[key]) {
-              Object.assign(next, { [key]: (saved ?? appSettings)[key] });
-            }
-          }
-          return next;
-        });
-      });
-    }
+  const changeTheme = (themeId: string, matched = false) => {
+    if (!matched) patchBackground({ followBackground: false });
+    setThemeId(themeId);
+    if (rootPath && settingsReadyRoot === rootPath) queueProjectUIState(rootPath, { appearance: { themeId } });
   };
 
   // 项目名和背景资产独立于界面配置。
@@ -189,7 +136,7 @@ export function useProjectAppearance(rootPath: string | null) {
         dataUrl && prepareBackgroundImage(dataUrl),
       ]);
       if (!isCurrentWrite()) return;
-      if (themeId && match && !match.signal.aborted) handleSettingsPatch({ themeId }, true);
+      if (themeId && match && !match.signal.aborted) changeTheme(themeId, true);
       patchBackground(centeredCrop);
       setBgImage(dataUrl);
     } catch {
@@ -211,7 +158,7 @@ export function useProjectAppearance(rootPath: string | null) {
     const themeId = await matchBackgroundTheme(bgImage, match.signal);
     if (themeMatch.current !== match || match.signal.aborted || activeRoot.current !== rootPath) return;
     themeMatch.current = null;
-    if (themeId) handleSettingsPatch({ themeId }, true);
+    if (themeId) changeTheme(themeId, true);
     else showToast('warning', '无法从背景图片提取配色');
   };
 
@@ -229,5 +176,5 @@ export function useProjectAppearance(rootPath: string | null) {
   };
 
   const backgroundSaving = rootPath !== null && backgroundSavingRoot === rootPath;
-  return { projectName, appSettings, settingsReadyRoot, bgImage, setBgImage, background, backgroundSaving, rematchBackground, handleBackgroundChange, handleSettingsPatch, patchBackground, handleProjectNameChange };
+  return { projectName, themeId, settingsReadyRoot, bgImage, setBgImage, background, backgroundSaving, rematchBackground, handleBackgroundChange, changeTheme, patchBackground, handleProjectNameChange };
 }

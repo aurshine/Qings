@@ -35,7 +35,7 @@ function formatSessionTime(value: string) {
 }
 
 export const ChatExplorer: React.FC<ChatExplorerProps> = ({ rootPath, activeSessionId, running, onSelectSession, onNewSession, onSessionDeleted, onSessionTitleUpdated }) => {
-  const { sessions, runningIds, reload } = useChatSessionList(rootPath, running)
+  const { sessions, runningIds, contentRevision, reload } = useChatSessionList(rootPath, running)
   const [query, setQuery] = useState('')
   const [deleteTarget, setDeleteTarget] = useState<ChatSessionMeta | null>(null)
   const [renameTarget, setRenameTarget] = useState<ChatSessionMeta | null>(null)
@@ -49,8 +49,10 @@ export const ChatExplorer: React.FC<ChatExplorerProps> = ({ rootPath, activeSess
   useEffect(() => {
     if (!rootPath || !needle) return
     let active = true
+    let searching = false
     const timer = window.setTimeout(async () => {
       try {
+        searching = true
         const hits = await window.electronAPI.chatSearchMessages(rootPath, needle)
         if (!active) return
         const groups = new Map<string, ChatSearchHit[]>()
@@ -64,25 +66,18 @@ export const ChatExplorer: React.FC<ChatExplorerProps> = ({ rootPath, activeSess
         if (!active) return
         setResults({ needle, rootPath, groups: new Map() })
         showError('搜索会话内容失败', error)
-      }
+      } finally { searching = false }
     }, 200)
     return () => {
       active = false
       window.clearTimeout(timer)
+      if (searching) void window.electronAPI.chatSearchMessages(rootPath, '').catch(() => {})
     }
-  }, [rootPath, needle, sessions])
+  }, [rootPath, needle, contentRevision])
 
   const visibleSessions = useMemo(() => pattern ? sessions.filter(session =>
     pattern.test(session.title) || matches?.has(session.id)) : sessions,
   [pattern, sessions, matches])
-
-  const handleSelect = (sessionId: string) => {
-    onSelectSession(sessionId)
-  }
-
-  const handleNew = () => {
-    onNewSession()
-  }
 
   const handleDelete = async () => {
     if (!rootPath || !deleteTarget || runningIds.has(deleteTarget.id)) return
@@ -124,7 +119,7 @@ export const ChatExplorer: React.FC<ChatExplorerProps> = ({ rootPath, activeSess
           <h2>AI 对话</h2>
           <span className="aw-explorer-count">{sessions.length}</span>
         </div>
-        <Button variant="primary" className="min-h-7 px-2.5 py-1 text-xs" onClick={handleNew}><Plus size={13} />新建</Button>
+        <Button variant="primary" className="min-h-7 px-2.5 py-1 text-xs" onClick={onNewSession}><Plus size={13} />新建</Button>
       </header>
 
       <div className="aw-explorer-search">
@@ -139,7 +134,7 @@ export const ChatExplorer: React.FC<ChatExplorerProps> = ({ rootPath, activeSess
           <div className="flex flex-col items-center gap-3 py-12 text-center aw-text-muted"><MessageSquare size={28} /><span className="text-xs">{needle ? matches ? '没有匹配的会话' : '搜索中…' : '开始一次新的创作对话'}</span></div>
         ) : visibleSessions.map(item => (
           <div key={item.id} className="group relative mb-1">
-            <Button {...context.bind(item.id)} className="aw-list-item chat-session-item" aria-pressed={activeSessionId === item.id} onClick={() => handleSelect(item.id)}>
+            <Button {...context.bind(item.id)} className="aw-list-item chat-session-item" aria-pressed={activeSessionId === item.id} onClick={() => onSelectSession(item.id)}>
               <div className="truncate text-xs font-medium">{highlight(item.title, pattern)}</div>
               <div className="mt-1.5 text-xs aw-text-muted">{runningIds.has(item.id) ? <span className="text-accent">生成中</span> : formatSessionTime(item.createdAt)}</div>
             </Button>

@@ -16,6 +16,8 @@ import { ChatDialog, ChatExplorer, useChatNavigation } from './features/chat';
 import { SkillExplorer, SkillWorkspace, useSkillManagement } from './features/skills';
 import { workspaceAreas, type WorkspaceArea } from '../../shared/workspace-area';
 import { useStartupWindow } from './hooks/useStartupWindow';
+import { DEFAULTS } from './constants';
+import { useProjectAISettings } from './hooks/useProjectAISettings';
 import { useProjectAppearance } from './hooks/useProjectAppearance';
 import { backgroundStyle, glassVariables } from './themes/appThemes';
 import { useAppTheme } from './hooks/useAppTheme';
@@ -60,8 +62,15 @@ function App() {
   const chat = useChatNavigation(rootPath);
   const skills = useSkillManagement(rootPath, sidebarTab === 'skills' && !showAppSettings, isCurrentProject);
 
-  const { projectName, appSettings, settingsReadyRoot, bgImage, setBgImage, background, backgroundSaving, rematchBackground, handleBackgroundChange, handleSettingsPatch, patchBackground, handleProjectNameChange } = useProjectAppearance(rootPath);
-  useAppTheme(appSettings.themeId);
+  const { projectName, themeId, settingsReadyRoot: appearanceRoot, bgImage, setBgImage, background, backgroundSaving, rematchBackground, handleBackgroundChange, changeTheme, patchBackground, handleProjectNameChange } = useProjectAppearance(rootPath);
+  const { settings, readyRoot, patchAISettings, refreshSelection } = useProjectAISettings(rootPath);
+  const settingsReadyRoot = readyRoot === appearanceRoot ? readyRoot : null;
+  const appSettings = React.useMemo(() => ({ ...DEFAULTS, ...settings, themeId }), [settings, themeId]);
+  const handleSettingsPatch = ({ themeId, ...patch }: Partial<typeof appSettings>) => {
+    if (themeId !== undefined) changeTheme(themeId);
+    void patchAISettings(patch);
+  };
+  useAppTheme(themeId);
   useEffect(() => { activateProject(rootPath); }, [rootPath]);
 
   const openSidebarTab = (tab: SidebarTab) => {
@@ -175,7 +184,7 @@ function App() {
   return (
     <ToastProvider>
     <ProjectLinkContext.Provider value={openProjectFile}>
-    <ModelCatalogProvider root={rootPath}>
+    <ModelCatalogProvider root={rootPath} onRefresh={refreshSelection}>
     <div
       className="app-shell relative flex h-screen overflow-hidden transition-colors duration-300"
       data-background={bgImage ? 'true' : undefined}
